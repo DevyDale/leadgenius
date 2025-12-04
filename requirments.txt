@@ -1,0 +1,25 @@
+# --- CORE DJANGO ---
+Django>=4.2
+djangorestframework
+djangorestframework-simplejwt # Assuming this is used for authentication based on context
+
+# --- DATABASE & MULTI-TENANCY ---
+psycopg2-binary  # PostgreSQL adapter
+dj-database-url  # Used to parse DATABASE_URL (Supabase/Render)
+
+# --- ASYNCHRONOUS ENGINE (Celery) ---
+celery>=5.3
+django-celery-results # Stores task results in the database
+
+# --- REAL-TIME ENGINE (Django Channels) ---
+channels>=4.0
+channels-redis>=4.0 # The layer backend for Channels (using Render Redis)
+asgiref
+
+# --- PRODUCTION DEPLOYMENT & ASGI ---
+gunicorn      # HTTP server for the main application
+uvicorn[standard] # ASGI worker class used by Gunicorn
+whitenoise    # Serves static files efficiently in production
+
+# --- UTILITIES (Optional, but often helpful) ---
+python-decouple # For managing environment variables locally
