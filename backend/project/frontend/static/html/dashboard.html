@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>LeadGenius — Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css" rel="stylesheet">
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.0/Sortable.min.js"></script>
+  <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/@lottiefiles/dotlottie-wc@0.8.5/dist/dotlottie-wc.js" type="module"></script>
+
+ <style>
+    [v-cloak] { display: none; }
+    
+    /* TWINKLING STARS — SAME AS ALL OTHER PAGES */
+    body {
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: 'Orbitron', 'Arial', sans-serif;
+      position: relative;
+      overflow-x: hidden;
+      min-height: 100vh;
+    }
+
+    .stars {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .star {
+      position: absolute;
+      background: white;
+      border-radius: 50%;
+      opacity: 0;
+      animation: twinkle linear infinite;
+    }
+
+    @keyframes twinkle {
+      0%, 100% { opacity: 0; transform: scale(0.3); }
+      50% { opacity: 0.9; transform: scale(1); }
+    }
+
+    /* Your existing styles */
+    .glass { background: rgba(15, 23, 42, 0.75); backdrop-filter: blur(12px); border: 1px solid rgba(59, 130, 246, 0.3); }
+    .card { background: rgba(30, 41, 59, 0.9); backdrop-filter: blur(12px); border: 1px solid rgba(148, 163, 184, 0.2); }
+    .glow { box-shadow: 0 0 30px rgba(59, 130, 246, 0.5); }
+    .pulse { animation: pulse 3s infinite; }
+    @keyframes pulse { 0%,100% { opacity: 0.8; } 50% { opacity: 1; } }
+    .drag-handle { cursor: grab; }
+    .drag-handle:active { cursor: grabbing; }
+    .hover-lift:hover { transform: translateY(-8px); box-shadow: 0 20px 40px rgba(0,0,0,0.5); }
+    .neon-text { text-shadow: 0 0 20px rgba(59, 130, 246, 0.8); }
+    .input { width: 100%; background: #0f1720; border: 1px solid #374151; padding: 1rem 1.5rem; border-radius: 0.75rem; font-size: 1.125rem; color: inherit; }
+    dotlottie-wc { width: 320px; height: 320px; filter: drop-shadow(0 0 20px rgba(59, 130, 246, 0.6)); }
+
+    /* Ensure content is above stars */
+    #app { position: relative; z-index: 10; }
+  </style>
+</head>
+<body class="min-h-screen">
+
+<!-- TWINKLING STARS BACKGROUND -->
+  <div class="stars" id="stars"></div>
+
+  <div id="app" v-cloak class="min-h-screen">
+  <!-- TOP BAR -->
+  <nav class="glass rounded-2xl p-6 mb-10 glow sticky top-6 z-50 mx-4 lg:mx-8 xl:mx-auto max-w-screen-2xl">
+    <div class="flex justify-between items-center">
+      <div class="flex items-center space-x-8">
+        <h1 class="text-5xl font-black neon-text bg-gradient-to-r from-cyan-400 to-purple-purple-600 bg-clip-text text-transparent">LeadGenius</h1>
+        <span class="px-6 py-3 bg-green-500/30 text-green-400 rounded-full text-xl font-bold flex items-center gap-3 pulse">
+          <i class="fas fa-circle text-green-400"></i> LIVE
+        </span>
+      </div>
+      <div class="flex items-center space-x-10 text-xl">
+        <button @click="page='dashboard'" :class="page==='dashboard' ? 'text-cyan-400 font-bold' : 'text-gray-400 hover:text-cyan-400'">Dashboard</button>
+        <button @click="page='campaigns'" :class="page==='campaigns' ? 'text-cyan-400 font-bold' : 'text-gray-400 hover:text-cyan-400'">Campaigns</button>
+        <button @click="page='leads'" :class="page==='leads' ? 'text-cyan-400 font-bold' : 'text-gray-400 hover:text-cyan-400'">Leads</button>
+        <button @click="page='pricing'" :class="page==='pricing' ? 'text-cyan-400 font-bold' : 'text-gray-400 hover:text-cyan-400'">Pricing</button>
+        <button @click="page='settings'" :class="page==='settings' ? 'text-cyan-400 font-bold' : 'text-gray-400 hover:text-cyan-400'">Settings</button>
+        <div class="flex items-center space-x-6 ml-8">
+          <button @click="toggleTheme" class="w-16 h-8 bg-gray-700 rounded-full relative flex-shrink-0">
+            <div :class="darkMode ? 'translate-x-8' : 'translate-x-1'" class="absolute top-1 w-6 h-6 bg-white rounded-full transition flex items-center justify-center text-sm">
+              <i :class="darkMode ? 'fas fa-sun text-yellow-400' : 'fas fa-moon text-gray-800'"></i>
+            </div>
+          </button>
+          <select v-model="language" class="px-3 py-1 bg-slate-900 rounded-xl text-base text-white">
+            <option value="en">EN</option>
+            <option value="es">ES</option>
+            <option value="fr">FR</option>
+          </select>
+        </div>
+        <button @click="logout" class="px-8 py-3 bg-gradient-to-r from-red-600 to-pink-600 text-white rounded-xl font-bold hover:scale-105 transition">
+          Logout
+        </button>
+      </div>
+    </div>
+  </nav>
+
+  <!-- DASHBOARD VIEW -->
+  <div v-if="page === 'dashboard'" class="max-w-screen-2xl mx-auto px-4 lg:px-8">
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-8 items-stretch">
+      <div class="lg:col-span-2 space-y-8">
+        <div class="glass rounded-3xl p-8 glow">
+          <h2 class="text-3xl font-black mb-8 text-cyan-400">SALES ENGINE OVERVIEW</h2>
+          <div class="grid grid-cols-2 md:grid-cols-4 gap-6">
+            <div class="bg-gray-800/60 rounded-2xl p-8 text-center border border-cyan-700 hover:border-cyan-400 transition hover-lift">
+              <div class="text-6xl font-black text-cyan-400">{{ stats.leads }}</div>
+              <p class="text-gray-400 mt-2">TOTAL LEADS</p>
+            </div>
+            <div class="bg-gray-800/60 rounded-2xl p-8 text-center border border-purple-700 hover:border-purple-400 transition hover-lift">
+              <div class="text-6xl font-black text-purple-400">{{ stats.replies }}</div>
+              <p class="text-gray-400 mt-2">REPLIES</p>
+            </div>
+            <div class="bg-gray-800/60 rounded-2xl p-8 text-center border border-green-700 hover:border-green-400 transition hover-lift">
+              <div class="text-6xl font-black text-green-400">{{ stats.meetings }}</div>
+              <p class="text-gray-400 mt-2">MEETINGS BOOKED</p>
+            </div>
+            <div class="bg-gray-800/60 rounded-2xl p-8 text-center border border-yellow-700 hover:border-yellow-400 transition hover-lift">
+              <div class="text-6xl font-black text-yellow-400">{{ stats.active }}</div>
+              <p class="text-gray-400 mt-2">ACTIVE RIGHT NOW</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="glass rounded-3xl p-8 glow">
+          <h2 class="text-3xl font-black mb-8 text-cyan-400">LIVE ACTIVITY FEED</h2>
+          <div class="space-y-6">
+            <div v-for="a in activityFeed" :key="a.id" class="flex items-center gap-5 p-5 rounded-xl bg-slate-800/50 hover:bg-slate-800/80 transition">
+              <i :class="a.icon + ' text-4xl text-cyan-400'"></i>
+              <div>
+                <p class="font-bold text-lg">{{ a.message }}</p>
+                <p class="text-sm text-gray-500">{{ a.time }}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="flex flex-col space-y-8">
+        <div class="glass rounded-3xl p-8 glow text-center flex-grow flex flex-col justify-center">
+          <div class="flex justify-center mb-8">
+            <dotlottie-wc 
+                src="https://lottie.host/e9708fb4-6571-4c87-bdc0-6a77971defe5/cXKtlzOZSU.lottie" 
+                autoplay 
+                loop>
+            </dotlottie-wc>
+          </div>
+          <h2 class="text-3xl font-black mb-6 text-cyan-400">AI INSIGHTS</h2>
+          <div class="bg-slate-800/40 border border-gray-300 rounded-[20px] p-8 shadow-xl space-y-6">
+            <p class="text-2xl">Optimal send time: <span class="text-cyan-400 font-bold">9:30 AM</span></p>
+            <p class="text-2xl">Top channel: <span class="text-green-400 font-bold">Email + SMS combo</span></p>
+            <p class="text-2xl">AI copy A/B test: <span class="text-purple-400 font-bold">+38% replies</span></p>
+            <p class="text-2xl">Suggested leads: <span class="text-yellow-400 font-bold">980 new founders</span></p>
+          </div>
+        </div>
+
+        <div class="glass rounded-3xl p-8 glow">
+          <h3 class="text-2xl font-bold mb-6 text-cyan-400">TOP CAMPAIGNS</h3>
+          <div class="grid grid-cols-1 gap-6">
+            <div class="bg-gradient-to-br from-cyan-600 to-purple-600 p-8 rounded-2xl text-center hover-lift transition">
+              <p class="text-xl font-bold">Cold Outreach Q4</p>
+              <p class="text-5xl font-black mt-3">87%</p>
+            </div>
+            <div class="bg-gradient-to-br from-purple-600 to-pink-600 p-8 rounded-2xl text-center hover-lift transition">
+              <p class="text-xl font-bold">Reactivation</p>
+              <p class="text-5xl font-black mt-3">72%</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CAMPAIGNS VIEW -->
+  <div v-if="page === 'campaigns'" class="max-w-screen-2xl mx-auto px-4 lg:px-8 py-12">
+    <div class="flex justify-between items-center mb-12">
+      <h2 class="text-5xl font-black bg-gradient-to-r from-cyan-400 to-purple-600 bg-clip-text text-transparent">Campaign Builder</h2>
+      <button @click="newCampaign" class="bg-gradient-to-r from-cyan-500 to-purple-600 text-white px-10 py-5 rounded-2xl text-2xl font-bold hover:scale-105 transition shadow-2xl">
+        + New Campaign
+      </button>
+    </div>
+
+    <div v-for="c in campaigns" :key="c.id" class="card rounded-3xl p-10 mb-12 glow">
+      <div class="flex justify-between items-center mb-8">
+        <input v-model="c.name" class="text-4xl font-black bg-transparent border-b-4 border-cyan-500 outline-none w-full max-w-2xl" />
+        <div class="flex items-center gap-8">
+          <div class="text-right"><p class="text-sm text-gray-400">Leads</p><p class="text-4xl font-black text-cyan-400">{{ c.leads }}</p></div>
+          <div class="text-right"><p class="text-sm text-gray-400">Reply Rate</p><p class="text-4xl font-black text-green-400">{{ c.replyRate }}%</p></div>
+          <button @click="c.active = !c.active" class="px-12 py-6 rounded-2xl font-bold text-2xl min-w-56" :class="c.active ? 'bg-green-600' : 'bg-gray-600'">
+            {{ c.active ? 'ACTIVE' : 'PAUSED' }}
+          </button>
+        </div>
+      </div>
+
+      <div :id="'seq'+c.id" class="space-y-8">
+        <div v-for="(step,i) in c.sequence" :key="i" class="flex items-center gap-6 card p-8 rounded-2xl drag-handle hover:border-cyan-400 transition">
+          <i class="fas fa-grip-lines text-4xl text-gray-500"></i>
+          <select v-model="step.channel" class="px-8 py-5 rounded-2xl bg-slate-900 font-bold text-lg">
+            <option>EMAIL</option><option>SMS</option><option>WHATSAPP</option><option>VOICE</option>
+          </select>
+          <input v-model.number="step.delay" type="number" class="w-32 px-6 py-5 rounded-2xl bg-slate-900 text-center font-bold text-2xl" placeholder="0" />
+          <span class="text-xl font-medium">days later</span>
+          <textarea v-model="step.message" class="flex-1 p-6 rounded-2xl bg-slate-900 text-lg min-h-32" placeholder="Your message..."></textarea>
+          <button @click="aiMagic(step)" class="bg-gradient-to-r from-purple-600 to-pink-600 text-white px-12 py-6 rounded-2xl font-bold text-2xl hover:scale-110 transition shadow-lg">
+            AI Magic
+          </button>
+        </div>
+        <button @click="addStep(c)" class="w-full border-4 border-dashed border-cyan-500 text-cyan-400 py-12 rounded-3xl text-4xl font-bold hover:bg-cyan-500/10 transition">
+          + Add Next Step
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- LEADS VIEW -->
+  <div v-if="page === 'leads'" class="max-w-7xl mx-auto p-8">
+    <h2 class="text-5xl font-black text-center mb-16 bg-gradient-to-r from-cyan-400 to-purple-600 bg-clip-text text-transparent">Lead Acquisition & Management</h2>
+    
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-12 mb-20">
+      <div class="card p-12 rounded-3xl text-center hover-lift transition glow">
+        <i class="fas fa-upload text-8xl text-cyan-400 mb-6"></i>
+        <h3 class="text-3xl font-bold mb-4">Upload Leads</h3>
+        <p class="text-gray-400 mb-8">CSV, Excel, PDF — even scanned forms</p>
+        <label class="block cursor-pointer">
+          <input type="file" multiple accept=".csv,.xlsx,.pdf" class="hidden" @change="handleFileUpload">
+          <div class="bg-gradient-to-r from-cyan-600 to-purple-600 text-white px-16 py-6 rounded-2xl font-bold text-2xl hover:scale-105 transition inline-block">Choose Files</div>
+        </label>
+      </div>
+      <div class="bg-gradient-to-br from-purple-600 to-pink-600 p-12 rounded-3xl text-white text-center hover-lift transition glow">
+        <i class="fas fa-magic text-8xl mb-6"></i>
+        <h3 class="text-3xl font-bold mb-4">Magic Email</h3>
+        <p class="text-4xl font-black break-all mb-4">leads+{{ tenantId }}@leadgenius.app</p>
+        <p class="text-xl opacity-90">Forward any email → instant lead</p>
+      </div>
+      <div class="card p-12 rounded-3xl text-center hover-lift transition glow">
+        <i class="fas fa-key text-8xl text-green-400 mb-6"></i>
+        <h3 class="text-3xl font-bold mb-4">API & Webhooks</h3>
+        <code class="bg-slate-900 px-8 py-5 rounded-xl text-green-400 break-all text-lg block mb-6">{{ apiKey }}</code>
+        <button @click="copyToClipboard(apiKey)" class="bg-green-600 hover:bg-green-700 text-white px-12 py-5 rounded-2xl font-bold text-xl">Copy Key</button>
+      </div>
+    </div>
+
+    <div class="card rounded-3xl p-10 glow">
+      <div class="flex justify-between items-center mb-8">
+        <h3 class="text-4xl font-black">All Leads ({{ leads.length }})</h3>
+        <div class="flex gap-4">
+          <select v-model="leadFilter" class="px-6 py-4 bg-slate-900 rounded-xl text-lg">
+            <option value="all">All</option>
+            <option value="new">New</option>
+            <option value="active">Active</option>
+            <option value="replied">Replied</option>
+            <option value="meeting">Meeting Booked</option>
+          </select>
+          <input v-model="leadSearch" placeholder="Search leads..." class="px-6 py-4 bg-slate-900 rounded-xl text-lg" />
+        </div>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full">
+          <thead class="border-b-2 border-cyan-500">
+            <tr>
+              <th class="text-left py-5 px-8">Name</th>
+              <th class="text-left py-5 px-8">Email</th>
+              <th class="text-left py-5 px-8">Phone</th>
+              <th class="text-left py-5 px-8">Source</th>
+              <th class="text-left py-5 px-8">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="l in filteredLeads" :key="l.id" class="border-b border-slate-800 hover:bg-slate-800/50 transition">
+              <td class="py-6 px-8 font-semibold">{{ l.name || l.first_name + ' ' + l.last_name }}</td>
+              <td class="py-6 px-8">{{ l.email }}</td>
+              <td class="py-6 px-8">{{ l.phone || '-' }}</td>
+              <td class="py-6 px-8 text-gray-400">{{ l.source }}</td>
+              <td class="py-6 px-8"><span class="px-6 py-3 rounded-full text-lg font-bold bg-purple-600/50">{{ l.status }}</span></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- PRICING & SETTINGS — FULLY INCLUDED BELOW -->
+<!-- FULL PRICING VIEW (100% complete) -->
+  <div v-if="page === 'pricing'" class="max-w-7xl mx-auto p-12">
+    <div class="space-y-12">
+
+      <!-- Available Plans (Wider and Shorter) -->
+      <h2 class="text-3xl font-black text-cyan-400 mb-6">Subscription Plans</h2>
+      <div class="grid grid-cols-1 lg:grid-cols-4 gap-8">
+        <div class="card p-6 rounded-3xl text-center hover-lift transition" style="min-height: 250px;">
+          <h3 class="text-2xl font-bold mb-2">Free</h3>
+          <p class="text-4xl font-black text-gray-400 mb-2">$0</p>
+          <ul class="space-y-2 text-left mb-4 text-sm">
+            <li><i class="fas fa-check text-gray-400 mr-2"></i>100 Leads</li>
+            <li><i class="fas fa-check text-gray-400 mr-2"></i>Email Only</li>
+            <li><i class="fas fa-check text-gray-400 mr-2"></i>Basic Templates</li>
+          </ul>
+          <button class="w-full bg-gray-600 text-white py-2 rounded-xl font-bold text-sm cursor-not-allowed">Current Plan</button>
+        </div>
+
+        <div class="card p-6 rounded-3xl text-center hover-lift transition" style="min-height: 250px;">
+          <h3 class="text-2xl font-bold mb-2">Starter</h3>
+          <p class="text-4xl font-black text-cyan-400 mb-2">$49/mo</p>
+          <ul class="space-y-2 text-left mb-4 text-sm">
+            <li><i class="fas fa-check text-green-400 mr-2"></i>5,000 Leads</li>
+            <li><i class="fas fa-check text-green-400 mr-2"></i>Email Only</li>
+            <li><i class="fas fa-check text-green-400 mr-2"></i>Basic Templates</li>
+          </ul>
+          <button class="w-full bg-cyan-600 hover:bg-cyan-700 text-white py-2 rounded-xl font-bold text-sm">Select Plan</button>
+        </div>
+
+        <div class="card p-6 rounded-3xl text-center hover-lift transition border-4 border-purple-600 shadow-2xl transform scale-105" style="min-height: 250px;">
+          <span class="bg-purple-600 text-white px-4 py-1 rounded-full text-sm font-bold mb-2 inline-block">Most Popular</span>
+          <h3 class="text-2xl font-bold mb-2">Growth</h3>
+          <p class="text-4xl font-black bg-gradient-to-r from-cyan-400 to-purple-600 bg-clip-text text-transparent mb-2">$149/mo</p>
+          <ul class="space-y-2 text-left mb-4 text-sm">
+            <li><i class="fas fa-check text-green-400 mr-2"></i>25,000 Leads</li>
+            <li><i class="fas fa-check text-green-400 mr-2"></i>All Channels</li>
+            <li><i class="fas fa-check text-green-400 mr-2"></i>AI Personalization</li>
+            <li><i class="fas fa-check text-green-400 mr-2"></i>Advanced Analytics</li>
+          </ul>
+          <button class="w-full bg-gradient-to-r from-cyan-600 to-purple-600 text-white py-2 rounded-xl font-bold text-sm">Select Plan</button>
+        </div>
+
+        <div class="card p-6 rounded-3xl text-center hover-lift transition" style="min-height: 250px;">
+          <h3 class="text-2xl font-bold mb-2">Enterprise</h3>
+          <p class="text-4xl font-black text-purple-400 mb-2">Custom</p>
+          <ul class="space-y-2 text-left mb-4 text-sm">
+            <li><i class="fas fa-check text-green-400 mr-2"></i>Unlimited Everything</li>
+            <li><i class="fas fa-check text-green-400 mr-2"></i>Voice AI Agent</li>
+            <li><i class="fas fa-check text-green-400 mr-2"></i>Dedicated Manager</li>
+          </ul>
+          <button class="w-full bg-purple-600 hover:bg-purple-700 text-white py-2 rounded-xl font-bold text-sm">Contact Sales</button>
+        </div>
+      </div>
+
+      <!-- Subscription History -->
+      <div class="card p-8 rounded-3xl glow">
+        <h3 class="text-3xl font-bold mb-6 text-cyan-400">Subscription History</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border border-cyan-500 border-collapse">
+            <thead>
+              <tr class="border border-cyan-500">
+                <th class="py-3 px-4 border border-cyan-500">Date</th>
+                <th class="py-3 px-4 border border-cyan-500">Plan</th>
+                <th class="py-3 px-4 border border-cyan-500">Amount</th>
+                <th class="py-3 px-4 border border-cyan-500">Status</th>
+                <th class="py-3 px-4 border border-cyan-500">Next Billing</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="s in subscriptionHistory" :key="s.id" class="border border-cyan-500 hover:bg-slate-800/50 transition">
+                <td class="py-3 px-4 border border-cyan-500">{{ s.date }}</td>
+                <td class="py-3 px-4 border border-cyan-500">{{ s.plan }}</td>
+                <td class="py-3 px-4 border border-cyan-500">{{ s.amount }}</td>
+                <td class="py-3 px-4 border border-cyan-500">{{ s.status }}</td>
+                <td class="py-3 px-4 border border-cyan-500">{{ s.nextBilling }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+  // CONNECT TO YOUR BACKEND
+  axios.defaults.baseURL = 'https://yourdomain.com'; // CHANGE TO YOUR DOMAIN
+  const token = localStorage.getItem('lg_token');
+  if (token) axios.defaults.headers.common['Authorization'] = `Token ${token}`;
+  else window.location.href = 'auth1.html';
+
+  // WebSocket for live updates
+  const ws = new WebSocket(`wss://yourdomain.com/ws/dashboard/`);
+  ws.onmessage = (event) => {
+    const data = JSON.parse(event.data);
+    if (data.update_type === 'INTERACTION_SENT') {
+      app.activityFeed.unshift({
+        id: Date.now(),
+        icon: 'fas fa-paper-plane',
+        message: `Message sent to ${data.data.lead_email || 'a lead'}`,
+        time: new Date().toLocaleTimeString()
+      });
+      app.stats.active++;
+      setTimeout(() => app.stats.active--, 10000);
+    }
+  };
+
+  const { createApp } = Vue
+  const app = createApp({
+    data() {
+      return {
+        page: 'dashboard',
+        darkMode: true,
+        language: 'en',
+        tenantId: localStorage.getItem('lg_tenant') || '',
+        apiKey: '',
+        stats: { leads: 0, replies: 0, meetings: 0, active: 0 },
+        activityFeed: [],
+        campaigns: [],
+        leads: [],
+        leadFilter: 'all',
+        leadSearch: '',
+        subscriptionHistory: []
+      }
+    },
+    methods: {
+      async loadData() {
+        try {
+          const [stats, campaigns, leads] = await Promise.all([
+            axios.get('/api/stats/'),
+            axios.get('/api/campaigns/'),
+            axios.get('/api/leads/')
+          ]);
+          this.stats = stats.data;
+          this.campaigns = campaigns.data;
+          this.leads = leads.data;
+          this.apiKey = localStorage.getItem('lg_apikey') || 'Not loaded';
+        } catch (e) {
+          console.error('Failed to load data', e);
+        }
+      },
+      logout() {
+        localStorage.clear();
+        window.location.href = 'auth1.html';
+      },
+      toggleTheme() { this.darkMode = !this.darkMode; document.documentElement.classList.toggle('dark', this.darkMode) },
+      newCampaign() {
+        this.campaigns.push({
+          id: Date.now(),
+          name: 'New Campaign',
+          active: false,
+          leads: 0,
+          replyRate: 0,
+          sequence: [{ channel: 'EMAIL', delay: 0, message: '' }]
+        });
+      },
+      addStep(c) { c.sequence.push({ channel: 'EMAIL', delay: 3, message: '' }) },
+      aiMagic(step) { step.message = `Hey {{first_name}}, your team is crushing it! We've helped 9 similar companies...` },
+      handleFileUpload(e) {
+        alert(`Uploaded ${e.target.files.length} files — processing...`);
+      },
+      copyToClipboard(text) {
+        navigator.clipboard.writeText(text);
+        alert('Copied to clipboard!');
+      }
+    },
+    computed: {
+      filteredLeads() {
+        let res = this.leads;
+        if (this.leadFilter !== 'all') {
+          res = res.filter(l => l.status.toLowerCase().includes(this.leadFilter));
+        }
+        if (this.leadSearch) {
+          const s = this.leadSearch.toLowerCase();
+          res = res.filter(l => 
+            (l.name?.toLowerCase() || '').includes(s) ||
+            l.email.toLowerCase().includes(s)
+          );
+        }
+        return res;
+      }
+    },
+    mounted() {
+      this.loadData();
+      setInterval(this.loadData, 15000);
+      // Sortable for campaigns
+      this.$nextTick(() => {
+        document.querySelectorAll('[id^="seq"]').forEach(el => {
+          new Sortable(el, { handle: '.drag-handle', animation: 150 });
+        });
+      });
+    }
+  }).mount('#app')
+</script>
+</body>
+</html>

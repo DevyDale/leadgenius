@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>LeadGenius — AI-Powered Sales Automation</title>
+
+  <!-- Lottie Animation (FIXED URL) -->
+  <script src="https://unpkg.com/@lottiefiles/dotlottie-wc@0.8.5/dist/dotlottie-wc.js" type="module"></script>
+
+  <!-- Fonts -->
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --bg: #0f172a;
+      --cyan: #06b6d4;
+      --purple: #8b5cf6;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Inter', sans-serif;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+      overflow: hidden;
+      position: relative;
+    }
+
+    /* TWINKLING STARS */
+    .stars {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .star {
+      position: absolute;
+      background: white;
+      border-radius: 50%;
+      opacity: 0;
+      animation: twinkle linear infinite;
+    }
+
+    @keyframes twinkle {
+      0%, 100% { opacity: 0; transform: scale(0.3); }
+      50% { opacity: 0.9; transform: scale(1); }
+    }
+
+    .splash-container {
+      text-align: center;
+      z-index: 10;
+      width: 100%;
+      max-width: 900px;
+    }
+
+    .title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: clamp(3rem, 10vw, 6rem);
+      font-weight: 700;
+      background: linear-gradient(to right, var(--cyan), var(--purple));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      margin: 0 0 0.5rem 0;
+      line-height: 1;
+      letter-spacing: 3px;
+      text-shadow: 0 0 40px rgba(6, 182, 212, 0.4);
+    }
+
+    .subtitle {
+      font-size: clamp(1.4rem, 5vw, 2.2rem);
+      font-weight: 600;
+      color: var(--purple);
+      margin: 0.5rem 0 0.3rem 0;
+      letter-spacing: 2px;
+    }
+
+    .tagline {
+      font-size: clamp(1rem, 3.5vw, 1.4rem);
+      color: var(--muted);
+      margin: 0 0 2.5rem 0;
+      font-weight: 400;
+      letter-spacing: 1px;
+    }
+
+    .central-graphic {
+      margin: 2rem 0;
+      display: flex;
+      justify-content: center;
+    }
+
+    dotlottie-wc {
+      width: clamp(280px, 55vw, 460px);
+      height: clamp(280px, 55vw, 460px);
+      filter: drop-shadow(0 0 60px rgba(6, 182, 212, 0.5));
+      transition: transform 0.4s ease;
+    }
+
+    dotlottie-wc:hover {
+      transform: scale(1.06);
+    }
+
+    .cta-button {
+      display: inline-block;
+      padding: clamp(1rem, 3vw, 1.4rem) clamp(2.5rem, 6vw, 4rem);
+      background: linear-gradient(to right, var(--cyan), var(--purple));
+      color: white;
+      font-family: 'Orbitron', sans-serif;
+      font-size: clamp(1.2rem, 4vw, 1.8rem);
+      font-weight: 700;
+      text-decoration: none;
+      border-radius: 9999px;
+      box-shadow: 0 20px 50px rgba(6, 182, 212, 0.4);
+      transition: all 0.4s ease;
+      text-transform: uppercase;
+      letter-spacing: 3px;
+    }
+
+    .cta-button:hover {
+      transform: translateY(-8px) scale(1.08);
+      box-shadow: 0 30px 70px rgba(6, 182, 212, 0.6);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- TWINKLING STARS -->
+  <div class="stars" id="stars"></div>
+
+  <div class="splash-container">
+    <h1 class="title">LEADGENIUS</h1>
+    <h2 class="subtitle">AI-POWERED SALES AUTOMATION</h2>
+    <p class="tagline">Multi-Channel • Real-time • Zero Manual Work</p>
+
+    <div class="central-graphic">
+      <!-- FIXED: Correct working Lottie URL -->
+      <dotlottie-wc 
+        src="https://lottie.host/e9708fb4-6571-4c87-bdc0-6a77971defe5/cXKtlzOZSU.lottie" 
+        autoplay 
+        loop>
+      </dotlottie-wc>
+    </div>
+
+    <a href="onboarding.html" class="cta-button">Get Started</a>
+  </div>
+
+  <script>
+    // Generate twinkling stars
+    document.addEventListener('DOMContentLoaded', () => {
+      const starsContainer = document.getElementById('stars');
+      for (let i = 0; i < 120; i++) {
+        const star = document.createElement('div');
+        star.className = 'star';
+        const size = Math.random() * 3 + 1;
+        star.style.width = star.style.height = size + 'px';
+        star.style.top = Math.random() * 100 + '%';
+        star.style.left = Math.random() * 100 + '%';
+        star.style.animation = `twinkle ${3 + Math.random() * 5}s infinite ${Math.random() * 4}s`;
+        starsContainer.appendChild(star);
+      }
+    });
+
+    // Smooth transition
+    document.querySelector('.cta-button').addEventListener('click', function(e) {
+      e.preventDefault();
+      document.body.style.opacity = 0;
+      setTimeout(() => {
+        window.location.href = 'onboarding.html';
+      }, 600);
+    });
+  </script>
+</body>
+</html>

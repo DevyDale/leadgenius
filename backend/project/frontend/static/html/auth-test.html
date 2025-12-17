@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Auth Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f0f0f0;
+        }
+        .test-section {
+            background: white;
+            padding: 20px;
+            margin: 20px 0;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            padding: 10px 20px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            margin: 5px;
+        }
+        button:hover {
+            background: #45a049;
+        }
+        .result {
+            margin-top: 10px;
+            padding: 10px;
+            background: #f9f9f9;
+            border-left: 4px solid #4CAF50;
+            white-space: pre-wrap;
+            word-wrap: break-word;
+        }
+        .error {
+            border-left-color: #f44336;
+            background: #ffebee;
+        }
+        input {
+            width: 100%;
+            padding: 8px;
+            margin: 5px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        h2 {
+            color: #333;
+        }
+    </style>
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+</head>
+<body>
+    <h1>🧪 LeadGenius Authentication Test</h1>
+    
+    <div class="test-section">
+        <h2>1. Test Registration</h2>
+        <input type="text" id="reg-email" placeholder="Email" value="testuser@example.com">
+        <input type="password" id="reg-password" placeholder="Password" value="password123">
+        <input type="text" id="reg-tenant" placeholder="Business Name" value="Test Company">
+        <button onclick="testRegister()">Test Register</button>
+        <div id="register-result" class="result" style="display:none;"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>2. Test Login</h2>
+        <input type="text" id="login-username" placeholder="Username (from email)" value="testuser">
+        <input type="password" id="login-password" placeholder="Password" value="password123">
+        <button onclick="testLogin()">Test Login</button>
+        <div id="login-result" class="result" style="display:none;"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>3. Test Protected Endpoint</h2>
+        <p>Token: <span id="current-token">None</span></p>
+        <button onclick="testProtected()">Test API with Token</button>
+        <div id="protected-result" class="result" style="display:none;"></div>
+    </div>
+
+    <div class="test-section">
+        <h2>4. Check Endpoints</h2>
+        <button onclick="checkEndpoints()">Check All Endpoints</button>
+        <div id="endpoints-result" class="result" style="display:none;"></div>
+    </div>
+
+    <script>
+        let authToken = null;
+
+        async function testRegister() {
+            const resultDiv = document.getElementById('register-result');
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result';
+            
+            try {
+                const email = document.getElementById('reg-email').value;
+                const password = document.getElementById('reg-password').value;
+                const tenant = document.getElementById('reg-tenant').value;
+                const username = email.split('@')[0].replace(/[^a-zA-Z0-9]/g, '');
+
+                resultDiv.textContent = 'Sending registration request...';
+                
+                const response = await axios.post('/api/auth/register/', {
+                    username: username,
+                    email: email,
+                    password: password,
+                    tenant_name: tenant
+                });
+
+                resultDiv.textContent = '✅ Registration Successful!\n\n' + JSON.stringify(response.data, null, 2);
+                
+                // Auto-fill login
+                document.getElementById('login-username').value = username;
+                document.getElementById('login-password').value = password;
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = '❌ Registration Failed!\n\n' + 
+                    (error.response?.data ? JSON.stringify(error.response.data, null, 2) : error.message);
+            }
+        }
+
+        async function testLogin() {
+            const resultDiv = document.getElementById('login-result');
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result';
+            
+            try {
+                const username = document.getElementById('login-username').value;
+                const password = document.getElementById('login-password').value;
+
+                resultDiv.textContent = 'Sending login request...';
+                
+                const response = await axios.post('/api/auth/login/', {
+                    username: username,
+                    password: password
+                });
+
+                authToken = response.data.token;
+                document.getElementById('current-token').textContent = authToken.substring(0, 20) + '...';
+                
+                resultDiv.textContent = '✅ Login Successful!\n\n' + JSON.stringify(response.data, null, 2);
+                
+                // Store in localStorage like the real app does
+                localStorage.setItem('lg_token', authToken);
+                localStorage.setItem('lg_tenant', response.data.tenant_id);
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = '❌ Login Failed!\n\n' + 
+                    (error.response?.data ? JSON.stringify(error.response.data, null, 2) : error.message);
+            }
+        }
+
+        async function testProtected() {
+            const resultDiv = document.getElementById('protected-result');
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result';
+            
+            if (!authToken) {
+                authToken = localStorage.getItem('lg_token');
+            }
+            
+            if (!authToken) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = '❌ No token available. Please login first.';
+                return;
+            }
+
+            try {
+                resultDiv.textContent = 'Testing protected endpoint...';
+                
+                const response = await axios.get('/api/leads/', {
+                    headers: {
+                        'Authorization': `Token ${authToken}`
+                    }
+                });
+
+                resultDiv.textContent = '✅ Protected Endpoint Works!\n\n' + 
+                    `Found ${response.data.results ? response.data.results.length : response.data.length} leads\n\n` +
+                    JSON.stringify(response.data, null, 2).substring(0, 500) + '...';
+                
+            } catch (error) {
+                resultDiv.className = 'result error';
+                resultDiv.textContent = '❌ Protected Endpoint Failed!\n\n' + 
+                    (error.response?.data ? JSON.stringify(error.response.data, null, 2) : error.message);
+            }
+        }
+
+        async function checkEndpoints() {
+            const resultDiv = document.getElementById('endpoints-result');
+            resultDiv.style.display = 'block';
+            resultDiv.className = 'result';
+            resultDiv.textContent = 'Checking endpoints...';
+            
+            const endpoints = [
+                { method: 'GET', url: '/api/auth/register/', desc: 'Register (GET)' },
+                { method: 'GET', url: '/api/auth/login/', desc: 'Login (GET)' },
+                { method: 'GET', url: '/api/leads/', desc: 'Leads' },
+                { method: 'GET', url: '/api/campaigns/', desc: 'Campaigns' },
+                { method: 'GET', url: '/api/interactions/', desc: 'Interactions' },
+                { method: 'GET', url: '/admin/', desc: 'Admin' },
+            ];
+
+            let results = 'Endpoint Status Check:\n\n';
+            
+            for (const endpoint of endpoints) {
+                try {
+                    await axios({
+                        method: endpoint.method,
+                        url: endpoint.url,
+                        validateStatus: (status) => status < 500 // Accept any status < 500
+                    });
+                    results += `✅ ${endpoint.desc}: Available\n`;
+                } catch (error) {
+                    results += `❌ ${endpoint.desc}: Error (${error.message})\n`;
+                }
+            }
+            
+            resultDiv.textContent = results;
+        }
+
+        // Check for existing token on load
+        window.onload = () => {
+            const token = localStorage.getItem('lg_token');
+            if (token) {
+                authToken = token;
+                document.getElementById('current-token').textContent = token.substring(0, 20) + '...';
+            }
+        };
+    </script>
+</body>
+</html>

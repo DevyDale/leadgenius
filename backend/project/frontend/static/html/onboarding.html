@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="utf-8">
+  <title>Onboarding — LeadGenius</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <style>
+    /* YOUR ORIGINAL FONTS KEPT */
+    @import url('https://fonts.googleapis.com/css2?family=Lora:ital,wght@0,400..700;1,400..700&family=Nunito+Sans:opsz,wght@6..12,300..700&display=swap');
+
+    /* TWINKLING STARS BACKGROUND */
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Nunito Sans', sans-serif;
+      line-height: 1.2;
+      background: #0f172a; /* Dark space */
+      min-height: 100vh;
+      position: relative;
+      overflow: hidden;
+      transition: opacity 0.5s ease-out;
+    }
+
+    .stars {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .star {
+      position: absolute;
+      background: white;
+      border-radius: 50%;
+      opacity: 0;
+      animation: twinkle linear infinite;
+    }
+
+    @keyframes twinkle {
+      0%, 100% { opacity: 0; transform: scale(0.3); }
+      50% { opacity: 0.9; transform: scale(1); }
+    }
+
+    /* YOUR ORIGINAL LAYOUT & CONTENT — ONLY COLORS CHANGED */
+    .bg-white { background: rgba(30, 41, 59, 0.95) !important; backdrop-filter: blur(16px); border: 1px solid rgba(59, 130, 246, 0.3); }
+    .text-gray-700 { color: #94a3b8 !important; }
+    .text-brand-primary { color: #06b6d4 !important; }
+    .text-brand-purple { color: #8b5cf6 !important; }
+    .text-brand-green { color: #10b981 !important; }
+
+    .compartment {
+        background-color: rgba(15, 23, 42, 0.8) !important;
+        border: 2px solid #06b6d4 !important;
+        border-radius: 1rem;
+        padding: 1.5rem;
+        box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+        transition: all 0.3s ease;
+    }
+    .compartment:hover {
+        box-shadow: 0 15px 40px rgba(6, 182, 212, 0.3);
+        transform: translateY(-6px);
+    }
+
+    .gradient-bg {
+      background: linear-gradient(to right, #06b6d4, #8b5cf6) !important;
+    }
+
+    /* Keep your original fade transition */
+    .fade-in { animation: fadeIn 0.8s ease-out; }
+    @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(20px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex items-center justify-center">
+
+  <!-- TWINKLING STARS -->
+  <div class="stars" id="stars"></div>
+
+  <!-- YOUR EXACT ORIGINAL CONTENT (only colors changed) -->
+  <div class="bg-white p-10 rounded-3xl shadow-2xl max-w-6xl w-full fade-in text-font relative z-10">
+    <h1 class="text-5xl title-font font-extrabold text-center mb-4 text-brand-primary tracking-tight">
+        LeadGenius: Autonomous Sales Engine
+    </h1>
+    <p class="text-lg text-center text-gray-700 mb-10">
+        Unlock true efficiency. Discover the core capabilities that drive fully automated, multi-channel client engagement.
+    </p>
+
+    <div class="grid grid-cols-1 md:grid-cols-3 gap-8 mb-12">
+      <div class="compartment">
+        <h2 class="text-2xl heading-font text-brand-purple mb-4 flex items-center">
+          🧠✉️  Smart Personalizer
+        </h2>
+        <ul class="list-none space-y-3 text-gray-700 text-base feature-list">
+            <li><span class="font-semibold text-brand-purple">Contextual Messaging:</span> AI adapts responses and communication tone based on the real-time context of lead interactions.</li>
+            <li><span class="font-semibold text-brand-purple">Autonomous Voice Agent:</span> Integration of TTS (Text-to-Speech) technology allows for seamless, human-like voice communication.</li>
+            <li><span class="font-semibold text-brand-purple">Dynamic Adaption:</span> Communication strategies evolve automatically to optimize conversion rates.</li>
+        </ul>
+      </div>
+
+      <div class="compartment">
+        <h2 class="text-2xl heading-font text-brand-green mb-4 flex items-center">
+	        🚀📡	Channel Rocket 
+        </h2>
+        <ul class="list-none space-y-3 text-gray-700 text-base feature-list">
+            <li><span class="font-semibold text-brand-green">Full Coverage Engagement:</span> Simultaneous outreach across Email, SMS, WhatsApp, and proprietary voice channels.</li>
+            <li><span class="font-semibold text-brand-green">Set & Forget Workflows:</span> Implement complex follow-up sequences, scheduling, and retry logic with zero manual intervention.</li>
+            <li><span class="font-semibold text-brand-green">Real-time Auditing:</span> Comprehensive logging of delivery, engagement metrics (opens/clicks), and replies for complete transparency.</li>
+        </ul>
+      </div>
+
+      <div class="compartment">
+        <h2 class="text-2xl heading-font text-brand-primary mb-4 flex items-center">
+           🔒🛡️ Secure Framework
+
+        </h2>
+        <ul class="list-none space-y-3 text-gray-700 text-base feature-list">
+            <li><span class="font-semibold text-brand-primary">Multi-Tenant Isolation:</span> Secure, segregated environments ensure full data privacy and custom branding for every client or business unit.</li>
+            <li><span class="font-semibold text-brand-primary">Universal Lead Acquisition:</span> Ingest and parse leads effortlessly from CSV, PDF, Excel, website forms, and external API webhooks.</li>
+            <li><span class="font-semibold text-brand-primary">Regulatory Adherence:</span> System design ensures built-in compliance with global regulations (e.g., GDPR, CCPA) through mandated consent management.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="text-center">
+        <button onclick="smoothTransition('auth1.html')" 
+                class="w-full md:w-auto gradient-bg text-white py-4 px-16 rounded-full text-xl font-bold heading-font tracking-wide shadow-xl hover:shadow-2xl transform hover:scale-[1.02] transition duration-300 uppercase">
+            Proceed to Authentication
+        </button>
+    </div>
+  </div>
+
+  <script>
+    // Generate 100+ twinkling stars
+    document.addEventListener('DOMContentLoaded', () => {
+      const starsContainer = document.getElementById('stars');
+      for (let i = 0; i < 100; i++) {
+        const star = document.createElement('div');
+        star.className = 'star';
+        const size = Math.random() * 3 + 1;
+        star.style.width = star.style.height = size + 'px';
+        star.style.top = Math.random() * 100 + '%';
+        star.style.left = Math.random() * 100 + '%';
+        star.style.animation = `twinkle ${3 + Math.random() * 5}s infinite ${Math.random() * 4}s`;
+        starsContainer.appendChild(star);
+      }
+    });
+
+    function smoothTransition(url) {
+      document.body.style.opacity = 0;
+      setTimeout(() => window.location.href = url, 500);
+    }
+  </script>
+</body>
+</html>
