@@ -76,3 +76,6 @@ coverage.xml
 
 # Firebase Android config: project-specific, provided per environment (docs/DEPLOYMENT.md).
 mobile/android/app/google-services.json
+
+# Celery Beat runtime state
+backend/project/celerybeat-schedule*

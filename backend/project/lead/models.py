@@ -34,14 +34,14 @@ class Lead(models.Model):
     timezone = models.CharField(max_length=50, blank=True)
     
     # Enrichment & Verification Status
-    is_enriched = models.BooleanField()
-    is_verified = models.BooleanField()
-    email_verified = models.BooleanField()
-    phone_verified = models.BooleanField()
+    is_enriched = models.BooleanField(default=False)
+    is_verified = models.BooleanField(default=False)
+    email_verified = models.BooleanField(default=False)
+    phone_verified = models.BooleanField(default=False)
     
     # Lead Scoring (0-100)
-    score = models.IntegerField(help_text="AI-generated lead quality score (0-100)")
-    intent_score = models.IntegerField(help_text="Buying intent score (0-100)")
+    score = models.IntegerField(default=0, help_text="AI-generated lead quality score (0-100)")
+    intent_score = models.IntegerField(default=0, help_text="Buying intent score (0-100)")
     
     # Lead Metadata
     source = models.CharField(max_length=50, blank=True, help_text="e.g., Webhook, CSV, LinkedIn, API")
@@ -61,15 +61,15 @@ class Lead(models.Model):
         ('DNC', 'Do Not Contact'),
         ('BOUNCED', 'Bounced'),
     ]
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='NEW')
     
     # Engagement Tracking
     last_contacted = models.DateTimeField(null=True, blank=True)
     last_replied = models.DateTimeField(null=True, blank=True)
-    total_sent = models.IntegerField()
-    total_opened = models.IntegerField()
-    total_clicked = models.IntegerField()
-    total_replied = models.IntegerField()
+    total_sent = models.IntegerField(default=0)
+    total_opened = models.IntegerField(default=0)
+    total_clicked = models.IntegerField(default=0)
+    total_replied = models.IntegerField(default=0)
     
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -127,7 +127,7 @@ class LeadEnrichmentLog(models.Model):
     fields_enriched = models.JSONField(null=True, blank=True, help_text="List of fields that were enriched")
     raw_response = models.JSONField(null=True, blank=True, help_text="Raw API response")
     
-    is_success = models.BooleanField()
+    is_success = models.BooleanField(default=False)
     error_message = models.TextField(blank=True)
     
     created_at = models.DateTimeField(auto_now_add=True)
@@ -181,10 +181,10 @@ class LeadUpload(models.Model):
     file_name = models.CharField(max_length=255)
     file_type = models.CharField(max_length=20, help_text="csv, xlsx, pdf")
     
-    total_rows = models.IntegerField()
-    imported_count = models.IntegerField()
-    failed_count = models.IntegerField()
-    duplicate_count = models.IntegerField()
+    total_rows = models.IntegerField(default=0)
+    imported_count = models.IntegerField(default=0)
+    failed_count = models.IntegerField(default=0)
+    duplicate_count = models.IntegerField(default=0)
     
     STATUS_CHOICES = [
         ('PENDING', 'Pending'),
@@ -192,7 +192,7 @@ class LeadUpload(models.Model):
         ('COMPLETED', 'Completed'),
         ('FAILED', 'Failed'),
     ]
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='PENDING')
     
     error_log = models.JSONField(null=True, blank=True, help_text="List of errors encountered")
     

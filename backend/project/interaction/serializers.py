@@ -1,7 +1,46 @@
 # interaction/serializers.py
 
 from rest_framework import serializers
-from .models import Interaction, AIReplyAction, MeetingBooking
+from .models import Interaction, AIReplyAction, MeetingBooking, ConversationThread
+
+
+class ConversationThreadSerializer(serializers.ModelSerializer):
+    """
+    Serializer for conversation threads
+    """
+    lead_name = serializers.CharField(source='lead.get_full_name', read_only=True)
+    lead_email = serializers.EmailField(source='lead.email', read_only=True)
+    campaign_name = serializers.CharField(source='campaign.name', read_only=True)
+    last_message_preview = serializers.SerializerMethodField()
+    time_since_last_message = serializers.SerializerMethodField()
+    
+    class Meta:
+        model = ConversationThread
+        fields = ('id', 'thread_id', 'lead', 'lead_name', 'lead_email',
+                 'campaign', 'campaign_name', 'channel', 'status',
+                 'message_count', 'last_message_preview', 'time_since_last_message',
+                 'created_at', 'last_message_at')
+        read_only_fields = ('id', 'lead_name', 'lead_email', 'campaign_name',
+                          'last_message_preview', 'time_since_last_message',
+                          'created_at', 'last_message_at')
+    
+    def get_last_message_preview(self, obj):
+        """Get preview of the last message in this thread"""
+        last_interaction = Interaction.objects.filter(thread_id=obj.thread_id).first()
+        if last_interaction:
+            return last_interaction.message_text[:100] + '...' if len(last_interaction.message_text) > 100 else last_interaction.message_text
+        return None
+    
+    def get_time_since_last_message(self, obj):
+        """Calculate time since last message"""
+        from django.utils import timezone
+        delta = timezone.now() - obj.last_message_at
+        if delta.days > 0:
+            return f"{delta.days}d ago"
+        elif delta.seconds >= 3600:
+            return f"{delta.seconds // 3600}h ago"
+        else:
+            return f"{delta.seconds // 60}m ago"
 
 
 class InteractionSerializer(serializers.ModelSerializer):
@@ -67,7 +106,16 @@ class MeetingBookingSerializer(serializers.ModelSerializer):
                  'status', 'reminder_sent', 'reminder_sent_at',
                  'days_until_meeting', 'created_at', 'updated_at')
         read_only_fields = ('id', 'lead_name', 'lead_email', 'lead_company',
-                          'campaign_name', 'days_until_meeting', 'created_at', 'updated_at')
+                          'campaign_name', 'days_until_meeting', 'created_at', 'updated_at',
+                          # Set server-side by MeetingBookingViewSet.perform_create, which
+                          # runs after validation - if these stayed required/writable here,
+                          # is_valid() would reject the request before perform_create ever
+                          # got a chance to fill them in. 'status' is deliberately NOT
+                          # here (unlike the others) - it has a model default so it's
+                          # already optional on create, and cancelling a meeting updates
+                          # it via PATCH, which needs it writable.
+                          'host_email', 'calendar_provider', 'calendar_event_id', 'calendar_link',
+                          'reminder_sent', 'reminder_sent_at')
     
     def get_days_until_meeting(self, obj):
         from django.utils import timezone
@@ -90,4 +138,4 @@ class InboundMessageSerializer(serializers.Serializer):
     )
     external_id = serializers.CharField(required=False)
     thread_id = serializers.CharField(required=False)
-    metadata = serializers.JSONField(required=False, default=dict)
+    metadata = serializers.JSONField(required=False)

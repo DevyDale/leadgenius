@@ -1,0 +1,89 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:leadgenius_mobile/services/dale_guide.dart';
+
+void main() {
+  group('DaleGuide content', () {
+    test('known screens have a non-empty welcome message', () {
+      for (final screen in [
+        'overview',
+        'inbox',
+        'leads',
+        'workspace',
+        'chatbots',
+        'knowledge',
+        'performance',
+        'account',
+      ]) {
+        expect(DaleGuide.welcomeFor(screen), isNotEmpty, reason: screen);
+      }
+    });
+
+    test('an unknown screen falls back honestly rather than guessing', () {
+      final welcome = DaleGuide.welcomeFor('not_a_real_screen');
+      expect(welcome, contains("Hi, I'm Dale"));
+    });
+
+    test('FAQ matching is case-insensitive and keyword-based', () {
+      final reply = DaleGuide.replyFor('What does NO CONTACT INFO mean?', 'leads');
+      expect(reply, contains('escalated to a human'));
+    });
+
+    test('an unmatched question falls back to the current screen\'s welcome, not a guess', () {
+      final reply = DaleGuide.replyFor('do you know my revenue this month', 'overview');
+      expect(reply, startsWith("I don't have a specific answer for that yet"));
+      expect(reply, contains(DaleGuide.welcomeFor('overview')));
+    });
+
+    test('never claims to have analyzed the business\'s own data', () {
+      // The whole point of this guide vs. the hidden Dale AI insights
+      // feature: it must never sound like it inspected real business data.
+      for (final screen in ['overview', 'leads', 'knowledge']) {
+        final text = DaleGuide.welcomeFor(screen).toLowerCase();
+        expect(text, isNot(contains("i've identified")));
+        expect(text, isNot(contains('i found')));
+        expect(text, isNot(contains('your data shows')));
+      }
+    });
+  });
+
+  group('DaleController', () {
+    test('greets once per screen, not on every visit', () {
+      final controller = DaleController();
+      controller.visitScreen('overview');
+      expect(controller.messages.length, 1);
+      controller.visitScreen('overview');
+      expect(controller.messages.length, 1); // still 1 - already seen
+
+      controller.visitScreen('leads');
+      expect(controller.messages.length, 2); // new screen -> new greeting
+    });
+
+    test('quickReplies reflects the current screen', () {
+      final controller = DaleController();
+      controller.visitScreen('leads');
+      expect(controller.quickReplies, DaleGuide.quickRepliesFor('leads'));
+      controller.visitScreen('account');
+      expect(controller.quickReplies, DaleGuide.quickRepliesFor('account'));
+    });
+
+    test('send() appends a user message and a reply, in order', () {
+      final controller = DaleController();
+      controller.visitScreen('knowledge');
+      final before = controller.messages.length;
+      controller.send('how long does learning take?');
+      expect(controller.messages.length, before + 2);
+      expect(controller.messages[before].fromUser, isTrue);
+      expect(controller.messages[before].text, 'how long does learning take?');
+      expect(controller.messages[before + 1].fromUser, isFalse);
+      expect(controller.messages[before + 1].text, contains('under a minute'));
+    });
+
+    test('send() ignores a blank message', () {
+      final controller = DaleController();
+      controller.visitScreen('overview');
+      final before = controller.messages.length;
+      controller.send('   ');
+      expect(controller.messages.length, before);
+    });
+  });
+}

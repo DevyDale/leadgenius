@@ -28,29 +28,29 @@ class Campaign(models.Model):
         ('COMPLETED', 'Completed'),
         ('ARCHIVED', 'Archived'),
     ]
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='DRAFT')
     
     # Campaign Settings
-    daily_limit = models.IntegerField(validators=[MinValueValidator(1)], help_text="Max contacts per day")
+    daily_limit = models.IntegerField(validators=[MinValueValidator(1)], help_text="Max contacts per day", default=100)
     time_zone = models.CharField(max_length=50, blank=True, help_text="Campaign timezone (e.g. 'America/New_York')")
     send_window_start = models.TimeField(null=True, blank=True, help_text="Start sending at (local time)")
     send_window_end = models.TimeField(null=True, blank=True, help_text="Stop sending at (local time)")
     
     # A/B Testing
-    enable_ab_test = models.BooleanField()
+    enable_ab_test = models.BooleanField(default=False)
     ab_test_split = models.IntegerField(validators=[MinValueValidator(10), MaxValueValidator(90)],
                                        help_text="Percentage for variant A (10-90%)", null=True, blank=True)
     
     # Tracking & Analytics
-    total_leads = models.IntegerField()
-    total_sent = models.IntegerField()
-    total_delivered = models.IntegerField()
-    total_opened = models.IntegerField()
-    total_clicked = models.IntegerField()
-    total_replied = models.IntegerField()
-    total_bounced = models.IntegerField()
-    total_unsubscribed = models.IntegerField()
-    total_meetings_booked = models.IntegerField()
+    total_leads = models.IntegerField(default=0)
+    total_sent = models.IntegerField(default=0)
+    total_delivered = models.IntegerField(default=0)
+    total_opened = models.IntegerField(default=0)
+    total_clicked = models.IntegerField(default=0)
+    total_replied = models.IntegerField(default=0)
+    total_bounced = models.IntegerField(default=0)
+    total_unsubscribed = models.IntegerField(default=0)
+    total_meetings_booked = models.IntegerField(default=0)
     
     # M2M Field: Which leads are currently participating in this campaign
     leads = models.ManyToManyField(Lead, through='CampaignLead', related_name='campaigns')
@@ -78,7 +78,7 @@ class CampaignSequence(models.Model):
     campaign = models.ForeignKey(Campaign, on_delete=models.CASCADE, related_name='sequences')
     
     name = models.CharField(max_length=150)
-    is_default = models.BooleanField()
+    is_default = models.BooleanField(default=False)
     
     # For A/B testing
     variant = models.CharField(max_length=1, choices=[('A', 'Variant A'), ('B', 'Variant B')])
@@ -121,11 +121,11 @@ class CampaignStep(models.Model):
                                        help_text="e.g., {'if_opened': true, 'next_step': 5}")
     
     # Tracking
-    total_sent = models.IntegerField()
-    total_delivered = models.IntegerField()
-    total_opened = models.IntegerField()
-    total_clicked = models.IntegerField()
-    total_replied = models.IntegerField()
+    total_sent = models.IntegerField(default=0)
+    total_delivered = models.IntegerField(default=0)
+    total_opened = models.IntegerField(default=0)
+    total_clicked = models.IntegerField(default=0)
+    total_replied = models.IntegerField(default=0)
     
     created_at = models.DateTimeField(auto_now_add=True)
     
@@ -146,7 +146,7 @@ class CampaignLead(models.Model):
     sequence = models.ForeignKey(CampaignSequence, on_delete=models.SET_NULL, null=True)
     
     current_step = models.ForeignKey(CampaignStep, on_delete=models.SET_NULL, null=True, blank=True)
-    current_step_order = models.IntegerField()
+    current_step_order = models.IntegerField(default=0)
     
     STATUS_CHOICES = [
         ('QUEUED', 'Queued'),
@@ -158,16 +158,16 @@ class CampaignLead(models.Model):
         ('BOUNCED', 'Bounced'),
         ('FAILED', 'Failed'),
     ]
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='QUEUED')
     
     next_scheduled_at = models.DateTimeField(null=True, blank=True, 
                                             help_text="When to send the next message")
     
     # Tracking
-    total_sent = models.IntegerField()
-    total_opened = models.IntegerField()
-    total_clicked = models.IntegerField()
-    has_replied = models.BooleanField()
+    total_sent = models.IntegerField(default=0)
+    total_opened = models.IntegerField(default=0)
+    total_clicked = models.IntegerField(default=0)
+    has_replied = models.BooleanField(default=False)
     
     added_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

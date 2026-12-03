@@ -1,0 +1,91 @@
+# Fly.io configuration for the main LeadGenius Django application.
+# Does NOT cover LeadPulse (the separate push-notification microservice in
+# /leadpulse) - see DEPLOYMENT.md for that; it is deployed independently.
+#
+# PLACEHOLDERS YOU MUST REPLACE before running `fly launch` / `fly deploy`:
+#   - app name below ("leadgenius-REPLACE-ME") - must be globally unique
+#     across all of Fly, becomes <name>.fly.dev unless you attach a custom
+#     domain. Decide this before first deploy; renaming later means a new app.
+#   - primary_region below ("REPLACE-ME") - a Fly region code (e.g. "syd"
+#     for Sydney, "sin" for Singapore). Pick whichever is closest to your
+#     actual users AND to your Supabase project's region (cross-region
+#     DB round-trips add real latency to every request) - this repo's
+#     dev DATABASE_URL points at Supabase's ap-south-1 (Mumbai), so "sin"
+#     (Singapore) or "bom" if Fly offers it would be the closest match;
+#     confirm against your actual staging Supabase project's region, not
+#     this comment, since that may differ.
+#
+# Everything else below is either a safe default or has its reasoning
+# written next to it - search this file for "REPLACE" to find every
+# remaining placeholder.
+
+app = "leadgenius-REPLACE-ME"
+primary_region = "REPLACE-ME"
+
+[build]
+  # Uses the Dockerfile in this same directory as-is - no build-time
+  # secrets required (collectstatic now runs in release_command below,
+  # where real secrets ARE available, specifically so SECRET_KEY doesn't
+  # need to be injected as a build arg just to satisfy the fail-loudly
+  # check in settings.py when DEBUG=False).
+
+[deploy]
+  # Runs once per deploy, before new machines start taking traffic, with
+  # the full secret set available (unlike the build step). Combines
+  # migrate + collectstatic here rather than at build time - this
+  # Dockerfile has no DB/secrets access during `docker build`, and
+  # baking collectstatic into the image would need a throwaway SECRET_KEY
+  # build-arg for no real benefit over just running it here.
+  release_command = "sh -c 'python manage.py migrate --noinput && python manage.py collectstatic --noinput'"
+
+[processes]
+  # No `beat` entry - django_celery_beat is installed but genuinely
+  # unused (confirmed: campaign/views.py's process_due action is the
+  # actual trigger for due campaign sends - the Campaigns page calls it
+  # on load and via a manual button, not a scheduler). Add one only if
+  # that changes.
+  web    = "gunicorn project.wsgi:application --bind 0.0.0.0:8000 --workers 2 --timeout 60"
+  worker = "celery -A project worker --loglevel=info --concurrency=2"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["web"]  # only the web process group receives HTTP traffic - worker never does
+
+  [[http_service.checks]]
+    # Gates whether Fly's proxy routes real user traffic to a given web
+    # machine - checked against /ready/ (not /health/) deliberately: a
+    # machine that's up but can't reach the database/broker shouldn't
+    # receive traffic even though the process itself is alive.
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "15s"
+    method = "GET"
+    path = "/ready/"
+    protocol = "http"
+
+[[vm]]
+  processes = ["web"]
+  # shared-cpu-1x / 512MB: Fly's smallest tier, chosen as a starting point
+  # for staging/low-traffic use, not a measured production figure - the
+  # web process itself never loads the embedding model (that only happens
+  # inside the worker's crawl task), so it has no unusual memory needs
+  # beyond Django/gunicorn's own baseline. Revisit under real load.
+  cpu_kind = "shared"
+  cpus = 1
+  memory_mb = 512
+
+[[vm]]
+  processes = ["worker"]
+  # 1024MB, double the web process: the crawl task loads a real embedding
+  # model (fastembed's BAAI/bge-small-en-v1.5, ~130M parameters) into
+  # memory on first use and keeps it cached per worker process (see
+  # receptionist/services.py::_get_embedding_model) - 512MB left too
+  # little headroom alongside Python/Celery's own baseline. Also a
+  # starting point, not a measured figure - watch actual usage and adjust.
+  cpu_kind = "shared"
+  cpus = 1
+  memory_mb = 1024

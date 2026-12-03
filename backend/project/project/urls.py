@@ -1,25 +1,29 @@
 from django.contrib import admin
 from django.urls import path, include, re_path
-from django.http import HttpResponse
 from django.conf import settings
 from django.conf.urls.static import static  # ADD THIS IMPORT
 from django.views.static import serve
 import os
-from accounts import views 
-
-# Health check endpoint
-def healthz(request):
-    return HttpResponse("OK")
+from accounts import views
+from . import health
 
 urlpatterns = [
     # Admin
     path('admin/', admin.site.urls),
+
+    # Liveness/readiness - see project/health.py. /health/ must stay cheap
+    # (Fly polls it frequently); /ready/ checks DB + broker only, never
+    # external AI/payment providers.
+    path('health/', health.health, name='health'),
+    path('ready/', health.ready, name='ready'),
 
     # API Routes
     path('api/leads/', include('lead.urls')),
     path('api/campaigns/', include('campaign.urls')),
     path('api/interactions/', include('interaction.urls')),
     path('api/auth/', include('accounts.urls')),
+    path('api/dale/', include('daleai.urls')),  # Dale AI endpoints
+    path('api/receptionist/', include('receptionist.urls')),  # AI receptionist: Businesses, knowledge base, etc.
 
     # Root index page (optional if you want / to render index.html via view)
     path('', views.index, name='index'),

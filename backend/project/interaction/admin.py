@@ -1,6 +1,15 @@
 # interaction/admin.py
 from django.contrib import admin
-from .models import Interaction, AIReplyAction, MeetingBooking
+from .models import Interaction, AIReplyAction, MeetingBooking, ConversationThread
+
+@admin.register(ConversationThread)
+class ConversationThreadAdmin(admin.ModelAdmin):
+    list_display = ('thread_id', 'lead', 'channel', 'status', 'message_count', 'last_message_at')
+    list_filter = ('channel', 'status', 'created_at')
+    search_fields = ('thread_id', 'lead__email', 'lead__first_name', 'lead__last_name')
+    readonly_fields = ('created_at', 'last_message_at', 'message_count')
+    date_hierarchy = 'last_message_at'
+
 
 @admin.register(Interaction)
 class InteractionAdmin(admin.ModelAdmin):

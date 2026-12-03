@@ -5,6 +5,50 @@ from campaign.models import Campaign, CampaignStep
 from lead.models import Lead
 
 
+class ConversationThread(models.Model):
+    """
+    Groups related interactions/messages in a conversation thread.
+    """
+    lead = models.ForeignKey(Lead, on_delete=models.CASCADE, related_name='conversation_threads')
+    campaign = models.ForeignKey(Campaign, on_delete=models.SET_NULL, null=True, blank=True)
+    
+    thread_id = models.CharField(max_length=200, unique=True, db_index=True,
+                                help_text="Unique identifier for the conversation thread")
+    
+    CHANNEL_CHOICES = [
+        ('EMAIL', 'Email'),
+        ('SMS', 'SMS'),
+        ('WHATSAPP', 'WhatsApp'),
+        ('LINKEDIN', 'LinkedIn'),
+        ('VOICE', 'Voice'),
+    ]
+    channel = models.CharField(max_length=20, choices=CHANNEL_CHOICES)
+    
+    STATUS_CHOICES = [
+        ('ACTIVE', 'Active'),
+        ('AWAITING_REPLY', 'Awaiting Reply'),
+        ('CLOSED', 'Closed'),
+        ('ARCHIVED', 'Archived'),
+    ]
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='ACTIVE')
+    
+    message_count = models.IntegerField(default=0)
+    
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_message_at = models.DateTimeField(auto_now=True)
+    
+    class Meta:
+        ordering = ['-last_message_at']
+        indexes = [
+            models.Index(fields=['lead', '-last_message_at']),
+            models.Index(fields=['thread_id']),
+            models.Index(fields=['status']),
+        ]
+    
+    def __str__(self):
+        return f"Thread {self.thread_id} - {self.lead.get_full_name()}"
+
+
 class Interaction(models.Model):
     """
     Logs every message sent, received, and any autonomous action taken.
@@ -41,16 +85,16 @@ class Interaction(models.Model):
     ai_suggested_reply = models.TextField(blank=True)
     
     # Meeting Booking
-    meeting_requested = models.BooleanField()
-    meeting_booked = models.BooleanField()
+    meeting_requested = models.BooleanField(default=False)
+    meeting_booked = models.BooleanField(default=False)
     meeting_datetime = models.DateTimeField(null=True, blank=True)
     calendar_event_id = models.CharField(max_length=200, blank=True)
     
     # Tracking & Delivery
-    is_success = models.BooleanField()
-    is_delivered = models.BooleanField()
-    is_opened = models.BooleanField()
-    is_clicked = models.BooleanField()
+    is_success = models.BooleanField(default=False)
+    is_delivered = models.BooleanField(default=False)
+    is_opened = models.BooleanField(default=False)
+    is_clicked = models.BooleanField(default=False)
     
     opened_at = models.DateTimeField(null=True, blank=True)
     clicked_at = models.DateTimeField(null=True, blank=True)
@@ -92,18 +136,24 @@ class AIReplyAction(models.Model):
     
     ACTION_CHOICES = [
         ('REPLY_SENT', 'Reply Sent'),
+        ('REPLY_GENERATE', 'Reply Generated'),
+        ('MEETING_BOOK', 'Meeting Booking'),
         ('MEETING_BOOKED', 'Meeting Booked'),
         ('LEAD_QUALIFIED', 'Lead Qualified'),
         ('FOLLOW_UP_SCHEDULED', 'Follow-up Scheduled'),
         ('HUMAN_ESCALATION', 'Escalated to Human'),
-        ('UNSUBSCRIBED', 'Unsubscribed'),
+        ('UNSUBSCRIBE', 'Unsubscribed'),
     ]
     action_type = models.CharField(max_length=30, choices=ACTION_CHOICES)
     
+    ai_response = models.TextField(blank=True, help_text="AI-generated response")
     details = models.TextField(blank=True)
     metadata = models.JSONField(null=True, blank=True)
     
-    is_success = models.BooleanField()
+    is_auto_sent = models.BooleanField(default=False, help_text="Whether the reply was automatically sent")
+    confidence_score = models.FloatField(null=True, blank=True, help_text="0.0 to 1.0")
+    
+    is_success = models.BooleanField(default=False)
     error_message = models.TextField(blank=True)
     
     created_at = models.DateTimeField(auto_now_add=True)
@@ -129,7 +179,7 @@ class MeetingBooking(models.Model):
     title = models.CharField(max_length=300)
     description = models.TextField(blank=True)
     meeting_datetime = models.DateTimeField()
-    duration_minutes = models.IntegerField()
+    duration_minutes = models.IntegerField(default=30)
     timezone = models.CharField(max_length=50, blank=True)
     
     # Attendees
@@ -153,10 +203,10 @@ class MeetingBooking(models.Model):
         ('COMPLETED', 'Completed'),
         ('NO_SHOW', 'No Show'),
     ]
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='SCHEDULED')
     
     # Reminders
-    reminder_sent = models.BooleanField()
+    reminder_sent = models.BooleanField(default=False)
     reminder_sent_at = models.DateTimeField(null=True, blank=True)
     
     created_at = models.DateTimeField(auto_now_add=True)

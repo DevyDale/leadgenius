@@ -1,0 +1,90 @@
+// Holds the signed-in user's business list and which one is currently
+// selected - shared across every dashboard tab exactly like the web
+// dashboard's top-bar business dropdown (receptionist.html's `businessId`)
+// drives every page there.
+import 'package:flutter/foundation.dart';
+
+import '../services/api_client.dart';
+import '../services/dashboard_api.dart';
+
+class AppState extends ChangeNotifier {
+  List<Business> businesses = [];
+  int? selectedBusinessId;
+  bool loading = false;
+  String? error;
+
+  Business? get selectedBusiness {
+    if (selectedBusinessId == null) return null;
+    try {
+      return businesses.firstWhere((b) => b.id == selectedBusinessId);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> loadBusinesses() async {
+    loading = true;
+    error = null;
+    notifyListeners();
+    try {
+      businesses = await DashboardApi.instance.listBusinesses();
+      if (businesses.isNotEmpty &&
+          (selectedBusinessId == null ||
+              !businesses.any((b) => b.id == selectedBusinessId))) {
+        selectedBusinessId = businesses.first.id;
+      }
+      if (businesses.isEmpty) selectedBusinessId = null;
+    } on ApiException catch (e) {
+      error = e.message;
+    } catch (_) {
+      error = 'Could not reach the server.';
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  void selectBusiness(int id) {
+    if (selectedBusinessId == id) return;
+    selectedBusinessId = id;
+    notifyListeners();
+  }
+
+  Future<void> createBusiness(
+    String name,
+    String websiteUrl, {
+    bool confirmPriceChange = false,
+  }) async {
+    // Lets PriceChangeRequiredException propagate uncaught - the caller
+    // (CreateBusinessSheet) shows the plan-change confirmation and retries
+    // with confirmPriceChange:true, mirroring receptionist.html's 409
+    // handling on business creation.
+    final business = await DashboardApi.instance.createBusiness(
+      name: name,
+      websiteUrl: websiteUrl,
+      confirmPriceChange: confirmPriceChange,
+    );
+    businesses = [...businesses, business];
+    selectedBusinessId = business.id;
+    notifyListeners();
+  }
+
+  Future<void> deleteBusiness(int businessId) async {
+    await DashboardApi.instance.deleteBusiness(businessId);
+    businesses = businesses.where((b) => b.id != businessId).toList();
+    if (selectedBusinessId == businessId) {
+      selectedBusinessId = businesses.isNotEmpty ? businesses.first.id : null;
+    }
+    notifyListeners();
+  }
+
+  /// Called after an action that changes the selected business's own fields
+  /// (push_min_urgency, status, bot/knowledge counts) so the cached copy in
+  /// [businesses] doesn't go stale without a full reload.
+  Future<void> refreshSelectedBusiness() async {
+    if (selectedBusinessId == null) return;
+    final fresh = await DashboardApi.instance.listBusinesses();
+    businesses = fresh;
+    notifyListeners();
+  }
+}

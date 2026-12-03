@@ -320,13 +320,19 @@ class LeadScoringService:
     @staticmethod
     def _ai_score_intent(lead: Lead) -> int:
         """
-        Use GROQ AI to analyze lead's buying intent based on available data.
+        Use AI to analyze lead's buying intent based on available data.
         Returns score 0-30.
+
+        Simple numeric classification, called from a Celery task
+        (lead/tasks.py) - not on any request path - so this is routed
+        through the background_extraction provider chain (see
+        settings.AI_WORKLOADS) rather than calling Groq directly:
+        genuinely different infrastructure from the real-time chat
+        provider trio, with its own independent fallback, for a task
+        where correctness matters far more than shaving milliseconds.
         """
-        api_key = os.getenv('GROQ_API_KEY')
-        if not api_key:
-            return 0
-        
+        from receptionist import ai_providers
+
         # Build context for AI
         context = f"""
         Lead Information:
@@ -336,45 +342,28 @@ class LeadScoringService:
         - Industry: {lead.industry or 'Unknown'}
         - Company Size: {lead.company_size or 'Unknown'}
         - Location: {lead.location or 'Unknown'}
-        
+
         Analyze this lead's potential buying intent and quality for B2B sales.
         Score from 0-30 where:
         - 0-10: Low intent/quality (junior roles, irrelevant industries)
         - 11-20: Medium intent/quality (mid-level roles, relevant industries)
         - 21-30: High intent/quality (decision makers, ideal customer profile)
-        
+
         Return ONLY a number 0-30.
         """
-        
+
         try:
-            response = requests.post(
-                'https://api.groq.com/openai/v1/chat/completions',
-                headers={
-                    'Authorization': f'Bearer {api_key}',
-                    'Content-Type': 'application/json'
-                },
-                json={
-                    'model': 'llama-3.1-70b-versatile',
-                    'messages': [
-                        {'role': 'system', 'content': 'You are a B2B sales lead scoring expert. Return only numbers.'},
-                        {'role': 'user', 'content': context}
-                    ],
-                    'temperature': 0.3,
-                    'max_tokens': 10
-                },
-                timeout=15
-            )
-            
-            if response.status_code == 200:
-                result = response.json()
-                score_text = result['choices'][0]['message']['content'].strip()
-                # Extract number from response
+            score_text = ai_providers.generate_chat_response('analysis', [
+                {'role': 'system', 'content': 'You are a B2B sales lead scoring expert. Return only numbers.'},
+                {'role': 'user', 'content': context},
+            ], max_tokens=10, tenant=lead.tenant)
+            if score_text:
                 score = int(re.sub(r'[^\d]', '', score_text))
                 return min(30, max(0, score))
-        
+
         except Exception as e:
-            logger.error(f"GROQ AI scoring failed: {str(e)}")
-        
+            logger.error(f"AI lead scoring failed: {str(e)}")
+
         return 0
 
 

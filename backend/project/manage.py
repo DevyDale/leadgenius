@@ -6,6 +6,9 @@ import sys
 
 def main():
     """Run administrative tasks."""
+    # .env.local/.env loading now lives in project/settings.py so every
+    # entry point (this file, celery -A project worker, gunicorn/asgi, ...)
+    # resolves the same environment the same way - see the comment there.
     os.environ.setdefault("DJANGO_SETTINGS_MODULE", "project.settings")
     try:
         from django.core.management import execute_from_command_line

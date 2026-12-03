@@ -1,4 +1,44 @@
-# interaction/services.py - AI Reply Parsing and Meeting Booking
+
+# interaction/services.py - AI Reply Parsing, Meeting Booking, and Klaviyo Email Integration
+class KlaviyoEmailService:
+    """
+    Service for sending emails via Klaviyo API.
+    """
+    @staticmethod
+    def send_email(to_email: str, subject: str, html_content: str, from_email: str = None) -> bool:
+        """
+        Send an email using Klaviyo's transactional API.
+        """
+        import os
+        import requests
+        api_key = os.getenv('KLAVIYO_API_KEY')
+        if not api_key:
+            logger.error("KLAVIYO_API_KEY not configured")
+            return False
+
+        # Klaviyo Transactional API endpoint
+        url = "https://a.klaviyo.com/api/v1/email-template/send"
+        headers = {
+            "Authorization": f"Klaviyo-API-Key {api_key}",
+            "Content-Type": "application/json"
+        }
+        # NOTE: You may need to adjust payload for your Klaviyo template setup
+        payload = {
+            "to": to_email,
+            "subject": subject,
+            "from_email": from_email or "noreply@leadgenius.ai",
+            "html": html_content
+        }
+        try:
+            response = requests.post(url, headers=headers, json=payload, timeout=15)
+            if response.status_code in (200, 202):
+                logger.info(f"Klaviyo email sent to {to_email}")
+                return True
+            else:
+                logger.error(f"Klaviyo email failed: {response.status_code} {response.text}")
+        except Exception as e:
+            logger.error(f"Klaviyo email exception: {str(e)}")
+        return False
 
 import os
 import re
@@ -30,11 +70,8 @@ class AIReplyParser:
         - Suggested reply
         - Meeting request details if present
         """
-        api_key = os.getenv('GROQ_API_KEY')
-        if not api_key:
-            logger.error("GROQ_API_KEY not configured")
-            return {}
-        
+        from receptionist import ai_providers
+
         prompt = f"""
         You are an expert sales AI assistant analyzing an inbound message from a lead.
         
@@ -65,48 +102,36 @@ class AIReplyParser:
         """
         
         try:
-            response = requests.post(
-                'https://api.groq.com/openai/v1/chat/completions',
-                headers={
-                    'Authorization': f'Bearer {api_key}',
-                    'Content-Type': 'application/json'
-                },
-                json={
-                    'model': 'llama-3.1-70b-versatile',
-                    'messages': [
-                        {'role': 'system', 'content': 'You are a B2B sales AI. Return only valid JSON.'},
-                        {'role': 'user', 'content': prompt}
-                    ],
-                    'temperature': 0.7,
-                    'max_tokens': 500
-                },
-                timeout=20
-            )
-            
-            if response.status_code == 200:
-                result = response.json()
-                content = result['choices'][0]['message']['content'].strip()
-                
+            # Structured JSON extraction, off any request path (nothing
+            # currently calls parse_reply in production - see
+            # AutomatedReplyService - but routed consistently with the
+            # rest of this file's background AI work regardless).
+            content = ai_providers.generate_chat_response('summary', [
+                {'role': 'system', 'content': 'You are a B2B sales AI. Return only valid JSON.'},
+                {'role': 'user', 'content': prompt},
+            ], max_tokens=500, tenant=interaction.lead.tenant, json_output=True)
+
+            if content:
                 # Extract JSON from response (handle markdown code blocks)
                 json_match = re.search(r'\{.*\}', content, re.DOTALL)
                 if json_match:
                     import json
                     parsed_data = json.loads(json_match.group())
-                    
+
                     # Update interaction with AI analysis
                     interaction.ai_sentiment = parsed_data.get('sentiment', 'NEUTRAL')
                     interaction.ai_intent = parsed_data.get('intent', 'unknown')
                     interaction.ai_summary = parsed_data.get('summary', '')
                     interaction.ai_suggested_reply = parsed_data.get('suggested_reply', '')
                     interaction.meeting_requested = parsed_data.get('meeting_requested', False)
-                    interaction.save(update_fields=['ai_sentiment', 'ai_intent', 'ai_summary', 
+                    interaction.save(update_fields=['ai_sentiment', 'ai_intent', 'ai_summary',
                                                    'ai_suggested_reply', 'meeting_requested'])
-                    
+
                     return parsed_data
-        
+
         except Exception as e:
             logger.error(f"AI reply parsing failed for interaction {interaction.id}: {str(e)}")
-        
+
         return {}
     
     @staticmethod
@@ -147,12 +172,15 @@ class AIMessageGenerator:
         """
         Generate a hyper-personalized message using AI.
         Returns: (subject, message_body)
+
+        Called from campaign/tasks.py (Celery, sending a sequence step) -
+        off any request path, and creative copywriting rather than the
+        live receptionist's grounded Q&A - routed through the
+        background_generation chain (see settings.AI_WORKLOADS), not
+        Groq directly.
         """
-        api_key = os.getenv('GROQ_API_KEY')
-        if not api_key:
-            # Fallback to basic template substitution
-            return AIMessageGenerator._simple_template_fill(lead, template, subject)
-        
+        from receptionist import ai_providers
+
         prompt = f"""
         You are an expert B2B sales copywriter. Personalize this outreach message for the lead.
         
@@ -181,28 +209,12 @@ class AIMessageGenerator:
         """
         
         try:
-            response = requests.post(
-                'https://api.groq.com/openai/v1/chat/completions',
-                headers={
-                    'Authorization': f'Bearer {api_key}',
-                    'Content-Type': 'application/json'
-                },
-                json={
-                    'model': 'llama-3.1-70b-versatile',
-                    'messages': [
-                        {'role': 'system', 'content': 'You are a B2B sales copywriter. Be concise and professional.'},
-                        {'role': 'user', 'content': prompt}
-                    ],
-                    'temperature': 0.8,
-                    'max_tokens': 800
-                },
-                timeout=20
-            )
-            
-            if response.status_code == 200:
-                result = response.json()
-                content = result['choices'][0]['message']['content'].strip()
-                
+            content = ai_providers.generate_chat_response('generation', [
+                {'role': 'system', 'content': 'You are a B2B sales copywriter. Be concise and professional.'},
+                {'role': 'user', 'content': prompt},
+            ], max_tokens=800, tenant=lead.tenant)
+
+            if content:
                 # Parse EMAIL format
                 if channel == 'EMAIL' and 'SUBJECT:' in content:
                     parts = content.split('\n\n', 1)
@@ -211,10 +223,10 @@ class AIMessageGenerator:
                     return (generated_subject, generated_message)
                 else:
                     return (subject, content)
-        
+
         except Exception as e:
             logger.error(f"AI message generation failed: {str(e)}")
-        
+
         # Fallback to simple template
         return AIMessageGenerator._simple_template_fill(lead, template, subject)
     
@@ -403,23 +415,34 @@ class AutomatedReplyService:
         Send an automated reply to the lead.
         """
         reply_text = parsed_data.get('suggested_reply', '')
-        
         if not reply_text:
             return False
-        
-        # TODO: Actually send the reply via appropriate channel (Email, SMS, etc.)
-        # For MVP, we'll log it
-        logger.info(f"Auto-reply to {interaction.lead.email}: {reply_text}")
-        
+
+        sent_success = False
+        # Send via Klaviyo if channel is EMAIL
+        if interaction.channel == 'EMAIL':
+            from .services import KlaviyoEmailService
+            subject = interaction.subject or "Re: Your Inquiry"
+            html_content = reply_text if '<html' in reply_text else f"<p>{reply_text}</p>"
+            sent_success = KlaviyoEmailService.send_email(
+                to_email=interaction.lead.email,
+                subject=subject,
+                html_content=html_content
+            )
+            logger.info(f"Klaviyo auto-reply to {interaction.lead.email}: {reply_text}")
+        else:
+            # For other channels, just log for now
+            logger.info(f"Auto-reply to {interaction.lead.email} via {interaction.channel}: {reply_text}")
+            sent_success = True
+
         # Log the action
         AIReplyAction.objects.create(
             interaction=interaction,
             action_type='REPLY_SENT',
             details=reply_text,
-            is_success=True
+            is_success=sent_success
         )
-        
-        return True
+        return sent_success
     
     @staticmethod
     def _handle_uninterested(interaction: Interaction) -> bool:

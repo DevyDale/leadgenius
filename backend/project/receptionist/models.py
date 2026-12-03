@@ -1,0 +1,1080 @@
+import uuid
+from datetime import timedelta
+
+from django.conf import settings
+from django.db import models
+from django.utils import timezone
+
+from accounts.models import Tenant
+
+# A real crawl here fetches at most MAX_PAGES (8, see services.py) pages,
+# each with an 8s connect+read timeout, plus embedding - comfortably under
+# a minute even in the worst case. This ceiling is several times that: long
+# enough to never cut off a crawl that's genuinely still running, short
+# enough that a business can't stay permanently locked out of retrying if
+# the worker that was supposed to process its queued job crashed, was
+# never running, or lost the message - found live while stress-testing
+# worker interruption (queued a crawl with no worker running: crawl_in_progress
+# stayed true and every retry 409'd forever with no recovery path).
+#
+# Raised from 300s when the crawl budget went from 8 to 20 pages (see
+# knowledge/indexing.py's crawl_max_pages): 20 pages x 8s worst-case fetch
+# is 160s before embedding, so 300s no longer left the margin described above.
+CRAWL_STALE_AFTER_SECONDS = 600
+
+KNOWLEDGE_STATUS_CHOICES = [
+    ('EMPTY', 'No knowledge yet'),
+    ('PENDING', 'Queued'),
+    ('PROCESSING', 'Processing'),
+    ('INDEXED', 'Indexed'),
+    ('PARTIAL', 'Partially indexed'),
+    ('FAILED', 'Failed'),
+]
+
+
+def _generate_visitor_id():
+    return str(uuid.uuid4())
+
+
+class Business(models.Model):
+    """
+    One business/website that gets its own AI receptionist chatbot.
+    A Tenant (Client account) can own several Businesses (see doc 1's
+    Multi-Business & Cross-Business support, and Phase 1 / Phase 8).
+    """
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='businesses')
+    name = models.CharField(max_length=200)
+    # URLField defaults to max_length=200, too short for a lot of
+    # real-world URLs business owners actually paste in - a Google Ads
+    # click-tracking link (google.com/aclk?...&adurl=<the real site plus
+    # its own utm params>) alone runs past 500 characters. 2048 is the
+    # commonly used "safe for any browser/server" ceiling. No change
+    # needed to support this beyond the length itself: safe_fetch.py's
+    # crawler already safely follows up to 5 redirect hops (re-validating
+    # the target on each one), so a tracking/redirect URL like that
+    # correctly ends up crawling the real destination site, not google.com.
+    website_url = models.URLField(blank=True, max_length=2048, help_text="The site the receptionist will be crawled from / installed on.")
+
+    STATUS_CHOICES = [
+        ('DRAFT', 'Draft'),
+        ('CRAWLING', 'Crawling'),
+        ('READY', 'Ready to Install'),
+        ('LIVE', 'Live'),
+        ('PAUSED', 'Paused'),
+    ]
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='DRAFT')
+
+    PUSH_URGENCY_CHOICES = [
+        ('MEDIUM', 'Every question'),
+        ('HIGH', 'High priority & above'),
+        ('CRITICAL', 'Critical only'),
+    ]
+    push_min_urgency = models.CharField(
+        max_length=10, choices=PUSH_URGENCY_CHOICES, default='HIGH',
+        help_text="Minimum visitor-message urgency (see ChatMessage.URGENCY_CHOICES / "
+                   "URGENCY_RANK below) that triggers a push notification to this "
+                   "business's subscribed browsers/phones.",
+    )
+
+    # Website crawl/learn state. Deliberately NOT inferred from `status`
+    # (status's own "CRAWLING" value is written inside
+    # services.crawl_and_embed_business's @transaction.atomic block, so on
+    # any failure path that transaction rolls back entirely - including
+    # that write - leaving status reverted to whatever it was before the
+    # attempt started, not a reliable "is a crawl currently running"
+    # signal). These two fields are written independently, immediately,
+    # outside that transaction, specifically so a concurrent request can
+    # reliably tell whether a crawl is in progress and poll its outcome.
+    crawl_started_at = models.DateTimeField(null=True, blank=True)
+    crawl_finished_at = models.DateTimeField(null=True, blank=True)
+    crawl_error = models.TextField(blank=True, default='')
+
+    # Overall knowledge-base health across every source (website pages and
+    # uploaded documents), denormalised here so business lists can show it
+    # without an extra query per row. Written only by knowledge/indexing.py
+    # when an ingestion job finishes; crawl_* above stays the crawl-specific
+    # signal existing clients already poll.
+    knowledge_status = models.CharField(max_length=12, choices=KNOWLEDGE_STATUS_CHOICES, default='EMPTY')
+    knowledge_indexed_at = models.DateTimeField(null=True, blank=True,
+                                                help_text="When an ingestion job last completed successfully or partially.")
+
+    # Knowledge Centre policy (Milestone 2). Verified information takes
+    # precedence over automatically extracted information while it is
+    # fresh; anything not confirmed or re-fetched within review_days is
+    # treated as possibly outdated (0 disables the age check).
+    knowledge_review_days = models.PositiveIntegerField(
+        default=180, help_text="Days after which unconfirmed or un-refreshed information is flagged as possibly outdated (0 = never).")
+    prefer_verified_knowledge = models.BooleanField(
+        default=True, help_text="When sources disagree, answer from business-verified information instead of flagging the conflict.")
+    # Milestone 4 (docs/AI_TOOLS.md): off until an owner/admin turns it on, so
+    # existing receptionists keep answering exactly as before.
+    ai_actions_enabled = models.BooleanField(
+        default=False, help_text="Let the AI receptionist take approved actions (capture leads, request appointments, hand off).")
+    # Milestone 5 (docs/AGENTS.md): which industry template applies, and the
+    # template's profile answers (validated by receptionist/agents/industries.py).
+    industry = models.CharField(max_length=30, default='general', db_default='general')
+    profile = models.JSONField(default=dict, db_default=models.Value({}, output_field=models.JSONField()), blank=True)
+    # Milestone 6: progressive workspace setup answers (receptionist/platform/onboarding.py).
+    onboarding = models.JSONField(default=dict, db_default=models.Value({}, output_field=models.JSONField()), blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name_plural = 'businesses'
+
+    @property
+    def crawl_in_progress(self):
+        if not self.crawl_started_at:
+            return False
+        if self.crawl_finished_at is not None and self.crawl_finished_at >= self.crawl_started_at:
+            return False
+        stale_at = self.crawl_started_at + timedelta(seconds=CRAWL_STALE_AFTER_SECONDS)
+        return timezone.now() < stale_at
+
+    def __str__(self):
+        return f"{self.name} ({self.tenant.name})"
+
+    def get_default_persona(self):
+        """
+        The bot used when a visitor hasn't picked a department, or the
+        business only has one bot (the common case). Auto-provisions one
+        named "Ava" the first time a business is asked for it, preserving
+        the old zero-config behavior from before multi-bot support.
+        """
+        persona = self.personas.filter(is_default=True).first()
+        if persona:
+            return persona
+        persona = self.personas.first()
+        if persona is None:
+            persona = self.personas.create(is_default=True)
+        elif not persona.is_default:
+            persona.is_default = True
+            persona.save(update_fields=['is_default'])
+        return persona
+
+
+class KnowledgeSource(models.Model):
+    """
+    One origin of knowledge for a Business: a crawled website page, an
+    uploaded document (PDF/text), or pasted text. Owns its chunks, so a
+    source can be refreshed, re-indexed or removed without touching any
+    other source's knowledge. raw_text keeps the normalised, structure-
+    preserving text (markdown-style headings, one block per line, form
+    feeds between PDF pages) so re-indexing never needs the original file
+    or a re-crawl. See knowledge/indexing.py.
+    """
+    KIND_CHOICES = [
+        ('WEBSITE', 'Website page'),
+        ('DOCUMENT', 'Uploaded document'),
+        ('TEXT', 'Pasted text'),
+        ('ENTRY', 'Business information'),
+    ]
+    STATUS_CHOICES = [
+        ('PENDING', 'Queued'),
+        ('PROCESSING', 'Processing'),
+        ('INDEXED', 'Indexed'),
+        ('FAILED', 'Failed'),
+    ]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='knowledge_sources')
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default='WEBSITE')
+    url = models.URLField(max_length=2048, blank=True, help_text="Normalised page URL for WEBSITE sources.")
+    title = models.CharField(max_length=300, blank=True)
+    file_name = models.CharField(max_length=255, blank=True)
+    mime_type = models.CharField(max_length=100, blank=True)
+    raw_text = models.TextField(blank=True)
+    content_hash = models.CharField(max_length=64, blank=True, db_index=True)
+    version = models.PositiveIntegerField(default=0, help_text="Incremented each time the content changes and is re-chunked.")
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='PENDING')
+    error = models.TextField(blank=True)
+    chunk_count = models.PositiveIntegerField(default=0)
+    page_count = models.PositiveIntegerField(null=True, blank=True)
+    metadata = models.JSONField(default=dict, blank=True)
+    last_fetched_at = models.DateTimeField(null=True, blank=True)
+    last_indexed_at = models.DateTimeField(null=True, blank=True)
+    # Trust (Milestone 2): verified_at is set only by an OWNER/ADMIN and is
+    # cleared automatically when the content changes underneath it (a
+    # re-crawled page, an edited entry by a non-admin).
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='verified_knowledge_sources')
+    outdated_flagged_at = models.DateTimeField(null=True, blank=True,
+                                               help_text="Set when someone marks this information as outdated.")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    TRUST_CHOICES = [
+        ('VERIFIED', 'Verified by the business'),
+        ('AWAITING_VERIFICATION', 'Entered by the business, awaiting verification'),
+        ('WEBSITE', 'Found on the website'),
+        ('DOCUMENT', 'From an uploaded document'),
+        ('OUTDATED', 'Possibly outdated'),
+        ('CONFLICTING', 'Conflicts with other information'),
+    ]
+
+    class Meta:
+        ordering = ['kind', 'url', 'id']
+        indexes = [models.Index(fields=['business', 'kind'], name='kn_source_business_kind')]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['business', 'kind', 'url'], condition=~models.Q(url=''),
+                name='unique_business_source_url',
+            ),
+        ]
+
+    @property
+    def source_key(self):
+        """The value stored on each chunk's source_url (and so in chat
+        grounded_sources): the page URL, or a stable document:// key for
+        uploads, which have no URL."""
+        if self.url:
+            return self.url
+        from urllib.parse import quote
+        if self.kind == 'ENTRY':
+            return f"entry://{self.pk}/{quote(self.title or 'information')}"
+        return f"document://{self.pk}/{quote(self.file_name or self.title or 'document')}"
+
+    def freshness_reference(self):
+        """When this information was last confirmed to be current."""
+        return self.verified_at or self.last_fetched_at or self.last_indexed_at or self.updated_at
+
+    def is_outdated(self, review_days=None, now=None):
+        if self.outdated_flagged_at:
+            return True
+        days = self.business.knowledge_review_days if review_days is None else review_days
+        reference = self.freshness_reference()
+        if not days or reference is None:
+            return False
+        return reference < (now or timezone.now()) - timedelta(days=days)
+
+    def base_trust(self):
+        """Trust from how the information got here, ignoring age and conflicts."""
+        if self.verified_at:
+            return 'VERIFIED'
+        if self.kind in ('ENTRY', 'TEXT'):
+            return 'AWAITING_VERIFICATION'
+        if self.kind == 'DOCUMENT':
+            return 'DOCUMENT'
+        return 'WEBSITE'
+
+    def trust(self, conflicting_ids=(), review_days=None, now=None):
+        """The single trust label shown to owners. Conflicts and staleness
+        need attention first, so they take priority over the base label."""
+        if self.pk in conflicting_ids:
+            return 'CONFLICTING'
+        if self.is_outdated(review_days=review_days, now=now):
+            return 'OUTDATED'
+        return self.base_trust()
+
+    def __str__(self):
+        return f"{self.business.name}: {self.title or self.url or self.file_name} [{self.status}]"
+
+
+class KnowledgeChunk(models.Model):
+    """
+    One retrievable passage of a Business's knowledge, with its embedding
+    vector, so the chatbot can ground its answers in real content instead
+    of generic filler (see doc 2, "Crawl & learn"). source is null only for
+    rows created before knowledge sources existed (migration 0021 links
+    those where it can).
+    """
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='knowledge_chunks')
+    source = models.ForeignKey(KnowledgeSource, on_delete=models.CASCADE, null=True, blank=True, related_name='chunks')
+    source_url = models.URLField(max_length=2048)
+    text = models.TextField()
+    heading = models.CharField(max_length=500, blank=True, help_text="Heading path, e.g. 'Pricing › Drain services'.")
+    position = models.PositiveIntegerField(default=0, help_text="Order of this chunk within its source.")
+    page_number = models.PositiveIntegerField(null=True, blank=True, help_text="PDF page the chunk starts on.")
+    content_hash = models.CharField(max_length=64, blank=True)
+    embedding = models.JSONField(help_text="Dense vector from the embedding model, as a list of floats.")
+    is_approved = models.BooleanField(default=True)
+    embedding_model = models.CharField(max_length=100, default='BAAI/bge-small-en-v1.5')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['business', 'source_url', 'position']
+        indexes = [
+            models.Index(fields=['business', 'content_hash'], name='kn_chunk_business_hash'),
+            models.Index(fields=['business', 'source'], name='kn_chunk_business_source'),
+        ]
+
+    def __str__(self):
+        return f"{self.business.name}: {self.source_url} ({len(self.text)} chars)"
+
+
+class ChatbotPersona(models.Model):
+    """
+    One named bot (name/tone/greeting) belonging to a Business (doc 2,
+    "Persona generation"). A Business can have several - e.g. separate
+    "Sales" and "Support" bots for different departments - all sharing the
+    same business-level knowledge base. Exactly one per business is
+    is_default, used when a visitor hasn't picked a department (or the
+    business only has one bot, the common case).
+    """
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='personas')
+    is_default = models.BooleanField(default=False)
+    name = models.CharField(max_length=100, default='Ava')
+
+    TONE_CHOICES = [
+        ('FRIENDLY', 'Friendly & Warm'),
+        ('PROFESSIONAL', 'Professional'),
+        ('CASUAL', 'Casual'),
+        ('FORMAL', 'Formal'),
+    ]
+    tone = models.CharField(max_length=15, choices=TONE_CHOICES, default='FRIENDLY')
+
+    # The language(s) this bot is allowed to reply to visitors in,
+    # independent of whatever language the business's own crawled
+    # knowledge base or dashboard happens to be written in. A bot can
+    # support several at once - see chatbot.py's _generate_grounded_reply,
+    # which detects which of these languages the visitor's own message is
+    # written in and replies in kind, falling back to languages[0] (the
+    # "primary" language - also what the deterministic, zero-AI-cost
+    # canned replies in tone.py's CANNED_TRANSLATIONS always use, since
+    # those never see the visitor's message to detect from) when nothing
+    # matches. Extraction output (CapturedLead notes/summary) deliberately
+    # stays in English regardless of this setting, since the owner-facing
+    # dashboard/pipeline UI is English-only today - only the visitor-
+    # facing conversation is multi-language.
+    LANGUAGE_CHOICES = [
+        ('en', 'English'),
+        ('es', 'Spanish'),
+        ('fr', 'French'),
+        ('de', 'German'),
+        ('pt', 'Portuguese'),
+        ('it', 'Italian'),
+        ('nl', 'Dutch'),
+        ('ar', 'Arabic'),
+        ('zh', 'Chinese (Simplified)'),
+        ('hi', 'Hindi'),
+    ]
+
+    def _default_languages():
+        return ['en']
+
+    languages = models.JSONField(default=_default_languages)
+
+    greeting = models.CharField(
+        max_length=300,
+        default="Hi! I'm here to help — what can I answer for you today?",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.name} ({self.business.name})"
+
+    @property
+    def primary_language(self):
+        """The fallback/default language - used for canned replies (which
+        never see a visitor message to detect from) and as the fallback
+        when a grounded reply's language detection doesn't match any of
+        this bot's configured languages. Defensive against a historical
+        row somehow ending up with an empty list."""
+        return self.languages[0] if self.languages else 'en'
+
+
+class ChatConversation(models.Model):
+    """One visitor's conversation with a Business's chatbot widget."""
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='conversations')
+    visitor_id = models.CharField(max_length=64, default=_generate_visitor_id, db_index=True)
+    persona = models.ForeignKey(
+        'ChatbotPersona', on_delete=models.SET_NULL, null=True, blank=True, related_name='conversations',
+        help_text="Which of the business's bots the visitor picked (or the default) when this conversation started.",
+    )
+
+    STATUS_CHOICES = [
+        ('ACTIVE', 'Active'),
+        ('ESCALATED', 'Escalated to Human'),
+        ('CLOSED', 'Closed'),
+    ]
+    handled_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='receptionist_conversations')
+    # Milestone 6: optional organisational placement (see docs/PLATFORM.md).
+    business_location = models.ForeignKey('BusinessLocation', null=True, blank=True, on_delete=models.SET_NULL, related_name='conversations')
+    department = models.ForeignKey('Department', null=True, blank=True, on_delete=models.SET_NULL, related_name='conversations')
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='ACTIVE')
+    # Milestone 5: the specialised agent currently answering (receptionist, sales, support).
+    active_agent = models.CharField(max_length=40, blank=True, db_default='')
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+
+    def __str__(self):
+        return f"Conversation {self.id} - {self.business.name} ({self.status})"
+
+
+class ChatMessage(models.Model):
+    """One turn in a ChatConversation."""
+    conversation = models.ForeignKey(ChatConversation, on_delete=models.CASCADE, related_name='messages')
+
+    ROLE_CHOICES = [
+        ('VISITOR', 'Visitor'),
+        ('ASSISTANT', 'Assistant'),
+        ('STAFF', 'Staff'),
+    ]
+    role = models.CharField(max_length=10, choices=ROLE_CHOICES)
+    text = models.TextField()
+
+    URGENCY_CHOICES = [
+        ('LOW', 'Low'),
+        ('MEDIUM', 'Medium'),
+        ('HIGH', 'High'),
+        ('CRITICAL', 'Critical'),
+    ]
+    urgency = models.CharField(max_length=10, choices=URGENCY_CHOICES, blank=True,
+                                help_text="Set on VISITOR messages by the urgency classifier.")
+
+    TIER_CHOICES = [
+        ('TIER1_FAST', 'Tier 1 - Fast Model'),
+        ('TIER2_ESCALATED', 'Tier 2 - Escalated Model'),
+        ('TIER3_HUMAN', 'Tier 3 - Escalated to Human'),
+    ]
+    tier_used = models.CharField(max_length=20, choices=TIER_CHOICES, blank=True,
+                                  help_text="Set on ASSISTANT messages by the router.")
+    grounded_sources = models.JSONField(default=list, blank=True,
+                                         help_text="source_urls of KnowledgeChunks used to ground this reply.")
+    agent = models.CharField(max_length=40, blank=True, db_default='', help_text="Agent that wrote this ASSISTANT message.")
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']
+
+    def __str__(self):
+        return f"{self.role}: {self.text[:50]}"
+
+
+# Highest-to-lowest urgency, used for priority-queue ordering and for
+# deciding whether a message is worth waking someone up over (compared
+# against each Business's push_min_urgency).
+URGENCY_RANK = {'CRITICAL': 3, 'HIGH': 2, 'MEDIUM': 1, 'LOW': 0}
+
+
+class PushSubscription(models.Model):
+    """
+    A subscribed browser or phone (Web Push works on both — see doc 3
+    Phase 5's "subscribed browser and a subscribed phone"). Registered via
+    the browser's PushManager against VAPID_PUBLIC_KEY.
+    """
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='push_subscriptions')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                              null=True, blank=True, related_name='push_subscriptions')
+    endpoint = models.URLField(max_length=500)
+    p256dh_key = models.CharField(max_length=200)
+    auth_key = models.CharField(max_length=100)
+    user_agent = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['business', 'user', 'endpoint'], name='unique_business_user_push')]
+
+    def __str__(self):
+        return f"PushSubscription for {self.business.name} ({self.endpoint[:40]}...)"
+
+
+class CapturedLead(models.Model):
+    """
+    A lead captured from a chatbot conversation — deliberately separate
+    from lead.Lead (that model belongs to the outbound-campaign system;
+    this one is the lighter-weight record of "someone chatted with the
+    receptionist and left contact info").
+    """
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='captured_leads')
+    conversation = models.OneToOneField(ChatConversation, on_delete=models.CASCADE, related_name='captured_lead')
+
+    name = models.CharField(max_length=150, blank=True)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=30, blank=True)
+    notes = models.TextField(blank=True)  # AI one-sentence summary of what they need (see chatbot.extract_lead_info)
+
+    # Structured qualification, filled in by the same single extraction
+    # call that already produces notes/name/email/phone (chatbot.
+    # extract_lead_info) - never a second AI call just for these. Every
+    # field stays blank rather than guessed when the transcript doesn't
+    # say - see extract_lead_info's prompt.
+    interest = models.CharField(max_length=200, blank=True)  # what service/product they're after
+    location = models.CharField(max_length=150, blank=True)  # only if volunteered
+    PREFERRED_CONTACT_CHOICES = [('EMAIL', 'Email'), ('PHONE', 'Phone'), ('EITHER', 'Either')]
+    preferred_contact_method = models.CharField(max_length=10, blank=True, choices=PREFERRED_CONTACT_CHOICES)
+    preferred_time = models.CharField(max_length=150, blank=True)  # free text - "ASAP", "weekday mornings", etc.
+
+    # Deterministic, not AI-generated - see chatbot.recommend_next_action.
+    # Computed from urgency + which contact method is already known, so
+    # it's available immediately (the extraction call is async and may
+    # still be running) and costs nothing to recompute.
+    recommended_action = models.CharField(max_length=200, blank=True)
+
+    ACTION_INTENT_CHOICES = [
+        ('REQUEST_CALLBACK', 'Request callback'),
+        ('REQUEST_QUOTE', 'Request quote'),
+        ('GENERAL_ENQUIRY', 'General enquiry'),
+        ('REQUEST_APPOINTMENT', 'Request appointment'),
+        ('REQUEST_RESERVATION', 'Request table reservation'),
+    ]
+    # Deterministic keyword classification (chatbot.classify_action_intent),
+    # same spirit as classify_urgency - not a claim that any external
+    # action (booking, etc.) was actually performed.
+    action_intent = models.CharField(max_length=20, blank=True, choices=ACTION_INTENT_CHOICES)
+
+    # How many VISITOR messages existed the last time extract_lead_info
+    # ran for this lead - lets capture_lead_from_conversation skip
+    # re-running the extraction (and its AI call) when nothing new has
+    # been said since, instead of re-extracting on every single
+    # subsequent message in a long escalated thread.
+    extraction_message_count = models.PositiveIntegerField(default=0)
+
+    urgency = models.CharField(max_length=10, choices=ChatMessage.URGENCY_CHOICES, default='LOW')
+
+    # Matches spec section 7.1's Lead Pipeline Kanban columns exactly.
+    STATUS_CHOICES = [
+        ('NEW', 'New'),
+        ('CONTACTED', 'Contacted'),
+        ('QUALIFIED', 'Qualified'),
+        ('BOOKED', 'Booked'),
+        ('WON', 'Won'),
+        ('LOST', 'Lost'),
+    ]
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='NEW')
+    assigned_to = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='receptionist_leads')
+    # Milestone 6: optional organisational placement (see docs/PLATFORM.md).
+    business_location = models.ForeignKey('BusinessLocation', null=True, blank=True, on_delete=models.SET_NULL, related_name='leads')
+    department = models.ForeignKey('Department', null=True, blank=True, on_delete=models.SET_NULL, related_name='leads')
+    follow_up_at = models.DateTimeField(null=True, blank=True)
+    estimated_value = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    # Milestone 5: structured facts agents recorded, e.g. {'qualification': {...}, 'reservation': {...}}.
+    details = models.JSONField(default=dict, db_default=models.Value({}, output_field=models.JSONField()), blank=True)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f"{self.name or self.email or self.phone or 'Lead'} - {self.business.name}"
+
+
+class WebsiteConnection(models.Model):
+    """One installation per business; private connection keys never reach visitors."""
+    business = models.OneToOneField(Business, on_delete=models.CASCADE, related_name='website_connection')
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    site_url = models.URLField()
+    platform = models.CharField(max_length=20, default='wordpress')
+    state = models.CharField(max_length=15, default='PENDING', choices=[
+        ('PENDING', 'Waiting for installation'), ('CONNECTED', 'Connected'), ('DISCONNECTED', 'Disconnected'),
+    ])
+    # A finer-grained view of the same lifecycle than `state`, purely
+    # additive - drives the step-by-step install progress UI. `state` is
+    # untouched and keeps meaning what it always has (auth/origin checks,
+    # the connected/not-connected badge); `status` and `state` are allowed
+    # to diverge, e.g. state=CONNECTED + status=VERIFY_FAILED means the
+    # credential is valid but the widget wasn't found live yet.
+    status = models.CharField(max_length=16, default='PENDING', choices=[
+        ('PENDING', 'Website found'), ('AUTHORIZING', 'Connecting'), ('CONNECTED', 'Access granted'),
+        ('INSTALLING', 'Installing receptionist'), ('INSTALLED', 'Receptionist installed'),
+        ('VERIFYING', 'Checking installation'), ('VERIFIED', 'Ready'),
+        ('AUTH_FAILED', 'Could not connect'), ('INSTALL_FAILED', 'Could not install'),
+        ('VERIFY_FAILED', 'Could not verify'), ('DISCONNECTED', 'Disconnected'),
+    ])
+    brand_color = models.CharField(max_length=7, default='#06b6d4')
+    bootstrap_digest = models.CharField(max_length=64, blank=True)
+    bootstrap_expires_at = models.DateTimeField(null=True, blank=True)
+    credential_digest = models.CharField(max_length=64, blank=True)
+    # Generic fields for OAuth+API connectors (Webflow, and future ones) -
+    # unlike WordPress's hashed-only credential, these need the plaintext
+    # again for later API calls, so the token is encrypted, not hashed.
+    external_site_id = models.CharField(max_length=64, blank=True)
+    access_token_encrypted = models.TextField(blank=True)
+    widget_install_id = models.CharField(max_length=64, blank=True)
+    connected_at = models.DateTimeField(null=True, blank=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    last_seen_at = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class KnowledgeGap(models.Model):
+    """
+    A topic visitors keep asking about that the knowledge base can't
+    confidently answer (chatbot.answer_question's 'no_matching_knowledge'
+    handoff reason). Each row is a *group* of semantically similar
+    questions, not one row per raw message - grouping is done by reusing
+    the same embedding pipeline already paid for by KB ingestion
+    (services.embed_texts/_cosine_similarity), matching a new question
+    against this business's existing open gaps above a similarity
+    threshold before creating a new one. This is a practical approximation,
+    not guaranteed-accurate semantic clustering.
+    """
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='knowledge_gaps')
+    representative_question = models.CharField(max_length=300)  # the first question that started this group
+    embedding = models.JSONField()
+    occurrence_count = models.PositiveIntegerField(default=1)
+    last_seen_at = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)  # set once the business has addressed it (e.g. updated their site/KB)
+
+    class Meta:
+        ordering = ['-occurrence_count', '-last_seen_at']
+
+    def __str__(self):
+        return f"{self.business.name}: {self.representative_question} ({self.occurrence_count}x)"
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class KnowledgeIngestionJob(models.Model):
+    """
+    One background knowledge operation (website crawl, document indexing,
+    or re-index) and its outcome, so the dashboard and mobile app can show
+    pending / processing / indexed / partial / failed with the reason,
+    rather than only "a crawl is or isn't running".
+    """
+    KIND_CHOICES = [
+        ('CRAWL', 'Website crawl'),
+        ('DOCUMENT', 'Document indexing'),
+        ('REINDEX', 'Re-index'),
+        ('ENTRY', 'Business information'),
+    ]
+    STATUS_CHOICES = [
+        ('PENDING', 'Queued'),
+        ('PROCESSING', 'Processing'),
+        ('SUCCEEDED', 'Indexed'),
+        ('PARTIAL', 'Partially indexed'),
+        ('FAILED', 'Failed'),
+    ]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='knowledge_jobs')
+    source = models.ForeignKey(KnowledgeSource, on_delete=models.SET_NULL, null=True, blank=True, related_name='jobs')
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                     related_name='knowledge_jobs')
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='PENDING')
+    stats = models.JSONField(default=dict, blank=True)
+    failures = models.JSONField(default=list, blank=True, help_text="[{'url' or 'source', 'error'}] for partial failures.")
+    error = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['business', '-created_at'], name='kn_job_business_created')]
+
+    def __str__(self):
+        return f"{self.business.name}: {self.kind} {self.status}"
+
+
+class KnowledgeEntry(models.Model):
+    """
+    Business information entered directly by the owner or team (Milestone
+    2): FAQs, products, services, policies, opening hours, pricing,
+    delivery and locations. Structured fields live in `data` (validated per
+    kind by KnowledgeEntrySerializer) and are rendered to text by
+    knowledge/entries.py into the entry's own KnowledgeSource, so entries
+    flow through exactly the same chunking, embedding, retrieval, trust and
+    conflict handling as website pages and documents.
+    """
+    KIND_CHOICES = [
+        ('FAQ', 'Question & answer'),
+        ('PRODUCT', 'Product'),
+        ('SERVICE', 'Service'),
+        ('POLICY', 'Policy'),
+        ('HOURS', 'Opening hours'),
+        ('PRICING', 'Pricing'),
+        ('DELIVERY', 'Delivery'),
+        ('LOCATION', 'Location'),
+        ('GENERAL', 'Other information'),
+    ]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='knowledge_entries')
+    source = models.OneToOneField(KnowledgeSource, on_delete=models.CASCADE, related_name='entry')
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    title = models.CharField(max_length=300, help_text="The question for an FAQ; the name for everything else.")
+    body = models.TextField(blank=True, max_length=20000)
+    data = models.JSONField(default=dict, blank=True)
+    created_from_gap = models.ForeignKey(KnowledgeGap, on_delete=models.SET_NULL, null=True, blank=True,
+                                         related_name='entries')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='+')
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                   related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['kind', 'title', 'id']
+        indexes = [models.Index(fields=['business', 'kind'], name='kn_entry_business_kind')]
+
+    def __str__(self):
+        return f"{self.business.name}: {self.get_kind_display()} - {self.title}"
+
+
+class KnowledgeConflict(models.Model):
+    """
+    Two sources stating different values for the same thing (a price for
+    the same item, opening hours for the same day), found by
+    knowledge/governance.py after indexing. The owner resolves it by
+    keeping one side (which verifies it and un-verifies the other), by
+    writing the correct answer (a verified entry that outranks both), or by
+    dismissing it. The fingerprint includes the values, so a dismissed
+    conflict stays dismissed until either side changes.
+    """
+    KIND_CHOICES = [('PRICE', 'Price'), ('HOURS', 'Opening hours')]
+    STATUS_CHOICES = [('OPEN', 'Needs a decision'), ('RESOLVED', 'Resolved'), ('DISMISSED', 'Dismissed')]
+    RESOLUTION_CHOICES = [
+        ('KEEP_A', 'Kept the first source'),
+        ('KEEP_B', 'Kept the second source'),
+        ('NEW_ANSWER', 'Entered the correct information'),
+        ('DISMISSED', 'Not a real conflict'),
+        ('SOURCE_CHANGED', 'The information changed and no longer conflicts'),
+    ]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='knowledge_conflicts')
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    subject = models.CharField(max_length=200, help_text="What the sources disagree about, e.g. 'sourdough loaf' or 'Saturday'.")
+    source_a = models.ForeignKey(KnowledgeSource, on_delete=models.CASCADE, related_name='+')
+    source_b = models.ForeignKey(KnowledgeSource, on_delete=models.CASCADE, related_name='+')
+    values_a = models.JSONField(default=list)
+    values_b = models.JSONField(default=list)
+    excerpt_a = models.CharField(max_length=500, blank=True)
+    excerpt_b = models.CharField(max_length=500, blank=True)
+    fingerprint = models.CharField(max_length=64)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='OPEN')
+    resolution = models.CharField(max_length=15, choices=RESOLUTION_CHOICES, blank=True)
+    resolution_entry = models.ForeignKey(KnowledgeEntry, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    resolved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name='+')
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    last_detected_at = models.DateTimeField(default=timezone.now)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['status', '-last_detected_at']
+        constraints = [models.UniqueConstraint(fields=['business', 'fingerprint'], name='unique_business_conflict')]
+        indexes = [models.Index(fields=['business', 'status'], name='kn_conflict_business_status')]
+
+    def __str__(self):
+        return f"{self.business.name}: {self.kind} conflict about {self.subject} [{self.status}]"
+
+
+# ── AI provider settings and usage (Milestone 3, docs/AI_PROVIDERS.md) ────
+
+class AIProviderApproval(models.Model):
+    """A business's explicit decision about one AI provider. Without a row the
+    platform default applies (settings.AI_DEFAULT_APPROVED_PROVIDERS for
+    providers that do not require explicit approval; never for those that do)."""
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='ai_provider_approvals')
+    provider = models.CharField(max_length=40)
+    approved = models.BooleanField()
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['business', 'provider'], name='unique_ai_provider_approval')]
+
+    def __str__(self):
+        return f"{self.business.name}: {self.provider} {'approved' if self.approved else 'blocked'}"
+
+
+class AITaskPreference(models.Model):
+    """A business's preferred model for one kind of AI work; tried first when
+    it is configured, approved and capable, otherwise the default applies."""
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='ai_task_preferences')
+    task = models.CharField(max_length=40)
+    provider = models.CharField(max_length=40)
+    model = models.CharField(max_length=120)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['business', 'task'], name='unique_ai_task_preference')]
+
+
+class AISettingsChange(models.Model):
+    """Audit trail of AI provider settings changes. Never holds credentials."""
+    ACTIONS = [('PROVIDER_APPROVED', 'Provider approved'), ('PROVIDER_BLOCKED', 'Provider blocked'),
+               ('PROVIDER_RESET', 'Provider returned to default'), ('TASK_MODEL_SET', 'Task model chosen'),
+               ('TASK_MODEL_CLEARED', 'Task model returned to default'),
+               ('ACTIONS_ENABLED', 'AI actions turned on'), ('ACTIONS_DISABLED', 'AI actions turned off'),
+               ('TOOL_UPDATED', 'AI action settings changed'),
+               ('AGENT_UPDATED', 'Agent settings changed'), ('PROFILE_UPDATED', 'Business profile updated'),
+               # Milestone 6
+               ('CAPABILITY_UPDATED', 'Feature switched on or off'), ('LOCATION_UPDATED', 'Location changed'),
+               ('DEPARTMENT_UPDATED', 'Department changed'), ('ACCESS_UPDATED', 'Team member access changed'),
+               ('ONBOARDING_UPDATED', 'Workspace setup answered')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='ai_settings_changes')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    action = models.CharField(max_length=30, choices=ACTIONS)
+    detail = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['business', 'created_at'], name='ai_change_business_created')]
+
+
+class AIUsageRecord(models.Model):
+    """One attempt to call an AI model. Token counts are what the provider
+    reported (null when it did not); cost uses the registry pricing named in
+    pricing_version (null when usage or pricing is unknown - never estimated).
+    Written in bulk by a Celery task, off the customer's request path."""
+    request_id = models.UUIDField(db_index=True)
+    attempt = models.PositiveSmallIntegerField(default=1)
+    tenant = models.ForeignKey(Tenant, null=True, blank=True, on_delete=models.CASCADE, related_name='ai_usage_records')
+    business = models.ForeignKey(Business, null=True, blank=True, on_delete=models.CASCADE, related_name='ai_usage_records')
+    task = models.CharField(max_length=40)
+    provider = models.CharField(max_length=40)
+    model = models.CharField(max_length=120)
+    success = models.BooleanField()
+    status = models.CharField(max_length=40)
+    error_class = models.CharField(max_length=30, blank=True)
+    is_fallback = models.BooleanField(default=False)
+    input_tokens = models.PositiveIntegerField(null=True, blank=True)
+    output_tokens = models.PositiveIntegerField(null=True, blank=True)
+    total_tokens = models.PositiveIntegerField(null=True, blank=True)
+    estimated_cost = models.DecimalField(max_digits=14, decimal_places=8, null=True, blank=True)
+    currency = models.CharField(max_length=8, blank=True)
+    pricing_version = models.CharField(max_length=60, blank=True)
+    cost_status = models.CharField(max_length=20)  # calculated | pricing_unknown | usage_unavailable
+    agent = models.CharField(max_length=40, blank=True, db_default='', db_index=True)  # Milestone 5: which agent made the call
+    latency_ms = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(db_index=True)
+
+    class Meta:
+        indexes = [
+            models.Index(fields=['business', 'created_at'], name='ai_usage_business_created'),
+            models.Index(fields=['tenant', 'created_at'], name='ai_usage_tenant_created'),
+        ]
+
+    def __str__(self):
+        return f"{self.provider}/{self.model} {self.task} {'ok' if self.success else self.status}"
+
+
+# ── AI tool execution (Milestone 4, docs/AI_TOOLS.md) ──────────────────────
+
+class ToolSetting(models.Model):
+    """A business's choice for one registered tool. Without a row the
+    registry default applies."""
+    APPROVAL_CHOICES = [('DEFAULT', 'Registry default'), ('ALWAYS', 'Always ask'), ('AUTO', 'Run automatically')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='tool_settings')
+    tool = models.CharField(max_length=60)
+    enabled = models.BooleanField(default=True)
+    approval = models.CharField(max_length=10, choices=APPROVAL_CHOICES, default='DEFAULT')
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['business', 'tool'], name='unique_business_tool_setting')]
+
+
+class ToolExecution(models.Model):
+    """One request to run a registered tool - its validated (redacted)
+    arguments, who/what asked, the approval decision and the outcome.
+    The idempotency key is unique per business, so a repeated request
+    returns this record instead of running again."""
+    STATUS_CHOICES = [
+        ('REQUESTED', 'Requested'), ('AWAITING_APPROVAL', 'Awaiting approval'), ('APPROVED', 'Approved'),
+        ('REJECTED', 'Rejected'), ('RUNNING', 'Running'), ('COMPLETED', 'Completed'), ('FAILED', 'Failed'),
+        ('CANCELLED', 'Cancelled'),
+    ]
+    RISK_CHOICES = [('LOW', 'Low'), ('MEDIUM', 'Medium'), ('HIGH', 'High')]
+    ACTOR_CHOICES = [('RECEPTIONIST', 'AI receptionist'), ('USER', 'Team member'), ('SYSTEM', 'System'),
+                     ('STAFF_AGENT', 'AI assistant (for a team member)')]
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    tenant = models.ForeignKey(Tenant, on_delete=models.CASCADE, related_name='tool_executions')
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='tool_executions')
+    conversation = models.ForeignKey(ChatConversation, null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name='tool_executions')
+    lead = models.ForeignKey(CapturedLead, null=True, blank=True, on_delete=models.SET_NULL, related_name='tool_executions')
+    tool = models.CharField(max_length=60)
+    arguments = models.JSONField(default=dict, blank=True)
+    risk = models.CharField(max_length=6, choices=RISK_CHOICES)
+    actor = models.CharField(max_length=12, choices=ACTOR_CHOICES)
+    agent = models.CharField(max_length=40, blank=True, db_default='')
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name='+')
+    provider = models.CharField(max_length=40, blank=True)
+    model = models.CharField(max_length=120, blank=True)
+    ai_request_id = models.CharField(max_length=40, blank=True)
+    approval_required = models.BooleanField(default=False)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='REQUESTED')
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='+')
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=500, blank=True)
+    result = models.JSONField(default=dict, blank=True)
+    error_code = models.CharField(max_length=40, blank=True)
+    error_message = models.CharField(max_length=300, blank=True)
+    idempotency_key = models.CharField(max_length=64)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [models.UniqueConstraint(fields=['business', 'idempotency_key'], name='unique_tool_idempotency')]
+        indexes = [
+            models.Index(fields=['business', 'status', 'created_at'], name='tool_exec_business_status'),
+            models.Index(fields=['business', 'created_at'], name='tool_exec_business_created'),
+        ]
+
+    def __str__(self):
+        return f"{self.tool} [{self.status}] {self.business.name}"
+
+
+class LeadNote(models.Model):
+    """An internal note on a captured lead (staff or AI). Never shown to the customer."""
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='lead_notes')
+    lead = models.ForeignKey(CapturedLead, on_delete=models.CASCADE, related_name='internal_notes')
+    text = models.TextField(max_length=2000)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    execution = models.ForeignKey(ToolExecution, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    KIND_CHOICES = [('NOTE', 'Note'), ('SUPPORT_ISSUE', 'Support issue'), ('QUALIFICATION', 'Qualification')]
+    kind = models.CharField(max_length=15, choices=KIND_CHOICES, default='NOTE', db_default='NOTE')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+
+# ── Milestone 5: specialised agents (docs/AGENTS.md) ──────────────────────
+
+class AgentSetting(models.Model):
+    """A business's configuration of one registered agent. Can only narrow
+    what the registry allows (tools are intersected with the agent's list)."""
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='agent_settings')
+    agent = models.CharField(max_length=40)
+    enabled = models.BooleanField(default=True)
+    instructions = models.TextField(blank=True, max_length=1500,
+                                    help_text="Extra guidance from the business. Cannot override safety rules.")
+    tools = models.JSONField(null=True, blank=True, help_text="Subset of the agent's tools; null = the agent's defaults.")
+    escalation = models.JSONField(default=dict, blank=True, help_text="Toggles for the agent's configurable escalation rules.")
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['business', 'agent'], name='unique_agent_setting')]
+
+
+class AgentHandover(models.Model):
+    """One controlled handover between agents (or to a person) in a conversation."""
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='agent_handovers')
+    conversation = models.ForeignKey(ChatConversation, on_delete=models.CASCADE, related_name='agent_handovers')
+    from_agent = models.CharField(max_length=40)
+    to_agent = models.CharField(max_length=40)  # an agent id, or 'human'
+    reason = models.CharField(max_length=40)
+    detail = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']
+        indexes = [models.Index(fields=['business', 'created_at'], name='agent_handover_business')]
+
+
+# ── Milestone 6: business platform foundation (docs/PLATFORM.md) ──────────
+
+class BusinessLocation(models.Model):
+    """A branch, office, store, campus or property of a Business. Optional: a
+    business with no premises has none. Billing counts these (minimum one per
+    Business - see receptionist/platform/entitlements.py)."""
+    KIND_CHOICES = [('BRANCH', 'Branch'), ('OFFICE', 'Office'), ('STORE', 'Store'), ('CAMPUS', 'Campus'),
+                    ('PROPERTY', 'Property'), ('OTHER', 'Other')]
+    STATUS_CHOICES = [('ACTIVE', 'Active'), ('INACTIVE', 'Inactive')]
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='locations')
+    name = models.CharField(max_length=150)
+    description = models.TextField(blank=True, max_length=1000)
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES, default='BRANCH')
+    address = models.CharField(max_length=500, blank=True)
+    city = models.CharField(max_length=200, blank=True)
+    country = models.CharField(max_length=100, blank=True)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    phone = models.CharField(max_length=50, blank=True)
+    email = models.EmailField(blank=True)
+    timezone = models.CharField(max_length=60, blank=True)
+    hours = models.JSONField(default=dict, blank=True, help_text='{"mon": [{"open": "09:00", "close": "17:00"}], "sun": []}')
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='ACTIVE')
+    is_primary = models.BooleanField(default=False)
+    config = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-is_primary', 'name']
+        constraints = [models.UniqueConstraint(fields=['business'], condition=models.Q(is_primary=True),
+                                               name='one_primary_location_per_business')]
+
+    def __str__(self):
+        return f"{self.name} ({self.business.name})"
+
+
+class Department(models.Model):
+    """A team inside a Business (Kitchen, Admissions, Sales...). Managers are
+    DepartmentMembership rows with role MANAGER."""
+    STATUS_CHOICES = [('ACTIVE', 'Active'), ('INACTIVE', 'Inactive')]
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='departments')
+    name = models.CharField(max_length=120)
+    description = models.TextField(blank=True, max_length=1000)
+    location = models.ForeignKey(BusinessLocation, null=True, blank=True, on_delete=models.SET_NULL, related_name='departments')
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='ACTIVE')
+    config = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['name']
+        constraints = [models.UniqueConstraint(fields=['business', 'name'], name='unique_department_name')]
+
+    def __str__(self):
+        return f"{self.name} ({self.business.name})"
+
+
+class DepartmentMembership(models.Model):
+    ROLE_CHOICES = [('MEMBER', 'Member'), ('MANAGER', 'Manager')]
+
+    department = models.ForeignKey(Department, on_delete=models.CASCADE, related_name='memberships')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='department_memberships')
+    role = models.CharField(max_length=10, choices=ROLE_CHOICES, default='MEMBER')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['department', 'user'], name='unique_department_member')]
+
+
+class MemberAccess(models.Model):
+    """Optional restrictions on a team member (MEMBER role) within a tenant.
+    No row, or ALL, means the member sees everything, as before Milestone 6."""
+    SCOPE_CHOICES = [('ALL', 'All'), ('SELECTED', 'Only selected')]
+
+    membership = models.OneToOneField('accounts.TenantMembership', on_delete=models.CASCADE, related_name='access')
+    location_scope = models.CharField(max_length=10, choices=SCOPE_CHOICES, default='ALL')
+    locations = models.ManyToManyField(BusinessLocation, blank=True, related_name='member_access')
+    department_scope = models.CharField(max_length=10, choices=SCOPE_CHOICES, default='ALL',
+                                        help_text='SELECTED = only the departments the member belongs to.')
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class BusinessCapabilitySetting(models.Model):
+    """A business's own on/off choice for a capability, and an optional
+    restriction set by LeadGenius staff (Django admin) - never by the business."""
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='capability_settings')
+    capability = models.CharField(max_length=50)
+    enabled = models.BooleanField(default=True)
+    restricted = models.BooleanField(default=False, help_text='Set by LeadGenius staff only.')
+    restriction_reason = models.CharField(max_length=300, blank=True)
+    config = models.JSONField(default=dict, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['business', 'capability'], name='unique_business_capability')]
+

@@ -1,0 +1,14 @@
+<!doctype html>
+<html><body style="background:#0a0e1a;color:#e2e8f0;font-family:sans-serif;padding:40px;">
+<p>Logging in as pytest_owner and redirecting to receptionist.html… (dev helper, delete after use)</p>
+<script>
+  fetch('/api/auth/login/', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({username: 'pytest_owner', password: 'StrongPass123'}),
+  }).then(r => r.json()).then(data => {
+    localStorage.setItem('lg_token', data.token);
+    localStorage.setItem('lg_tenant', data.tenant_id);
+    window.location.href = 'receptionist.html';
+  });
+</script>
+</body></html>

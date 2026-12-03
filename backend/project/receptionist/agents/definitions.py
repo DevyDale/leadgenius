@@ -1,0 +1,100 @@
+"""The five initial agents. Instructions are added to the shared, grounded
+prompt (chatbot._grounded_messages or staff.py) - they add a role, never
+remove the platform's rules (use only verified information, never claim an
+action that did not happen)."""
+from .registry import AgentSpec, EscalationRule, register
+
+HUMAN_REQUESTED = EscalationRule('human_requested', 'Customer asks for a person',
+                                 'Hand the conversation to your team straight away.', locked=True)
+NO_VERIFIED_ANSWER = EscalationRule('no_verified_answer', 'No verified answer',
+                                    'If your information does not answer a question, hand over instead of guessing.',
+                                    locked=True)
+
+register(AgentSpec(
+    'receptionist', 'AI Receptionist',
+    'Welcomes customers, answers questions from your verified information, collects contact details and requests, '
+    'and hands over to your team when needed.',
+    'front_desk', 'CUSTOMER',
+    ('Welcome customers', 'Answer questions from verified information', 'Collect contact details',
+     'Capture leads and requirements', 'Request appointments or reservations where supported',
+     'Escalate complex enquiries'),
+    'You are the front desk. Answer questions, find out what the customer needs, and collect their details when they '
+    'want something done.',
+    'action_answer',
+    ('create_lead', 'get_lead', 'update_lead', 'add_lead_note', 'create_follow_up_task', 'request_human_handoff',
+     'escalate_conversation', 'create_appointment_request', 'create_reservation_request', 'assign_lead'),
+    escalation=(HUMAN_REQUESTED, NO_VERIFIED_ANSWER),
+    can_disable=False,
+))
+
+register(AgentSpec(
+    'sales', 'AI Sales Agent',
+    'Takes over when a customer wants to buy: asks a few qualifying questions, records their needs and budget, and '
+    'recommends the next step - only from your verified products, services and prices.',
+    'sales', 'CUSTOMER',
+    ('Understand requirements', 'Ask relevant qualification questions', 'Identify purchasing intent',
+     'Capture budget and preferences', 'Suggest suitable products or services from verified information',
+     'Recommend a next step'),
+    'The customer shows interest in buying. Help them choose using only products, services and prices in the '
+    'reference passages; never invent prices, stock or availability. Ask at most one qualifying question at a time '
+    '(what they need, when, budget). Record what they tell you with record_qualification, and save their contact '
+    'details so the team can follow up. If the passages cannot answer (e.g. a custom quote for a large group), do '
+    'not hand over straight away: record what they need with record_qualification first, then ask for their name '
+    'and phone number so the team can send a quote.',
+    'sales_answer',
+    ('create_lead', 'get_lead', 'update_lead', 'add_lead_note', 'record_qualification', 'update_lead_status',
+     'assign_lead', 'create_follow_up_task', 'request_human_handoff', 'create_appointment_request',
+     'create_reservation_request'),
+    escalation=(HUMAN_REQUESTED, NO_VERIFIED_ANSWER),
+    default_enabled=False,
+))
+
+register(AgentSpec(
+    'support', 'AI Customer Support Agent',
+    'Takes over when a customer reports a problem: explains your policies, records the issue for your team and '
+    'escalates anything it cannot resolve.',
+    'support', 'CUSTOMER',
+    ('Answer from verified information', 'Explain business policies', 'Identify the customer\'s problem',
+     'Record support issues', 'Escalate unresolved problems'),
+    'The customer has a problem. Be calm and brief. Explain relevant policies only as the reference passages state '
+    'them; never promise refunds, replacements or compensation. Record the problem with record_support_issue, and '
+    'hand over to the team if you cannot resolve it from the passages.',
+    'support_answer',
+    ('get_lead', 'update_lead', 'add_lead_note', 'record_support_issue', 'create_follow_up_task',
+     'request_human_handoff', 'escalate_conversation'),
+    escalation=(HUMAN_REQUESTED, NO_VERIFIED_ANSWER,
+                EscalationRule('complaints_to_human', 'Send complaints straight to a person',
+                               'Hand every reported problem to your team instead of the support agent.',
+                               default=False)),
+    default_enabled=False,
+))
+
+register(AgentSpec(
+    'follow_up', 'AI Follow-up Agent',
+    'Helps your team keep on top of follow-ups: finds overdue and forgotten leads, suggests next steps and creates '
+    'internal tasks. It never messages customers.',
+    'operations', 'STAFF',
+    ('Find leads that need follow-up', 'Review follow-up tasks', 'Suggest next actions',
+     'Create internal tasks', 'Notify team members', 'Spot overdue follow-ups'),
+    'You help the team follow up on leads. Look up which leads need attention before suggesting anything. You can '
+    'create internal follow-up tasks and notes, and notify a team member. You cannot contact customers - say so if '
+    'asked.',
+    'assistant_answer',
+    ('list_leads_needing_attention', 'get_lead', 'get_interaction_history', 'add_lead_note', 'create_follow_up_task',
+     'notify_team_member', 'assign_lead'),
+))
+
+register(AgentSpec(
+    'assistant', 'AI Business Assistant',
+    'Answers your team\'s questions about the business - leads needing attention, pending approvals, this week\'s '
+    'enquiries, unanswered customer questions - from your real records.',
+    'insights', 'STAFF',
+    ('Report activity from real records', 'Show leads needing attention', 'Show pending approvals',
+     'Show unanswered customer questions'),
+    'You answer the team\'s questions about this business. Every number and name must come from a tool result in '
+    'this conversation; if no tool gives it, say you cannot see that yet. Never estimate or invent figures. '
+    'Questions the receptionist could not answer are the only customer questions you can report on.',
+    'assistant_answer',
+    ('get_business_summary', 'list_leads_needing_attention', 'list_recent_requests', 'list_pending_approvals',
+     'list_unanswered_questions', 'get_lead', 'get_interaction_history', 'create_follow_up_task'),
+))

@@ -154,8 +154,8 @@ def auto_assign_leads_to_campaigns():
         for campaign in active_campaigns:
             # Check if lead matches campaign criteria (can add filters here)
             # For now, add to all active campaigns
-            from campaign.tasks_enhanced import assign_lead_to_campaign_task
-            assign_lead_to_campaign_task.delay(lead.id, campaign.id)
+            from campaign.tasks import assign_lead_to_campaign
+            assign_lead_to_campaign(lead.id, campaign.id)
             assigned += 1
     
     logger.info(f"Auto-assigned {assigned} leads to campaigns")

@@ -1,0 +1,1132 @@
+[
+  {
+    "type": "div",
+    "section": null,
+    "text": "Before you rely on this: this Legal & Policy Pack was prepared for LeadGenius and reflects the operator's actual trading details below. Two fields are intentionally left open rather than guessed — business address and production website/domain — and will be filled in once they're finalized. Because these are real legal terms for a commercial service, not just website copy, we recommend the launch version be reviewed by an Australian solicitor before it's relied on at scale — particularly the liability, privacy, consumer-law, and data-processing provisions."
+  },
+  {
+    "type": "h1",
+    "section": null,
+    "text": "LeadGenius Legal & Policy Pack"
+  },
+  {
+    "type": "p",
+    "section": null,
+    "text": "Last updated: 28 September 2026"
+  },
+  {
+    "type": "p",
+    "section": null,
+    "text": "Operator: Matthew Yiga, trading as LeadGenius (ABN 65 143 235 711) — a sole trader, not a separate incorporated company. Contact: supportleadgenius@gmail.com. At account creation, a new user is shown a single required checkbox — \"I agree to the Terms of Service and acknowledge the Privacy Policy\" — before checkout. The AI & Data Processing Terms, Acceptable Use Policy, Subscription/Refund Policy, and Cookie Notice below are incorporated into the Terms of Service by reference. A timestamped record of which version each user agreed to is kept, and re-acceptance is required whenever a material change is made."
+  },
+  {
+    "type": "h2",
+    "section": "tos",
+    "text": "1. Terms of Service"
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.1 About These Terms"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "These Terms of Service (\"Terms\") govern access to and use of LeadGenius, including the LeadGenius website, dashboard, AI receptionist, website widget, website crawling and knowledge-base features, lead-management features, integrations, analytics and related services (collectively, the \"Service\")."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "LeadGenius is operated by Matthew Yiga, ABN 65 143 235 711, trading as LeadGenius (\"LeadGenius\", \"we\", \"us\" or \"our\")."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "By creating an account, purchasing a subscription, connecting LeadGenius to a website, installing a LeadGenius integration, or otherwise using the Service, you agree to these Terms."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "If you use LeadGenius on behalf of a business or organisation, you represent that you have authority to bind that business or organisation to these Terms."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "If you do not agree to these Terms, you must not use the Service."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.2 Eligibility"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "You must be at least 18 years old and legally capable of entering into a binding agreement to create and operate a LeadGenius business account."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "You are responsible for ensuring that your use of LeadGenius complies with laws and regulations applicable to you and your business."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.3 Your Account"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "You must provide accurate, complete and current information when creating and maintaining your account."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "You are responsible for:"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "protecting your account credentials;"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "activity performed through your account;"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "controlling access granted to team members;"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "maintaining accurate business information; and"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "promptly notifying us if you believe your account has been compromised."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "You must not knowingly allow unauthorised persons to access your account. Security concerns may be reported to supportleadgenius@gmail.com."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.4 The LeadGenius Service"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "LeadGenius provides software designed to help businesses communicate with website visitors, answer enquiries and manage potential customers. Features may include:"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "an AI-powered website receptionist;"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "automated responses to visitor questions;"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "website crawling;"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "business knowledge bases;"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "lead capture;"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "conversation management;"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "customer notifications;"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "analytics;"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "website integrations;"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "team-management functionality;"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "subscription and usage management; and"
+  },
+  {
+    "type": "li",
+    "section": "tos",
+    "text": "additional functionality introduced from time to time."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "Available features may depend on your subscription plan."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.5 AI Receptionist"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "The LeadGenius receptionist uses artificial intelligence to communicate with website visitors. The receptionist is an automated AI system and must not intentionally be represented as a human employee. LeadGenius may display notices identifying the receptionist as AI-powered or automated."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "Artificial intelligence can make mistakes. Responses may occasionally be inaccurate, incomplete, outdated or inappropriate for a particular situation. Customers are responsible for maintaining accurate information in their business profile and knowledge base."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "LeadGenius must not be relied upon as a substitute for qualified medical, legal, financial, emergency or other regulated professional advice."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.6 Customer Content and Knowledge Bases"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "Customers may provide LeadGenius with information including website content, documents, business descriptions, FAQs, services, products, prices, policies, opening hours, contact information and other business information (together, \"Customer Content\")."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "You retain ownership of your Customer Content. You grant LeadGenius a limited, non-exclusive licence to host, copy, process, analyse, transform and otherwise use Customer Content as reasonably necessary to provide, maintain, secure and improve the Service. You represent that you have the rights and permissions necessary to provide Customer Content to LeadGenius."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.7 Website Crawling"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "When you provide a website address to LeadGenius, you authorise LeadGenius to access and process publicly accessible information from that website. This may be used to create and update your knowledge base, understand your business, identify relevant business information, detect website technology, configure LeadGenius, connect supported website platforms, and improve the accuracy of your AI receptionist."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "You represent that you own, operate, control or have appropriate authority to connect the relevant website to LeadGenius. You must not intentionally connect LeadGenius to a website you are not authorised to administer."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.8 Website Connections and Installation"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "LeadGenius may connect to supported website platforms to install, configure, verify, maintain or remove the LeadGenius receptionist. Depending on the platform, you may be required to authenticate with or approve LeadGenius through the relevant website provider."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "By approving a website connection, you authorise LeadGenius to perform changes reasonably necessary to establish and maintain the LeadGenius integration. LeadGenius will not intentionally modify unrelated website content."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "Third-party website platforms may change their APIs, authentication systems, permissions or other functionality. These changes may cause an integration to stop functioning or require reconnection."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.9 Website Visitors and Leads"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "LeadGenius may process information voluntarily provided by website visitors, including names, email addresses, telephone numbers, enquiries, messages, requested products or services, and other information submitted through a conversation or lead form."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "Businesses using LeadGenius are responsible for ensuring they have appropriate authority, notices and lawful grounds for their use of visitor and lead information. Information obtained through LeadGenius must be used lawfully."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.10 Customer Responsibilities"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "Customers are responsible for the accuracy and legality of their business information, products and services, pricing, availability, policies, Customer Content, representations to visitors and customers, and use of information obtained through LeadGenius."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "LeadGenius facilitates communication. It does not become a party to a transaction between a LeadGenius customer and that customer's website visitors or customers merely by providing the Service."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.11 Acceptable Use"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "You must comply with the LeadGenius Acceptable Use Policy (Section 4). Among other things, LeadGenius must not be used to conduct unlawful activity, commit or facilitate fraud, conduct phishing, intentionally impersonate another person or business, distribute malware, collect information unlawfully, send unlawful spam, compromise LeadGenius infrastructure, bypass security or usage restrictions, access another customer's account without permission, or connect to websites without appropriate authority."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.12 Subscriptions"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "LeadGenius may provide free, trial and paid functionality. Paid subscription plans may include Starter, Growth, Scale and Enterprise, or other plans displayed through the Service. Current prices, features, usage limits and billing periods will be displayed before purchase."
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "Unless expressly stated otherwise, recurring subscriptions automatically renew until cancelled. By purchasing a recurring subscription, you authorise LeadGenius and its payment provider to charge the applicable subscription fees and taxes to your selected payment method."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.13 Changes to Plans and Pricing"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "LeadGenius may change pricing, plan features and usage allowances. Where a change materially affects an existing paid subscription, reasonable notice will be provided where required by law. Pricing changes will generally apply to a future renewal rather than retroactively changing a billing period already paid for."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.14 Cancellation"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "You may cancel a recurring subscription through the available LeadGenius account or billing controls. Cancellation prevents future automatic renewal. Unless otherwise stated or required by law, paid access will continue until the end of the billing period already paid for. Cancelling a subscription does not necessarily immediately delete the underlying LeadGenius account or associated information."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.15 Refunds and Australian Consumer Law"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "Payments are generally not refundable merely because a customer changes their mind after a paid billing period has commenced. However, nothing in these Terms excludes, restricts or modifies any consumer guarantee, right or remedy that cannot lawfully be excluded or restricted, including applicable rights under the Australian Consumer Law. Where applicable law entitles you to a refund, replacement, re-performance, cancellation or another remedy, that right continues to apply regardless of anything inconsistent in these Terms."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.16 Intellectual Property"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "LeadGenius retains ownership of its software, source code, interface, designs, branding, systems and other intellectual property, excluding Customer Content and third-party intellectual property. These Terms do not transfer ownership of LeadGenius intellectual property to customers. Subject to these Terms, customers receive a limited, non-exclusive and non-transferable right to use the Service during their authorised access period."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.17 Feedback"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "If you voluntarily provide suggestions, ideas or feedback about LeadGenius, you permit LeadGenius to use that feedback to develop or improve the Service without an obligation to compensate you. This does not transfer ownership of unrelated Customer Content."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.18 Third-Party Services"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "LeadGenius may interact with third-party services, including website platforms, artificial intelligence providers, cloud infrastructure providers, payment processors, email and notification providers, analytics services, and other technology providers. Third-party services may be governed by their own terms and privacy policies. LeadGenius is not responsible for outages, policy changes or other events involving third-party services that are outside our reasonable control."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.19 Service Availability"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "LeadGenius aims to provide a reliable Service but cannot guarantee uninterrupted or error-free availability. LeadGenius may perform maintenance, fix vulnerabilities, modify features, introduce new functionality or discontinue functionality. Where reasonably practicable, we will attempt to minimise material disruption."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.20 Security"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "LeadGenius uses reasonable technical and organisational safeguards designed to protect the Service and information processed through it. However, no internet-connected service can guarantee absolute security. If you discover or reasonably suspect a vulnerability or unauthorised access involving LeadGenius, contact supportleadgenius@gmail.com."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.21 Suspension and Termination"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "LeadGenius may reasonably restrict or suspend access where necessary to respond to a security threat, prevent unlawful activity, investigate material misuse, protect customers or visitors, respond to non-payment, or enforce these Terms. Where appropriate, we will attempt to provide notice and a reasonable opportunity to resolve the issue. Serious or repeated breaches may result in termination."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.22 Disclaimers"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "To the maximum extent permitted by law, LeadGenius does not guarantee that AI responses will always be accurate; that every website visitor will become a lead; that LeadGenius will increase revenue or sales; that website crawling will identify every relevant piece of information; that every integration will remain continuously available; or that the Service will operate without interruption or errors. Nothing in this section limits guarantees, rights or remedies that cannot lawfully be excluded."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.23 Liability"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "To the maximum extent permitted by applicable law, LeadGenius is not liable for indirect, incidental, special or consequential loss arising from use of the Service where such liability can lawfully be limited or excluded. Nothing in these Terms excludes or limits liability or remedies that cannot legally be excluded or limited, including applicable rights under the Australian Consumer Law."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.24 Changes to These Terms"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "LeadGenius may update these Terms as the Service, our business or applicable laws change. Where changes are material, reasonable notice will be provided where appropriate. The current version will display its latest effective date."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.25 Governing Law"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "These Terms are governed by the laws of New South Wales, Australia, subject to any mandatory laws that apply to the customer."
+  },
+  {
+    "type": "h3",
+    "section": "tos",
+    "text": "1.26 Contact"
+  },
+  {
+    "type": "p",
+    "section": "tos",
+    "text": "Questions about these Terms may be sent to Matthew Yiga trading as LeadGenius, ABN 65 143 235 711, supportleadgenius@gmail.com, Australia."
+  },
+  {
+    "type": "h2",
+    "section": "privacy",
+    "text": "2. Privacy Policy"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "LeadGenius respects the privacy of businesses using the Service and people interacting with LeadGenius-powered AI receptionists. This Privacy Policy explains how LeadGenius collects, uses, discloses, protects and manages personal information."
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "LeadGenius is operated by Matthew Yiga trading as LeadGenius, ABN 65 143 235 711, supportleadgenius@gmail.com."
+  },
+  {
+    "type": "h3",
+    "section": "privacy",
+    "text": "2.1 Information We May Collect"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "The information collected depends on how a person interacts with LeadGenius."
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "Account information — name, email address, business name, account credentials, role or team membership, subscription information, and account preferences."
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "Business information — website address, publicly available website content, business contact information, products and services, opening hours, FAQs, policies, business descriptions, and information supplied to a LeadGenius knowledge base."
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "Visitor and lead information — when a person interacts with a LeadGenius receptionist, LeadGenius may process conversation messages, name, email address, telephone number, enquiry details, requested services or products, conversation timestamps, and other information the visitor voluntarily provides."
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "Technical information — IP address, browser information, device information, referring page, website hostname, session identifiers, connection logs, error logs, integration status, and information reasonably required for security and fraud prevention."
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "Payment and subscription information — payments may be processed by third-party payment providers. LeadGenius may receive information such as subscription plan, transaction status, billing period, payment status, and limited payment-method information supplied by the payment provider. Where a third-party payment provider handles card processing, LeadGenius does not need to store complete payment card numbers."
+  },
+  {
+    "type": "h3",
+    "section": "privacy",
+    "text": "2.2 How Information Is Collected"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "Information may be collected directly from account holders; during account registration; when a website is connected; from websites authorised for crawling; through the LeadGenius website widget; when visitors communicate with an AI receptionist; through authorised integrations; through support communications; and automatically through normal service operation and security logging."
+  },
+  {
+    "type": "h3",
+    "section": "privacy",
+    "text": "2.3 How We Use Information"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "LeadGenius may process information to provide and operate the Service; operate AI receptionist conversations; answer visitor questions; build and maintain knowledge bases; capture and manage leads; connect and verify websites; authenticate users; maintain user sessions; process subscriptions; provide customer support; send necessary service communications; maintain security; prevent abuse and fraud; diagnose errors; analyse service performance; comply with applicable legal obligations; and maintain and improve LeadGenius."
+  },
+  {
+    "type": "h3",
+    "section": "privacy",
+    "text": "2.4 Artificial Intelligence"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "LeadGenius uses artificial intelligence to provide receptionist functionality. Relevant portions of conversations, business information, knowledge-base content and conversation context may be processed by AI systems where reasonably necessary to generate responses or provide requested functionality. Artificial intelligence may generate inaccurate or incomplete information. LeadGenius seeks to minimise unnecessary personal information supplied to AI systems."
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "Visitors should avoid providing passwords, complete payment-card information or unnecessarily sensitive personal information through ordinary receptionist conversations."
+  },
+  {
+    "type": "h3",
+    "section": "privacy",
+    "text": "2.5 Businesses Using LeadGenius"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "A business using LeadGenius may determine how information collected from its website visitors is subsequently used. That business may therefore have separate privacy obligations. Visitors should also review the privacy policy of the business whose website they are visiting."
+  },
+  {
+    "type": "h3",
+    "section": "privacy",
+    "text": "2.6 Service Providers"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "LeadGenius may use third-party providers to operate the Service, including providers of cloud infrastructure, databases, artificial intelligence, payment processing, email and notifications, analytics, cybersecurity, customer support, and other necessary technology infrastructure. Information may be disclosed to such providers where reasonably necessary for them to provide their services."
+  },
+  {
+    "type": "h3",
+    "section": "privacy",
+    "text": "2.7 Overseas Processing"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "Some technology providers used by LeadGenius may process or store information outside Australia. Where applicable, LeadGenius will take reasonable steps required by Australian law regarding overseas disclosure or processing of personal information. Specific provider locations may change as LeadGenius's infrastructure develops."
+  },
+  {
+    "type": "h3",
+    "section": "privacy",
+    "text": "2.8 Data Retention"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "LeadGenius retains information for as long as reasonably necessary for the purposes for which it was collected, including to provide the Service; maintain business and transaction records; comply with applicable law; maintain security; resolve disputes; and enforce agreements. Different categories of information may have different retention periods. Where information is no longer reasonably required, LeadGenius may delete or de-identify it where appropriate and legally permitted."
+  },
+  {
+    "type": "h3",
+    "section": "privacy",
+    "text": "2.9 Security"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "LeadGenius uses reasonable administrative, organisational and technical safeguards designed to protect information against unauthorised access, disclosure, alteration, loss or misuse. No internet-based system can guarantee absolute security. Security concerns can be reported to supportleadgenius@gmail.com."
+  },
+  {
+    "type": "h3",
+    "section": "privacy",
+    "text": "2.10 Access and Correction"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "Subject to applicable law, individuals may request access to or correction of personal information LeadGenius holds about them. Requests should be sent to supportleadgenius@gmail.com. LeadGenius may need to verify the identity of the person making the request."
+  },
+  {
+    "type": "h3",
+    "section": "privacy",
+    "text": "2.11 Privacy Complaints"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "Privacy questions or complaints can be sent to supportleadgenius@gmail.com. LeadGenius will review privacy complaints and respond within a reasonable period. Where applicable, individuals may also have the right to contact the Office of the Australian Information Commissioner (OAIC)."
+  },
+  {
+    "type": "h3",
+    "section": "privacy",
+    "text": "2.12 Marketing Communications"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "Where required by law, LeadGenius will obtain appropriate consent before sending commercial electronic marketing communications. Marketing communications will provide an appropriate method to unsubscribe. Requests to unsubscribe will be processed in accordance with applicable law. Necessary account, security, billing and service communications may still be sent where appropriate."
+  },
+  {
+    "type": "h3",
+    "section": "privacy",
+    "text": "2.13 Children"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "LeadGenius is primarily designed as a business service and is not intended for children to create business accounts. LeadGenius does not intentionally design its account service to collect personal information directly from children. Businesses using LeadGenius in circumstances involving children are responsible for implementing appropriate legal safeguards and permissions."
+  },
+  {
+    "type": "h3",
+    "section": "privacy",
+    "text": "2.14 Changes to This Privacy Policy"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "LeadGenius may update this Privacy Policy as the Service, technology providers, business operations or applicable laws change. The current version will display its latest effective date."
+  },
+  {
+    "type": "h3",
+    "section": "privacy",
+    "text": "2.15 Contact"
+  },
+  {
+    "type": "p",
+    "section": "privacy",
+    "text": "For privacy enquiries: Matthew Yiga trading as LeadGenius, ABN 65 143 235 711, supportleadgenius@gmail.com, Australia."
+  },
+  {
+    "type": "h2",
+    "section": "ai-terms",
+    "text": "3. AI & Data Processing Terms"
+  },
+  {
+    "type": "p",
+    "section": "ai-terms",
+    "text": "These AI & Data Processing Terms apply where LeadGenius processes Customer Content, visitor information or conversation information to provide AI-powered functionality."
+  },
+  {
+    "type": "h3",
+    "section": "ai-terms",
+    "text": "3.1 Roles and Responsibilities"
+  },
+  {
+    "type": "p",
+    "section": "ai-terms",
+    "text": "Customers remain responsible for determining the lawful purposes for which they use information obtained through LeadGenius. LeadGenius processes Customer Content and relevant visitor information to provide, maintain, secure and support the Service."
+  },
+  {
+    "type": "h3",
+    "section": "ai-terms",
+    "text": "3.2 AI Processing"
+  },
+  {
+    "type": "p",
+    "section": "ai-terms",
+    "text": "LeadGenius may provide relevant portions of business knowledge-base information, visitor messages, conversation context, and customer configuration to AI systems where reasonably necessary to generate responses or perform requested functionality. LeadGenius seeks to limit information processed to information reasonably necessary for the relevant functionality."
+  },
+  {
+    "type": "h3",
+    "section": "ai-terms",
+    "text": "3.3 AI Transparency"
+  },
+  {
+    "type": "p",
+    "section": "ai-terms",
+    "text": "The LeadGenius receptionist is an AI-powered or automated assistant. Customers must not intentionally configure LeadGenius to deceptively represent the receptionist as a real human employee. Customers must not remove disclosures that LeadGenius reasonably requires for transparency, safety or legal compliance."
+  },
+  {
+    "type": "h3",
+    "section": "ai-terms",
+    "text": "3.4 AI Accuracy"
+  },
+  {
+    "type": "p",
+    "section": "ai-terms",
+    "text": "AI systems are probabilistic and can generate inaccurate, incomplete or unexpected information. Customers are responsible for maintaining accurate business and knowledge-base information. AI-generated information should not be relied upon as the sole basis for high-risk or regulated decisions."
+  },
+  {
+    "type": "h3",
+    "section": "ai-terms",
+    "text": "3.5 Sensitive Information"
+  },
+  {
+    "type": "p",
+    "section": "ai-terms",
+    "text": "Customers must not intentionally configure LeadGenius to unnecessarily request sensitive personal information. LeadGenius should not be used as the sole system for emergency response, medical diagnosis, legal determinations, financial decisions, or similarly high-risk decisions."
+  },
+  {
+    "type": "h3",
+    "section": "ai-terms",
+    "text": "3.6 Customer Data Ownership"
+  },
+  {
+    "type": "p",
+    "section": "ai-terms",
+    "text": "LeadGenius does not obtain ownership of Customer Content merely because that content is processed through the Service. Customer Content is processed in accordance with these Terms, the Privacy Policy and applicable agreements."
+  },
+  {
+    "type": "h3",
+    "section": "ai-terms",
+    "text": "3.7 Security"
+  },
+  {
+    "type": "p",
+    "section": "ai-terms",
+    "text": "LeadGenius will maintain reasonable safeguards appropriate to the nature of information processed through the Service. Customers remain responsible for protecting their own accounts and managing permissions granted to their team members."
+  },
+  {
+    "type": "h3",
+    "section": "ai-terms",
+    "text": "3.8 Account Termination and Data"
+  },
+  {
+    "type": "p",
+    "section": "ai-terms",
+    "text": "Following account termination, Customer Content may be deleted or de-identified according to LeadGenius's applicable retention practices. Certain information may be retained where reasonably necessary for legal obligations, security, fraud prevention, dispute resolution, backups or legitimate business records."
+  },
+  {
+    "type": "h2",
+    "section": "aup",
+    "text": "4. Acceptable Use Policy"
+  },
+  {
+    "type": "p",
+    "section": "aup",
+    "text": "LeadGenius must be used responsibly and lawfully."
+  },
+  {
+    "type": "h3",
+    "section": "aup",
+    "text": "4.1 Illegal Activity"
+  },
+  {
+    "type": "p",
+    "section": "aup",
+    "text": "You must not use LeadGenius to conduct, promote or facilitate activity prohibited by applicable law."
+  },
+  {
+    "type": "h3",
+    "section": "aup",
+    "text": "4.2 Fraud and Deception"
+  },
+  {
+    "type": "p",
+    "section": "aup",
+    "text": "LeadGenius must not be used for scams, phishing, identity theft, fraudulent representations, or deliberate impersonation."
+  },
+  {
+    "type": "h3",
+    "section": "aup",
+    "text": "4.3 Unauthorised Websites"
+  },
+  {
+    "type": "p",
+    "section": "aup",
+    "text": "You must not connect LeadGenius to a website that you do not own, control or have appropriate permission to administer."
+  },
+  {
+    "type": "h3",
+    "section": "aup",
+    "text": "4.4 Malicious Software"
+  },
+  {
+    "type": "p",
+    "section": "aup",
+    "text": "You must not use LeadGenius to distribute malware, malicious scripts or other harmful software."
+  },
+  {
+    "type": "h3",
+    "section": "aup",
+    "text": "4.5 Security Attacks"
+  },
+  {
+    "type": "p",
+    "section": "aup",
+    "text": "You must not attempt to bypass LeadGenius security; obtain another customer's credentials; interfere with LeadGenius infrastructure; probe systems without authorisation; defeat usage restrictions; exploit vulnerabilities; or access information you are not authorised to access."
+  },
+  {
+    "type": "h3",
+    "section": "aup",
+    "text": "4.6 Spam"
+  },
+  {
+    "type": "p",
+    "section": "aup",
+    "text": "LeadGenius must not be used to send unlawful unsolicited commercial communications."
+  },
+  {
+    "type": "h3",
+    "section": "aup",
+    "text": "4.7 Privacy Abuse"
+  },
+  {
+    "type": "p",
+    "section": "aup",
+    "text": "You must not intentionally use LeadGenius to unlawfully or deceptively obtain personal information."
+  },
+  {
+    "type": "h3",
+    "section": "aup",
+    "text": "4.8 Harmful AI Use"
+  },
+  {
+    "type": "p",
+    "section": "aup",
+    "text": "You must not intentionally configure the LeadGenius AI receptionist to deceptively impersonate a real person; claim fraudulent professional credentials; manipulate visitors into revealing passwords or authentication credentials; facilitate unlawful discrimination; deliberately provide dangerous or unlawful instructions; or intentionally deceive visitors about material business information."
+  },
+  {
+    "type": "h3",
+    "section": "aup",
+    "text": "4.9 Enforcement"
+  },
+  {
+    "type": "p",
+    "section": "aup",
+    "text": "LeadGenius may investigate suspected violations. Where reasonably necessary, LeadGenius may restrict, suspend or terminate accounts. Serious unlawful activity may be reported to appropriate authorities where required by law. Questions regarding acceptable use can be sent to supportleadgenius@gmail.com."
+  },
+  {
+    "type": "h2",
+    "section": "billing",
+    "text": "5. Subscription, Cancellation & Refund Policy"
+  },
+  {
+    "type": "h3",
+    "section": "billing",
+    "text": "5.1 Subscription Plans"
+  },
+  {
+    "type": "p",
+    "section": "billing",
+    "text": "LeadGenius may offer plans including Starter, Growth, Scale and Enterprise. Current pricing, included features, usage allowances and billing periods are displayed through LeadGenius before purchase."
+  },
+  {
+    "type": "h3",
+    "section": "billing",
+    "text": "5.2 Billing"
+  },
+  {
+    "type": "p",
+    "section": "billing",
+    "text": "Paid subscriptions are billed according to the billing period selected by the customer. Unless expressly stated otherwise, recurring subscriptions automatically renew until cancelled."
+  },
+  {
+    "type": "h3",
+    "section": "billing",
+    "text": "5.3 Automatic Renewal"
+  },
+  {
+    "type": "p",
+    "section": "billing",
+    "text": "Before purchase, customers will be informed where a subscription renews automatically. By purchasing the subscription, the customer authorises recurring charges to the selected payment method until cancellation."
+  },
+  {
+    "type": "h3",
+    "section": "billing",
+    "text": "5.4 Upgrades"
+  },
+  {
+    "type": "p",
+    "section": "billing",
+    "text": "Customers may be able to upgrade their subscription. Additional or prorated charges may apply and will be disclosed through the billing interface where applicable."
+  },
+  {
+    "type": "h3",
+    "section": "billing",
+    "text": "5.5 Downgrades"
+  },
+  {
+    "type": "p",
+    "section": "billing",
+    "text": "A downgrade may take effect from the next billing period unless otherwise stated. Features or usage exceeding the limits of the lower plan may become unavailable after the downgrade takes effect."
+  },
+  {
+    "type": "h3",
+    "section": "billing",
+    "text": "5.6 Cancellation"
+  },
+  {
+    "type": "p",
+    "section": "billing",
+    "text": "Customers may cancel recurring subscriptions using available LeadGenius billing controls. Cancellation prevents the next automatic renewal. Unless otherwise stated or legally required, paid functionality remains available until the end of the period already paid for."
+  },
+  {
+    "type": "h3",
+    "section": "billing",
+    "text": "5.7 Refunds"
+  },
+  {
+    "type": "p",
+    "section": "billing",
+    "text": "Payments are generally not refundable solely because a customer changes their mind after a billing period has commenced. This does not limit any refund, cancellation, re-performance or other remedy available under applicable consumer law, including the Australian Consumer Law."
+  },
+  {
+    "type": "h3",
+    "section": "billing",
+    "text": "5.8 Failed Payments"
+  },
+  {
+    "type": "p",
+    "section": "billing",
+    "text": "If a payment fails, LeadGenius or its payment provider may retry the payment and notify the account owner. If payment remains outstanding, paid functionality may be restricted or suspended after reasonable notice."
+  },
+  {
+    "type": "h3",
+    "section": "billing",
+    "text": "5.9 Taxes"
+  },
+  {
+    "type": "p",
+    "section": "billing",
+    "text": "Applicable taxes may be included in or added to displayed prices as required by law."
+  },
+  {
+    "type": "h3",
+    "section": "billing",
+    "text": "5.10 Billing Support"
+  },
+  {
+    "type": "p",
+    "section": "billing",
+    "text": "Billing questions can be sent to supportleadgenius@gmail.com."
+  },
+  {
+    "type": "h2",
+    "section": "cookies",
+    "text": "6. Cookie & Local Storage Notice"
+  },
+  {
+    "type": "p",
+    "section": "cookies",
+    "text": "LeadGenius uses browser technologies such as cookies and local storage where reasonably necessary to operate the Service."
+  },
+  {
+    "type": "h3",
+    "section": "cookies",
+    "text": "6.1 LeadGenius Dashboard"
+  },
+  {
+    "type": "p",
+    "section": "cookies",
+    "text": "Browser storage may be used for authentication, session management, security, account preferences, installation-flow continuity, and other necessary Service functionality."
+  },
+  {
+    "type": "h3",
+    "section": "cookies",
+    "text": "6.2 LeadGenius Website Widget"
+  },
+  {
+    "type": "p",
+    "section": "cookies",
+    "text": "The embedded AI receptionist may use browser storage to maintain a visitor session, recognise an ongoing conversation, remember the receptionist's state, maintain continuity across page loads, avoid unnecessary session resets, and support security and performance."
+  },
+  {
+    "type": "h3",
+    "section": "cookies",
+    "text": "6.3 Advertising"
+  },
+  {
+    "type": "p",
+    "section": "cookies",
+    "text": "LeadGenius does not use the receptionist's browser storage for unrelated advertising tracking unless such functionality is expressly introduced and appropriate disclosure and consent mechanisms are implemented where legally required."
+  },
+  {
+    "type": "h3",
+    "section": "cookies",
+    "text": "6.4 Third Parties"
+  },
+  {
+    "type": "p",
+    "section": "cookies",
+    "text": "Third-party providers used to operate LeadGenius may use cookies or similar technologies as part of their services. Where legally required, appropriate notice or consent mechanisms will be provided."
+  },
+  {
+    "type": "h3",
+    "section": "cookies",
+    "text": "6.5 Browser Controls"
+  },
+  {
+    "type": "p",
+    "section": "cookies",
+    "text": "Users can generally delete or restrict cookies and local storage through their browser settings. Disabling technologies required for core functionality may affect how LeadGenius operates. Questions may be sent to supportleadgenius@gmail.com."
+  },
+  {
+    "type": "h2",
+    "section": "visitor-notice",
+    "text": "7. AI Receptionist Visitor Notice"
+  },
+  {
+    "type": "p",
+    "section": "visitor-notice",
+    "text": "Shown to website visitors chatting with a LeadGenius-powered receptionist, not to LeadGenius account holders."
+  },
+  {
+    "type": "h3",
+    "section": "visitor-notice",
+    "text": "About This Receptionist"
+  },
+  {
+    "type": "p",
+    "section": "visitor-notice",
+    "text": "You're chatting with an AI-powered receptionist provided by LeadGenius on behalf of the business whose website you are visiting. The receptionist uses information provided or authorised by that business to answer questions, help you find information and assist with enquiries. It is an automated AI system, not a human employee."
+  },
+  {
+    "type": "p",
+    "section": "visitor-notice",
+    "text": "AI-generated answers can occasionally be inaccurate or incomplete. Important information should be confirmed directly with the business where appropriate."
+  },
+  {
+    "type": "h3",
+    "section": "visitor-notice",
+    "text": "Information You Provide"
+  },
+  {
+    "type": "p",
+    "section": "visitor-notice",
+    "text": "If you choose to provide information such as your name, email address, telephone number, enquiry, requested product or service, or other details, that information may be processed to respond to your request, maintain the conversation, create an enquiry or lead, or allow the business to contact you."
+  },
+  {
+    "type": "p",
+    "section": "visitor-notice",
+    "text": "Please avoid providing passwords, authentication codes, complete payment-card information, medical information or other highly sensitive information through an ordinary receptionist conversation."
+  },
+  {
+    "type": "h3",
+    "section": "visitor-notice",
+    "text": "Who May Receive Your Information?"
+  },
+  {
+    "type": "p",
+    "section": "visitor-notice",
+    "text": "Information may be processed by LeadGenius and made available to the business whose website you are visiting. Relevant technology providers may also process limited information where necessary to operate the receptionist."
+  },
+  {
+    "type": "h3",
+    "section": "visitor-notice",
+    "text": "Conversation Continuity"
+  },
+  {
+    "type": "p",
+    "section": "visitor-notice",
+    "text": "The receptionist may use browser storage or session information to maintain your conversation across pages or page reloads so that you do not unnecessarily need to start again."
+  },
+  {
+    "type": "h3",
+    "section": "visitor-notice",
+    "text": "Need Human Assistance?"
+  },
+  {
+    "type": "p",
+    "section": "visitor-notice",
+    "text": "If the AI receptionist cannot adequately assist you, you may request contact with the relevant business where that functionality is available."
+  },
+  {
+    "type": "h3",
+    "section": "visitor-notice",
+    "text": "Privacy"
+  },
+  {
+    "type": "p",
+    "section": "visitor-notice",
+    "text": "For more information about how information is handled, review the privacy policy of the business whose website you are visiting, and the LeadGenius Privacy Policy (Section 2). Questions concerning LeadGenius can be sent to supportleadgenius@gmail.com."
+  },
+  {
+    "type": "h2",
+    "section": "doc-control",
+    "text": "Contact & Document Control"
+  },
+  {
+    "type": "li",
+    "section": "doc-control",
+    "text": "Operator: Matthew Yiga"
+  },
+  {
+    "type": "li",
+    "section": "doc-control",
+    "text": "Trading name: LeadGenius"
+  },
+  {
+    "type": "li",
+    "section": "doc-control",
+    "text": "ABN: 65 143 235 711"
+  },
+  {
+    "type": "li",
+    "section": "doc-control",
+    "text": "Support / legal / privacy / security email: supportleadgenius@gmail.com"
+  },
+  {
+    "type": "li",
+    "section": "doc-control",
+    "text": "Country: Australia"
+  },
+  {
+    "type": "li",
+    "section": "doc-control",
+    "text": "Business address: Not yet specified"
+  },
+  {
+    "type": "li",
+    "section": "doc-control",
+    "text": "Production website: Not yet specified"
+  },
+  {
+    "type": "li",
+    "section": "doc-control",
+    "text": "Version: v1.0 — 28 September 2026"
+  }
+]

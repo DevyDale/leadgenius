@@ -106,13 +106,17 @@ class CampaignLeadSerializer(serializers.ModelSerializer):
 
 class CampaignCreateSerializer(serializers.ModelSerializer):
     """
-    Simplified serializer for creating campaigns.
+    Simplified serializer for creating campaigns. 'id' is included (and
+    read-only) even though this is the "simple" serializer, because the
+    create response is what the frontend uses to immediately open the new
+    campaign's detail view - without it, that response has no id to open.
     """
     class Meta:
         model = Campaign
-        fields = ('name', 'description', 'primary_channel', 'daily_limit',
+        fields = ('id', 'name', 'description', 'primary_channel', 'daily_limit',
                  'time_zone', 'send_window_start', 'send_window_end',
                  'enable_ab_test', 'ab_test_split')
+        read_only_fields = ('id',)
 
 
 class AddLeadsToCampaignSerializer(serializers.Serializer):
@@ -125,6 +129,5 @@ class AddLeadsToCampaignSerializer(serializers.Serializer):
     )
     sequence_variant = serializers.ChoiceField(
         choices=['A', 'B'],
-        default='A',
         required=False
     )

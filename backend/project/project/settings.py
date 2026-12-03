@@ -9,9 +9,6 @@ import os
 import dj_database_url
 from dotenv import load_dotenv
 
-# Load environment variables
-load_dotenv()
-
 # =============================================================================
 # PROJECT STRUCTURE — THIS IS THE KEY FIX
 # =============================================================================
@@ -19,20 +16,69 @@ load_dotenv()
 # LeadGenius/
 # └── backend/          ← Django project (this file is here)
 #     ├── backend/      ← Django project folder
-#     └── frontend/     ← Your HTML files (auth1.html, dashboard.html, etc.)
+#     └── frontend/     ← Your HTML files (auth1.html, receptionist.html, etc.)
 
 BASE_DIR = Path(__file__).resolve().parent.parent  # backend/project
 FRONTEND_DIR = BASE_DIR / "frontend"               # backend/project/frontend
 
+# Load environment variables. .env.local (git-ignored, developer-specific -
+# e.g. pointing DATABASE_URL at a local Postgres instead of the shared
+# Supabase project) takes priority over .env when present, for every entry
+# point that imports these settings - not just manage.py. This used to be
+# special-cased inside manage.py's main() only (loaded before Django settings
+# were even imported), so any OTHER entry point - celery -A project worker,
+# gunicorn, daphne/asgi - never saw .env.local at all and silently fell back
+# to .env instead, ending up pointed at a completely different database than
+# the web process. That divergence, not Celery's connection handling, was the
+# actual cause of a persistent worker behaving differently from `manage.py
+# shell`: they were never talking to the same database. Centralizing the
+# load here means every process that imports project.settings resolves the
+# same way.
+_env_local = BASE_DIR / ".env.local"
+if _env_local.exists():
+    load_dotenv(dotenv_path=_env_local)
+load_dotenv()  # .env - fills in anything .env.local didn't set; never overrides it
+
 # =============================================================================
 # CORE SETTINGS
 # =============================================================================
-SECRET_KEY = os.environ.get("SECRET_KEY", "django-insecure-change-me-in-production")
-DEBUG = os.environ.get("DEBUG", "True").lower() == "true"
+# DEBUG now defaults to False (was "True") - every security setting below
+# (HSTS, secure cookies, SSL redirect) is conditioned on `not DEBUG`, so
+# the old default meant any deployment that simply forgot to set DEBUG at
+# all would silently run with debug error pages (full tracebacks, local
+# variables, settings values) AND every one of those protections off, with
+# nothing in the deployment failing loudly to say so. Local dev is
+# unaffected - .env already sets DEBUG=True explicitly.
+DEBUG = os.environ.get("DEBUG", "False").lower() == "true"
+
+SECRET_KEY = os.environ.get("SECRET_KEY")
+if not SECRET_KEY:
+    if DEBUG:
+        # Fine for a throwaway local run with no .env configured at all -
+        # never reused between runs, so an old session/token/CSRF signature
+        # just stops validating rather than silently trusting a key anyone
+        # can read from this file.
+        import secrets as _secrets
+        SECRET_KEY = _secrets.token_urlsafe(50)
+    else:
+        # Failing loudly here is the point: a hardcoded fallback secret
+        # (this file's previous "django-insecure-change-me-in-production")
+        # sitting in the repository is a secret anyone with read access to
+        # the code already has - signing sessions, CSRF tokens and password
+        # reset links with it in a real deployment that forgot to set
+        # SECRET_KEY would be silently insecure instead of refusing to start.
+        raise RuntimeError(
+            "SECRET_KEY environment variable is required when DEBUG=False. "
+            "Generate one (e.g. `python -c \"import secrets; print(secrets.token_urlsafe(50))\"`) "
+            "and set it in the production environment."
+        )
 
 ALLOWED_HOSTS = os.environ.get(
     "ALLOWED_HOSTS",
-    "127.0.0.1,localhost"
+    # 10.0.2.2 is the fixed alias the Android emulator uses to reach the
+    # host machine's localhost - added so the Flutter app's dev builds can
+    # reach this same Django backend from the emulator.
+    "127.0.0.1,localhost,10.0.2.2"
 ).split(",")
 
 CSRF_TRUSTED_ORIGINS = [
@@ -41,8 +87,7 @@ CSRF_TRUSTED_ORIGINS = [
     "https://localhost:8000",
     "https://127.0.0.1:8000",
     "https://*.fly.dev",
-    "https://yourdomain.com",  # Add your domain later
-]
+] + [o.strip() for o in os.environ.get("EXTRA_CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
 
 # =============================================================================
 # SECURITY
@@ -55,6 +100,18 @@ SECURE_HSTS_PRELOAD = True
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SECURE_SSL_REDIRECT = not DEBUG
+# Fly.io (already trusted above via CSRF_TRUSTED_ORIGINS's *.fly.dev) and any
+# equivalent reverse proxy/CDN terminates TLS at its own edge and forwards
+# plain HTTP internally, setting X-Forwarded-Proto to say what the original
+# client connection actually was. Without this, Django's own view of the
+# connection is always "http" behind such a proxy, so SECURE_SSL_REDIRECT
+# (above) would redirect every single request - including ones that were
+# already HTTPS at the edge - in an infinite loop, taking the whole app
+# down in exactly the deployment this file's own CSRF config targets. Only
+# safe because that proxy is a trust boundary a client can't bypass to
+# forge this header directly - if ever deployed with no such proxy in
+# front, this must come out.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 # =============================================================================
 # APPLICATIONS
@@ -82,6 +139,8 @@ INSTALLED_APPS = [
     "lead",
     "campaign",
     "interaction",
+    "daleai",
+    "receptionist",
 ]
 
 # =============================================================================
@@ -90,6 +149,11 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
+    # Must wrap corsheaders.CorsMiddleware, not follow it: corsheaders
+    # short-circuits OPTIONS preflight requests internally (builds its own
+    # HttpResponse and returns without calling the next middleware at all),
+    # so anything placed after it never sees preflight requests.
+    "receptionist.middleware.PublicWidgetCorsMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -125,11 +189,23 @@ TEMPLATES = [
     },
 ]
 
+# The app connects through Supabase's Supavisor pooler (DATABASE_URL points
+# at <region>.pooler.supabase.com, not db.<project>.supabase.co directly).
+# conn_health_checks=True matters specifically for long-lived processes that
+# never go through Django's request/response cycle - a Celery worker, most
+# importantly, see project/celery.py's worker_process_init/task_postrun
+# handlers. Django normally only validates/refreshes a persistent connection
+# via the request_started/request_finished signals, which a Celery worker
+# never fires; without this, a worker can hold a connection the pooler has
+# silently dropped or recycled underneath it, and every subsequent task
+# fails until the worker is restarted (root cause of the "tenant/user not
+# found" errors a persistent worker hit against this pooler).
 DATABASES = {
     "default": dj_database_url.config(
         default=os.environ.get("DATABASE_URL"),
         conn_max_age=600,
-        ssl_require=True,
+        conn_health_checks=True,
+        ssl_require=os.environ.get("DATABASE_SSL_REQUIRE", "false" if DEBUG else "true").lower() == "true",
     )
 }
 
@@ -138,6 +214,15 @@ DATABASES["default"]["OPTIONS"] = {
     "client_encoding": "utf8",
     "options": "-c statement_timeout=0",
 }
+
+# Required if this pooler endpoint is ever in (or switched to) PgBouncer-style
+# transaction/statement pooling mode - server-side cursors can't safely
+# survive a connection being handed to a different client transaction by
+# transaction. Harmless and inert under session pooling, where this
+# environment's DATABASE_URL (port 5432 on the pooler host) currently is -
+# kept on regardless since that mode can't be verified from inside this
+# repository and the cost of leaving it on is negligible.
+DISABLE_SERVER_SIDE_CURSORS = True
 # =============================================================================
 # AUTH & PASSWORDS
 # =============================================================================
@@ -152,24 +237,97 @@ AUTH_PASSWORD_VALIDATORS = [
 # REST FRAMEWORK
 # =============================================================================
 REST_FRAMEWORK = {
+    # SessionAuthentication deliberately left out: every real client here
+    # (web dashboard + mobile app) authenticates via the Token header, never
+    # a session cookie. Including it meant that once a browser tab had ever
+    # logged in (CustomAuthToken calls django_login() so the Settings page's
+    # Active Sessions list has something real to show), DRF would pick up
+    # that leftover sessionid cookie on any later POST/PUT/PATCH/DELETE -
+    # including on unrelated AllowAny endpoints like /register/ - and enforce
+    # CSRF on it, which this token-only frontend never sends a token for.
     "DEFAULT_AUTHENTICATION_CLASSES": [
-        "rest_framework.authentication.TokenAuthentication",
-        "rest_framework.authentication.SessionAuthentication",
+        "accounts.authentication.DeviceTokenAuthentication",
     ],
     "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
     "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.LimitOffsetPagination",
     "PAGE_SIZE": 100,
+    # DRF's throttle classes (see receptionist/views.py's ChatGlobalIPThrottle
+    # et al) identify a client by X-Forwarded-For when NUM_PROXIES is unset -
+    # with no trusted-proxy count configured, DRF trusts that header as-is,
+    # which means any direct client can simply send a different X-Forwarded-For
+    # value on every request and get treated as a different "IP" each time,
+    # completely bypassing every IP-based throttle (confirmed live: 70
+    # requests, 70 different forged headers, 70/70 succeeded against a 60/min
+    # cap). Defaulting to 0 trusted proxies means REMOTE_ADDR (the actual TCP
+    # peer, which a client cannot forge) is used instead - safe for direct
+    # exposure or a plain TCP/L4 load balancer. If production sits behind a
+    # real HTTP reverse proxy or CDN that appends to X-Forwarded-For (nginx,
+    # Cloudflare, a cloud HTTP load balancer), NUM_TRUSTED_PROXIES must be set
+    # to the exact number of such hops - ask whoever manages that ingress,
+    # it cannot be guessed from this repository. Getting it wrong in the
+    # other direction (set too high, or set when there's no proxy at all)
+    # reopens the same spoofing bypass this fixes.
+    "NUM_PROXIES": int(os.environ.get("NUM_TRUSTED_PROXIES", "0")),
 }
 
 # =============================================================================
 # CORS
 # =============================================================================
-CORS_ALLOWED_ORIGINS = os.environ.get(
-    "CORS_ALLOWED_ORIGINS",
-    "http://localhost:3000,http://127.0.0.1:3000,http://localhost:5173,https://localhost:8000"
-).split(",")
+
+# Explicitly set CORS_ALLOWED_ORIGINS for dev
+CORS_ALLOWED_ORIGINS = [
+    "http://localhost:8000",
+    "http://127.0.0.1:8000",
+    "http://localhost:3000",
+    "http://127.0.0.1:3000",
+    "http://localhost:5173",
+    "https://localhost:8000"
+]
 
 CORS_ALLOW_CREDENTIALS = True
+
+# =============================================================================
+# CACHE
+# =============================================================================
+# Shared across every Gunicorn worker/thread (and every instance once this
+# scales horizontally) - without this, Django falls back to LocMemCache,
+# which is per-process memory. That silently breaks two things the moment
+# more than one worker is running: the chat throttles (ChatVisitorThrottle/
+# ChatBusinessThrottle/ChatGlobalIPThrottle, receptionist/views.py - DRF's
+# SimpleRateThrottle reads/writes django.core.cache.cache) and the Groq
+# circuit-breaker ("ai-unavailable:{provider}:..." keys, receptionist/ai_client.py) -
+# each worker would keep its own counters, so a visitor throttled by worker
+# A could simply get routed to worker B and sail through.
+#
+# Reuses the same Redis instance already required for Celery/Channels
+# (REDIS_URL) rather than standing up separate cache infrastructure -
+# KEY_PREFIX keeps cache keys from colliding with Celery's/Channels' own
+# distinctly-namespaced keys in that shared database. Local dev/tests keep
+# Django's in-memory default (no Redis needs to be running to `manage.py
+# test` or `runserver` locally) unless DEBUG is off, matching this file's
+# existing DEBUG-conditioned pattern (see DATABASE_SSL_REQUIRE above).
+# IGNORE_EXCEPTIONS means a Redis outage degrades throttling/circuit-breaker
+# behavior (requests proceed un-throttled) rather than 500ing every chat
+# request - the same fail-open posture tasks.enqueue() already uses for a
+# down Celery broker. Django's own built-in redis cache backend
+# (django.core.cache.backends.redis.RedisCache) has no such option - any
+# Redis error raises straight through - so this uses django-redis
+# specifically for IGNORE_EXCEPTIONS, confirmed against the version
+# pinned in requirements.txt.
+if DEBUG:
+    CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}
+else:
+    CACHES = {
+        "default": {
+            "BACKEND": "django_redis.cache.RedisCache",
+            "LOCATION": os.environ.get("REDIS_URL", "redis://localhost:6379/0"),
+            "KEY_PREFIX": "djcache",
+            "OPTIONS": {
+                "CLIENT_CLASS": "django_redis.client.DefaultClient",
+                "IGNORE_EXCEPTIONS": True,
+            },
+        }
+    }
 
 # =============================================================================
 # CHANNELS (WebSockets)
@@ -189,6 +347,9 @@ CHANNEL_LAYERS = {
 CELERY_BROKER_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 CELERY_RESULT_BACKEND = "django-db"
 CELERY_TIMEZONE = "UTC"
+CELERY_TASK_DEFAULT_QUEUE = "leadgenius"
+CELERY_TASK_PUBLISH_RETRY = False
+CELERY_BROKER_CONNECTION_TIMEOUT = 3
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_ACCEPT_CONTENT = ["json"]
@@ -201,10 +362,45 @@ STATICFILES_DIRS = [
     FRONTEND_DIR / "static",
 ]
 STATIC_ROOT = BASE_DIR / "staticfiles"
-STATICFILES_STORAGE = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+# The legacy STATICFILES_STORAGE setting (a single string) stopped being
+# honored once STORAGES (the dict form) exists anywhere in scope - Django
+# falls back to its own default STORAGES['staticfiles'] (plain
+# StaticFilesStorage, no hashing/manifest/compression) whenever STORAGES
+# itself isn't explicitly set, silently ignoring STATICFILES_STORAGE below
+# it. Confirmed live: collectstatic was producing unhashed, uncompressed
+# files with no staticfiles.json manifest at all, despite this file
+# appearing to configure WhiteNoise's manifest storage correctly - the
+# whitenoise middleware still served the files fine (it doesn't need the
+# manifest), just without cache-busting hashed filenames or precompression.
+STORAGES = {
+    "default": {
+        "BACKEND": "django.core.files.storage.FileSystemStorage",
+    },
+    "staticfiles": {
+        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+    },
+}
 
 MEDIA_URL = "/media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# =============================================================================
+# EMAIL
+# =============================================================================
+# Defaults to printing emails to the runserver console - real SMTP
+# credentials (e.g. a transactional provider) get plugged in via env vars
+# once there's a real production domain to send from. Password-reset and
+# email-verification links themselves are built from the request
+# (request.build_absolute_uri), matching how Stripe's success/cancel URLs
+# are already built elsewhere in this file, rather than a separate
+# hardcoded frontend base URL.
+EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
+EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.environ.get("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.environ.get("EMAIL_USE_TLS", "True").lower() == "true"
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "LeadGenius <supportleadgenius@gmail.com>")
 
 # =============================================================================
 # STRIPE
@@ -212,15 +408,236 @@ MEDIA_ROOT = BASE_DIR / "media"
 STRIPE_PUBLIC_KEY = os.environ.get("STRIPE_PUBLIC_KEY")
 STRIPE_SECRET_KEY = os.environ.get("STRIPE_SECRET_KEY")
 STRIPE_WEBHOOK_SECRET = os.environ.get("STRIPE_WEBHOOK_SECRET")
-STRIPE_BASIC_PRICE_ID = os.environ.get("STRIPE_PRICE_BASIC")
-STRIPE_GOLD_PRICE_ID = os.environ.get("STRIPE_PRICE_GOLD")
-STRIPE_PLATINUM_PRICE_ID = os.environ.get("STRIPE_PRICE_PLATINUM")
+STRIPE_CURRENCY = os.environ.get("STRIPE_DEFAULT_CURRENCY", "aud")
+# No fixed per-plan Price IDs anymore - accounts/pricing.py computes the
+# price and CreateCheckoutSession passes it to Stripe as an inline
+# price_data line item, so there's nothing to pre-create in the dashboard.
 
 # =============================================================================
 # BREVO & GROQ
 # =============================================================================
 BREVO_MASTER_API_KEY = os.environ.get("BREVO_MASTER_API_KEY")
 GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
+RECEPTIONIST_FAST_MODEL = os.environ.get("RECEPTIONIST_FAST_MODEL", "openai/gpt-oss-20b")
+RECEPTIONIST_FALLBACK_MODEL = os.environ.get("RECEPTIONIST_FALLBACK_MODEL", "openai/gpt-oss-120b")
+# Milestone 3: the stronger model used first for complex customer questions
+# (comparisons, several questions at once) - see ai_policy.chat_task.
+RECEPTIONIST_COMPLEX_MODEL = os.environ.get("RECEPTIONIST_COMPLEX_MODEL", RECEPTIONIST_FALLBACK_MODEL)
+RECEPTIONIST_AI_TIMEOUT_SECONDS = float(os.environ.get("RECEPTIONIST_AI_TIMEOUT_SECONDS", "5"))
+
+# Knowledge retrieval (receptionist/knowledge/, docs/RAG_ARCHITECTURE.md).
+# Reranker: "cross_encoder" runs a local model through fastembed (no external
+# service, no per-query cost); "none" ranks by combined hybrid evidence.
+# Off by default: measured on business Q&A, ms-marco-MiniLM-L-6-v2 added
+# ~100 ms/message and wrongly vetoed correct short/tabular passages (see
+# docs/RAG_ARCHITECTURE.md, "Reranking"). Re-evaluate with a stronger model.
+RAG_RERANKER_PROVIDER = os.environ.get("RAG_RERANKER_PROVIDER", "none")
+RAG_RERANKER_MODEL = os.environ.get("RAG_RERANKER_MODEL", "Xenova/ms-marco-MiniLM-L-6-v2")
+RAG_CRAWL_MAX_PAGES = int(os.environ.get("RAG_CRAWL_MAX_PAGES", "20"))
+RAG_MAX_CHUNKS_PER_BUSINESS = int(os.environ.get("RAG_MAX_CHUNKS_PER_BUSINESS", "2000"))
+RAG_MAX_INDEXED_CHUNKS = int(os.environ.get("RAG_MAX_INDEXED_CHUNKS", "5000"))
+RAG_CONTEXT_CHAR_BUDGET = int(os.environ.get("RAG_CONTEXT_CHAR_BUDGET", "6000"))
+
+# =============================================================================
+# AI PROVIDERS (multi-provider chat completion routing)
+# =============================================================================
+# ALL provider credentials live here, server-side, only - see
+# receptionist/ai_client.py (the actual HTTP call + per-provider circuit
+# breaker) and receptionist/ai_providers.py (picks a provider/model chain
+# per LeadGenius workload). Mobile and web NEVER hold any of these keys -
+# both only ever call this Django backend, which is the only thing that
+# talks to an AI provider. A key left unset here simply means that
+# provider is skipped (see generate_chat_response) - every provider below
+# is optional except Groq, the existing primary for live receptionist
+# chat.
+#
+# Four providers are actively wired into AI_WORKLOADS below, chosen after
+# auditing every real AI call site in the codebase (not because keys for
+# eight existed):
+#   Groq      - unchanged primary for real-time chat; already in
+#               production use, fastest proven option for the most
+#               latency-sensitive, highest-volume workload.
+#   Cerebras  - secondary for real-time chat: genuinely independent
+#               inference infrastructure (different hardware entirely,
+#               not just a different account on the same underlying
+#               silicon), comparably fast, OpenAI-compatible.
+#   SambaNova - tertiary/emergency for real-time chat, and secondary for
+#               background workloads: notably hosts the exact same
+#               openai/gpt-oss-120b model Groq's own fallback tier uses,
+#               so even full-emergency chat replies stay consistent in
+#               behavior rather than "some other model answered."
+#   Gemini    - primary for background (non-latency-critical, Celery-
+#               only) structured extraction and copywriting: a genuinely
+#               different model family/cloud from the open-weight trio
+#               above, strong at structured JSON output, and this is
+#               exactly the kind of workload where that quality/
+#               diversity trade-off matters more than shaving
+#               milliseconds off a background task nobody is waiting on.
+#
+# Deliberately NOT integrated (credentials may exist but are unused) -
+# see the architecture write-up for the full per-provider reasoning:
+#   OpenRouter/Hugging Face - both are themselves meta-routers that
+#     proxy to other providers (including some of the four above) rather
+#     than independent inference infrastructure; a direct key to the
+#     underlying provider is strictly better (one fewer hop, one fewer
+#     point of failure) than reaching the same backend through a proxy.
+#   Mistral/NVIDIA - reasonable providers, but four well-chosen ones
+#     already give real-time chat a 3-deep independent fallback chain and
+#     background workloads a genuinely different model family; a 5th+
+#     provider was judged to add operational complexity (another key to
+#     rotate, another circuit breaker to reason about) without a
+#     LeadGenius workload that actually needs it right now. Both are one
+#     env-var block away from being added the same way as the four
+#     above, should a real need appear.
+#   GitHub Personal Access Token - not an AI inference credential at all;
+#     explicitly excluded from this architecture.
+CEREBRAS_API_KEY = os.environ.get("CEREBRAS_API_KEY")
+SAMBANOVA_API_KEY = os.environ.get("SAMBANOVA_API_KEY")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+
+# Model ids for the non-Groq steps below are env-configurable on purpose
+# (Phase 11: change a model without a code deploy) - defaults were
+# current against each provider's own docs as of this writing, but model
+# catalogs move fast; verify before relying on a default in production.
+_AI_CEREBRAS_CHAT_MODEL = os.environ.get("AI_CEREBRAS_CHAT_MODEL", "gpt-oss-120b")
+_AI_SAMBANOVA_CHAT_MODEL = os.environ.get("AI_SAMBANOVA_CHAT_MODEL", "gpt-oss-120b")
+_AI_GEMINI_MODEL = os.environ.get("AI_GEMINI_MODEL", "gemini-2.5-flash")
+
+# Each workload: an ordered list of (provider, model) steps, tried in
+# order until one succeeds (receptionist/ai_providers.py). model=None
+# means "use whatever model the caller asked for" - only receptionist_
+# chat's Groq step does this, preserving chatbot.py's existing TIER1_FAST/
+# TIER2_ESCALATED model choice as real product logic rather than baking
+# a single hardcoded model in here.
+# Milestone 3 (docs/AI_PROVIDERS.md): opt-in providers. Both require each
+# business's explicit approval before any of its data is sent, and stay
+# unavailable until their key (and for OpenAI, a model id) is set.
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY")
+AI_OPENAI_MODEL = os.environ.get("AI_OPENAI_MODEL", "")
+AI_ANTHROPIC_MODEL = os.environ.get("AI_ANTHROPIC_MODEL", "claude-haiku-5-5")
+# Providers every business uses unless it blocks them (the four already in
+# use before Milestone 3, so existing behaviour is unchanged). Providers
+# that require explicit approval are never approved by this setting.
+AI_DEFAULT_APPROVED_PROVIDERS = [p.strip() for p in os.environ.get(
+    "AI_DEFAULT_APPROVED_PROVIDERS", "groq,cerebras,sambanova,gemini").split(",") if p.strip()]
+# async: one Celery message per AI request (default, off the reply path);
+# sync: write inline; off: do not record.
+AI_USAGE_RECORDING = os.environ.get("AI_USAGE_RECORDING", "async")
+# JSON overrides so prices/models can change without a deploy (ai_registry).
+AI_MODEL_PRICING_JSON = os.environ.get("AI_MODEL_PRICING_JSON", "")
+AI_EXTRA_MODELS_JSON = os.environ.get("AI_EXTRA_MODELS_JSON", "")
+
+AI_WORKLOADS = {
+    # Real-time website receptionist replies (receptionist/chatbot.py,
+    # on the request path - see the request/transaction-latency work
+    # this shipped alongside). Real-time tasks stop starting new attempts
+    # 20s into a request (ai_registry deadline_seconds) and shorten the
+    # last attempt's read timeout to fit, so the worst case stays ~20s,
+    # under Gunicorn's GUNICORN_TIMEOUT (30s default, see Procfile) with
+    # headroom for the rest of the request.
+    'receptionist_chat': [
+        ('groq', None),
+        # Groq rate-limits per model, so its larger model is the first
+        # fallback (skipped for outages and auth failures, which affect the
+        # whole provider - see ai_providers).
+        ('groq', RECEPTIONIST_FALLBACK_MODEL),
+        ('cerebras', _AI_CEREBRAS_CHAT_MODEL),
+        ('sambanova', _AI_SAMBANOVA_CHAT_MODEL),
+    ],
+    # Structured JSON extraction / simple classification, both strictly
+    # off the request path (Celery tasks only - receptionist/chatbot.py's
+    # extract_lead_info via tasks.capture_lead_from_conversation, and
+    # lead/services.py's LeadScoringService) - no user is waiting, so
+    # model-family diversity from the chat trio above is worth more here
+    # than shaving latency.
+    'background_extraction': [
+        ('gemini', _AI_GEMINI_MODEL),
+        ('sambanova', _AI_SAMBANOVA_CHAT_MODEL),
+    ],
+    # Outbound campaign message personalization (campaign/tasks.py, also
+    # Celery-only). Kept as its own named workload rather than merged
+    # into background_extraction purely so it can be re-pointed at a
+    # different model later (e.g. if copy quality ever needs a stronger
+    # writer model) without touching the extraction workload's config.
+    'background_generation': [
+        ('gemini', _AI_GEMINI_MODEL),
+        ('sambanova', _AI_SAMBANOVA_CHAT_MODEL),
+    ],
+}
+
+# =============================================================================
+# LEADPULSE / WEB PUSH (Phase 5)
+# =============================================================================
+# Django never sends the push itself - LEADPULSE_URL does that. Django only
+# needs the public key (to hand to browsers subscribing) and knows nothing
+# about the private key.
+VAPID_PUBLIC_KEY = os.environ.get("VAPID_PUBLIC_KEY")
+LEADPULSE_URL = os.environ.get("LEADPULSE_URL", "http://localhost:9000")
+
+# =============================================================================
+# SOCIAL SIGN-IN (Google / Apple)
+# =============================================================================
+# Both flows verify a signed identity token from the provider's own JWKS
+# rather than doing a server-side OAuth code exchange, so no client secret
+# is needed here. The Client ID / Services ID below is only used as the
+# expected "aud" claim when checking the token's signature.
+#
+# Google: create an OAuth 2.0 Client ID (Web application) at
+#   https://console.cloud.google.com/apis/credentials
+#   and add this site's origin under "Authorized JavaScript origins".
+# Apple: create a Services ID configured for "Sign in with Apple" at
+#   https://developer.apple.com/account/resources/identifiers/list/serviceId
+#   and register this site's domain + return URL.
+GOOGLE_OAUTH_CLIENT_ID = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "")
+APPLE_OAUTH_CLIENT_ID = os.environ.get("APPLE_OAUTH_CLIENT_ID", "")
+
+# Webflow "Data Client" OAuth app - register one at Webflow's developer
+# dashboard to get real values; the connector is fully built and tested
+# against mocked responses without them, but can't authorize a real site.
+WEBFLOW_CLIENT_ID = os.environ.get("WEBFLOW_CLIENT_ID", "")
+WEBFLOW_CLIENT_SECRET = os.environ.get("WEBFLOW_CLIENT_SECRET", "")
+
+# Fernet key (Fernet.generate_key()) encrypting OAuth access tokens at rest
+# for connectors that need the plaintext again later (unlike WordPress's
+# hash-only credential). Generate once per environment, never commit it.
+CREDENTIAL_ENCRYPTION_KEY = os.environ.get("CREDENTIAL_ENCRYPTION_KEY", "")
+
+# =============================================================================
+# ERROR MONITORING (Sentry) - inert unless SENTRY_DSN is set
+# =============================================================================
+# No existing monitoring/observability integration was found in this
+# project (no LOGGING config beyond Django's own defaults, nothing else in
+# requirements.txt) - this is deliberately the smallest thing that
+# actually closes the "console-only logging" gap, not a new observability
+# stack. Capturing unhandled exceptions from both the web process and
+# Celery tasks (same DSN, same Sentry project - no separate Celery setup
+# needed) is what Phase 10 asked for; nothing here does performance
+# tracing or session replay. Local dev and any environment that never
+# sets SENTRY_DSN behaves exactly as before this was added.
+SENTRY_DSN = os.environ.get("SENTRY_DSN", "")
+if SENTRY_DSN:
+    import sentry_sdk
+    from sentry_sdk.integrations.celery import CeleryIntegration
+    from sentry_sdk.integrations.django import DjangoIntegration
+
+    sentry_sdk.init(
+        dsn=SENTRY_DSN,
+        environment=os.environ.get("SENTRY_ENVIRONMENT", "development" if DEBUG else "production"),
+        integrations=[DjangoIntegration(), CeleryIntegration(monitor_beat_tasks=False)],
+        # Error capture only - no performance/APM tracing, which Phase 10
+        # didn't ask for and which adds its own cost and complexity.
+        traces_sample_rate=0.0,
+        # Visitor chat messages, lead contact details, Stripe webhook
+        # payloads - none of that belongs leaving the app in an error
+        # report. send_default_pii=False is already sentry-sdk's default;
+        # set explicitly so it can't silently change on a library upgrade.
+        # max_request_body_size="never" additionally stops request bodies
+        # (which is exactly where a visitor's chat message or a webhook
+        # payload would be) from being attached to captured events at all.
+        send_default_pii=False,
+        max_request_body_size="never",
+    )
 
 # =============================================================================
 # INTERNATIONALIZATION

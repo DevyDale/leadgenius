@@ -1,0 +1,51 @@
+# Fly.io configuration for LeadPulse - the push-notification microservice.
+# Deployed as its OWN, separate Fly app from the main LeadGenius app (see
+# ../backend/project/fly.toml): stateless, no database, no Celery, a
+# single process. The main app talks to it over plain HTTPS via
+# LEADPULSE_URL - see backend/project/receptionist/push.py.
+#
+# PLACEHOLDERS YOU MUST REPLACE:
+#   - app name below - must be globally unique across Fly, independent
+#     of the main app's name.
+#   - primary_region - closest to wherever the main LeadGenius app is
+#     deployed (they talk to each other on every push, so co-locating
+#     them matters more here than Supabase's region does).
+#
+# After deploying, set LEADPULSE_URL on the MAIN app to this app's URL
+# (https://<leadpulse-app-name>.fly.dev) - see backend/project/fly.toml's
+# own secrets list.
+
+app = "leadgenius-leadpulse-REPLACE-ME"
+primary_region = "REPLACE-ME"
+
+[build]
+
+[processes]
+  app = "python app.py"
+
+[http_service]
+  internal_port = 9000
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+  [[http_service.checks]]
+    # /health needs no VAPID key and does no outbound work - always safe
+    # to check cheaply and frequently.
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "10s"
+    method = "GET"
+    path = "/health"
+    protocol = "http"
+
+[[vm]]
+  processes = ["app"]
+  # Smallest Fly tier - this process holds no state, loads no ML model,
+  # and does one HTTP call out per push notification. A starting point,
+  # not a measured figure.
+  cpu_kind = "shared"
+  cpus = 1
+  memory_mb = 256
