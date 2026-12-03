@@ -710,6 +710,20 @@
 .lg-ws-lock>div{min-width:0;flex:1 1 240px}
 .lg-org-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:10px}
 .lg-org-member{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--border);border-radius:99px;padding:2px 4px 2px 10px;font-size:12px;margin:4px 4px 0 0}
+.lg-cu-row{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;padding:12px 0;border-top:1px solid var(--border);background:none;color:inherit;flex-wrap:wrap;cursor:pointer}
+.lg-cu-row:hover .font-semibold{color:var(--accent)}.lg-cu-row-main{min-width:0;flex:1 1 220px}.lg-cu-row-meta{display:flex;flex-direction:column;gap:2px;align-items:flex-end;color:var(--text-muted)}
+.lg-cu-verified{color:var(--success);margin-left:4px;font-size:11px}.lg-cu-tag{margin-right:4px}
+.lg-cu-filters,.lg-cu-inline{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.lg-cu-filters>input,.lg-cu-inline>input{flex:1 1 160px;min-width:0}
+.lg-cu-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;align-items:end}.lg-cu-form-actions{display:flex;gap:8px}
+.lg-cu-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.lg-cu-item{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid var(--border);flex-wrap:wrap}.lg-cu-item>div:first-child{min-width:0;flex:1 1 180px;overflow-wrap:anywhere}
+.lg-cu-item-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.lg-input-sm{max-width:200px;padding:4px 8px;font-size:12px}
+.lg-cu-dupe{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:12px 0;border-top:1px solid var(--border)}.lg-cu-dupe-why{grid-column:1/-1;color:var(--text-muted)}
+.lg-cu-pager{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
+.lg-cu-tl{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--border)}.lg-cu-tl>i{color:var(--text-muted);margin-top:3px;width:16px}
+@media (max-width:480px){.lg-cu-dupe{grid-template-columns:1fr}.lg-cu-row-meta{align-items:flex-start}}
+.lg-h3{font-size:14px;font-weight:700;color:var(--text);margin-bottom:6px}.lg-field-error{display:block;color:var(--danger);font-size:12px;margin-top:4px}
+.lg-btn-danger{background:rgba(239,68,68,.12);color:var(--danger);border-color:var(--danger)}.lg-btn-danger:hover:not(:disabled){background:rgba(239,68,68,.22)}
 .lg-rq-row{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--border);flex-wrap:wrap}
 .lg-rq-row>div:first-child{min-width:0;flex:1 1 240px}.lg-rq-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .lg-kc-row{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:12px 0;border-top:1px solid var(--border);flex-wrap:wrap}
@@ -810,6 +824,7 @@
         <button @click="page='home'" class="lg-nav-link" :class="page==='home' ? 'active' : ''"><i class="fas fa-house"></i> Home</button>
         <button v-if="navShows('reports')" @click="page='performance'" class="lg-nav-link" :class="page==='performance' ? 'active' : ''"><i class="fas fa-chart-line"></i><span>Business performance</span></button>
         <button v-if="navShows('leads')" @click="page='pipeline'" class="lg-nav-link" :class="page==='pipeline' ? 'active' : ''"><i class="fas fa-diagram-project"></i> {{ navLabel('leads', 'Lead') === 'Leads' ? 'Lead Pipeline' : navLabel('leads', 'Leads') }}</button>
+        <button v-if="ws && navShows('customers')" @click="page='customers'" class="lg-nav-link" :class="page==='customers' ? 'active' : ''"><i class="fas fa-users"></i> {{ navLabel('customers', 'Customers') }}</button>
         <button v-if="ws && navShows('requests')" @click="page='requests'" class="lg-nav-link" :class="page==='requests' ? 'active' : ''"><i class="fas fa-calendar-day"></i> {{ navLabel('requests', 'Requests') }}</button>
         <template v-if="navShows('outbound_leads')">
         <div class="lg-nav-divider" style="margin:6px 14px;padding-top:6px;border-top:1px solid var(--border);font-size:10px;font-weight:700;letter-spacing:0.06em;color:var(--text-faint);text-transform:uppercase">Outbound</div>
@@ -1467,6 +1482,181 @@
         </div>
 
         <!-- BUSINESS SETUP (Milestone 5): industry template, profile, hours, location, checklist -->
+        <!-- CUSTOMERS (LeadGenius 3.0 Phase 1): directory, profile, memory, consent, privacy -->
+        <div v-if="page === 'customers'" class="space-y-5 lg-page lg-page-customers">
+          <p v-if="!currentBusiness" class="lg-card text-sm">Add a business first.</p>
+          <template v-else>
+          <p v-if="cuMessage" class="text-sm" role="status" :style="cuError ? 'color:var(--danger)' : 'color:var(--success)'">{{ cuMessage }}</p>
+          <!-- Directory -->
+          <section v-if="!cuSelected" class="lg-card">
+            <div class="lg-section-toolbar">
+              <div><h3 class="lg-h2"><i class="fas fa-users"></i> Customers</h3>
+                <p class="text-sm mt-2" style="color:var(--text-muted)">One profile per person, built from their conversations and what your team records.</p></div>
+              <div class="lg-ag-toolbar">
+                <button class="lg-btn lg-btn-secondary" @click="cuShowDupes = !cuShowDupes; if (cuShowDupes) loadCustomerDuplicates()"><i class="fas fa-clone"></i> {{ cuShowDupes ? 'Back to list' : 'Possible duplicates' }}</button>
+                <button class="lg-btn lg-btn-primary" @click="cuShowAdd = !cuShowAdd"><i class="fas fa-user-plus"></i> Add customer</button>
+              </div>
+            </div>
+            <form v-if="cuShowAdd" class="lg-cu-form mt-3" @submit.prevent="createCustomer()">
+              <div><label class="lg-label" for="cu-new-name">Name</label><input id="cu-new-name" v-model="cuNew.name" class="lg-input"><small v-if="cuFieldErrors.name" class="lg-field-error">{{ cuFieldErrors.name }}</small></div>
+              <div><label class="lg-label" for="cu-new-email">Email</label><input id="cu-new-email" v-model="cuNew.email" type="email" class="lg-input"><small v-if="cuFieldErrors.email" class="lg-field-error">{{ cuFieldErrors.email }}</small></div>
+              <div><label class="lg-label" for="cu-new-phone">Phone</label><input id="cu-new-phone" v-model="cuNew.phone" class="lg-input"><small v-if="cuFieldErrors.phone" class="lg-field-error">{{ cuFieldErrors.phone }}</small></div>
+              <div class="lg-cu-form-actions"><button type="submit" class="lg-btn lg-btn-primary" :disabled="cuBusy">Save</button><button type="button" class="lg-btn lg-btn-secondary" @click="cuShowAdd = false">Cancel</button></div>
+            </form>
+            <template v-if="!cuShowDupes">
+              <div class="lg-cu-filters mt-3">
+                <input v-model="cuQuery" class="lg-input" type="search" placeholder="Search name, email or phone" aria-label="Search customers" @keyup.enter="cuPage = 1; loadCustomers()" @search="cuPage = 1; loadCustomers()">
+                <select v-model="cuStatus" class="lg-select" aria-label="Status" @change="cuPage = 1; loadCustomers()"><option value="ACTIVE">Active</option><option value="ARCHIVED">Archived</option><option value="ALL">All</option></select>
+                <select v-if="cuList && cuList.tags.length" v-model="cuTag" class="lg-select" aria-label="Tag" @change="cuPage = 1; loadCustomers()"><option value="">All tags</option><option v-for="t in cuList.tags" :key="t" :value="t">{{ t }}</option></select>
+                <select v-if="ws && ws.locations.length > 1" v-model="cuLocation" class="lg-select" aria-label="Location" @change="cuPage = 1; loadCustomers()"><option value="">All locations</option><option v-for="l in ws.locations" :key="l.id" :value="l.id">{{ l.name }}</option></select>
+              </div>
+              <p v-if="cuLoading && !cuList" class="text-sm mt-3" role="status">Loading…</p>
+              <p v-else-if="cuList && !cuList.results.length" class="text-sm mt-3" style="color:var(--text-muted)">{{ cuQuery || cuTag ? 'No customers match.' : 'No customers yet. They appear here when someone leaves their details in a chat, or when your team adds them.' }}</p>
+              <button v-for="c in (cuList?.results || [])" :key="c.id" class="lg-cu-row" @click="openCustomer(c.id)">
+                <div class="lg-cu-row-main">
+                  <h4 class="font-semibold" :style="c.has_name ? '' : 'color:var(--text-muted)'">{{ c.name }} <span v-if="c.status !== 'ACTIVE'" class="lg-badge lg-badge-neutral">{{ c.status.toLowerCase() }}</span></h4>
+                  <p class="text-xs mt-1" style="color:var(--text-muted)"><span v-if="c.email">{{ c.email }}<i v-if="c.email_verified" class="fas fa-circle-check lg-cu-verified" title="Verified"></i></span><span v-if="c.email && c.phone"> · </span><span v-if="c.phone">{{ c.phone }}<i v-if="c.phone_verified" class="fas fa-circle-check lg-cu-verified" title="Verified"></i></span><span v-if="!c.email && !c.phone">No contact details</span></p>
+                  <p v-if="c.tags.length" class="mt-1"><span v-for="t in c.tags" :key="t" class="lg-badge lg-badge-neutral lg-cu-tag">{{ t }}</span></p>
+                </div>
+                <div class="lg-cu-row-meta text-xs"><span>{{ c.leads || 0 }} lead{{ c.leads === 1 ? '' : 's' }}</span><span>Last seen {{ new Date(c.last_seen_at).toLocaleDateString() }}</span><span v-if="c.primary_location_name">{{ c.primary_location_name }}</span></div>
+              </button>
+              <div v-if="cuList && cuList.count > cuList.page_size" class="lg-cu-pager mt-3">
+                <button class="lg-btn lg-btn-secondary" :disabled="cuPage <= 1" @click="cuPage--; loadCustomers()">Previous</button>
+                <span class="text-sm">Page {{ cuPage }} of {{ Math.ceil(cuList.count / cuList.page_size) }}</span>
+                <button class="lg-btn lg-btn-secondary" :disabled="cuPage * cuList.page_size >= cuList.count" @click="cuPage++; loadCustomers()">Next</button>
+              </div>
+            </template>
+            <template v-else>
+              <p class="text-sm mt-3" style="color:var(--text-muted)">Profiles that share an email address or phone number. Details a visitor typed are not proof, so nothing is merged automatically — check before merging.</p>
+              <p v-if="cuDupes && !cuDupes.pairs.length" class="text-sm mt-3">No possible duplicates.</p>
+              <div v-for="(d, i) in (cuDupes?.pairs || [])" :key="i" class="lg-cu-dupe">
+                <div v-for="side in [d.a, d.b]" :key="side.id"><h4 class="font-semibold">{{ side.name }}</h4><p class="text-xs" style="color:var(--text-muted)">{{ [side.email, side.phone].filter(Boolean).join(' · ') }}</p><button class="lg-link-btn" @click="openCustomer(side.id)">Open</button></div>
+                <p class="text-xs lg-cu-dupe-why">Same {{ d.matches.map(m => (m.kind === 'EMAIL' ? 'email' : 'phone') + (m.verified ? ' (verified)' : '')).join(', ') }}</p>
+                <button v-if="cuDupes.can_merge" class="lg-btn lg-btn-secondary" :disabled="cuBusy" @click="mergeCustomers(d.a.id, d.b.id)">Merge into {{ d.a.name }}</button>
+              </div>
+            </template>
+          </section>
+
+          <!-- Profile -->
+          <template v-else>
+            <section class="lg-card">
+              <button class="lg-link-btn" @click="cuSelected = null; loadCustomers()"><i class="fas fa-arrow-left"></i> All customers</button>
+              <div class="lg-section-toolbar mt-2">
+                <div>
+                  <h3 class="lg-h2">{{ cuSelected.name }} <span v-if="cuSelected.status !== 'ACTIVE'" class="lg-badge lg-badge-neutral">{{ cuSelected.status.toLowerCase() }}</span></h3>
+                  <p class="text-xs mt-1" style="color:var(--text-muted)">First seen {{ new Date(cuSelected.first_seen_at).toLocaleDateString() }} · last seen {{ new Date(cuSelected.last_seen_at).toLocaleDateString() }} · {{ cuSelected.counts.conversations }} conversation{{ cuSelected.counts.conversations === 1 ? '' : 's' }} · {{ cuSelected.counts.leads }} lead{{ cuSelected.counts.leads === 1 ? '' : 's' }}</p>
+                </div>
+                <div v-if="cuSelected.status === 'ACTIVE' || cuSelected.status === 'ARCHIVED'" class="lg-ag-toolbar">
+                  <button class="lg-btn lg-btn-secondary" :disabled="cuBusy" @click="patchCustomer({status: cuSelected.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE'})">{{ cuSelected.status === 'ACTIVE' ? 'Archive' : 'Restore' }}</button>
+                </div>
+              </div>
+              <div v-if="cuSelected.status === 'ACTIVE' || cuSelected.status === 'ARCHIVED'" class="lg-cu-form mt-3">
+                <div><label class="lg-label" for="cu-name">Name</label><input id="cu-name" v-model="cuEdit.name" class="lg-input"></div>
+                <div><label class="lg-label" for="cu-channel">Preferred channel</label><select id="cu-channel" v-model="cuEdit.preferred_channel" class="lg-select"><option value="">No preference</option><option value="EMAIL">Email</option><option value="PHONE">Phone</option><option value="SMS">SMS</option><option value="WHATSAPP">WhatsApp</option><option value="CHAT">Website chat</option></select></div>
+                <div><label class="lg-label" for="cu-tags">Tags</label><input id="cu-tags" v-model="cuEdit.tags" class="lg-input" placeholder="vip, catering"></div>
+                <div v-if="ws && ws.locations.length > 1"><label class="lg-label" for="cu-loc">Main location</label><select id="cu-loc" v-model="cuEdit.primary_location" class="lg-select"><option value="">None</option><option v-for="l in ws.locations" :key="l.id" :value="l.id">{{ l.name }}</option></select></div>
+                <div class="lg-cu-form-actions"><button class="lg-btn lg-btn-primary" :disabled="cuBusy" @click="saveCustomerProfile()">Save profile</button></div>
+              </div>
+            </section>
+
+            <div class="lg-cu-grid">
+              <section class="lg-card">
+                <h4 class="lg-h3">Contact details</h4>
+                <div v-for="ct in cuSelected.contacts" :key="ct.id" class="lg-cu-item">
+                  <div><strong>{{ ct.value }}</strong> <span class="lg-badge" :class="ct.verified ? 'lg-badge-success' : 'lg-badge-neutral'">{{ ct.verified ? 'Verified' : 'Not verified' }}</span>
+                    <p class="text-xs" style="color:var(--text-muted)">{{ ct.kind === 'EMAIL' ? 'Email' : 'Phone' }} · {{ ct.source === 'CONVERSATION' ? 'given in a chat' : ct.source === 'STAFF' ? 'entered by your team' : 'imported' }}<span v-if="ct.verified"> · {{ ct.verification_method }} ({{ ct.verified_by }})</span></p></div>
+                  <div class="lg-cu-item-actions">
+                    <template v-if="!ct.verified"><input v-model="cuVerifyMethod[ct.id]" class="lg-input lg-input-sm" placeholder="How did you verify it?" :aria-label="'How ' + ct.value + ' was verified'"><button class="lg-link-btn" :disabled="cuBusy" @click="verifyContact(ct)">Mark verified</button></template>
+                    <button v-if="cuSelected.can_manage" class="lg-link-btn" :disabled="cuBusy" @click="removeContact(ct)">Remove</button>
+                  </div>
+                </div>
+                <form class="lg-cu-inline mt-2" @submit.prevent="addContact()">
+                  <select v-model="cuContact.kind" class="lg-select" aria-label="Contact type"><option value="EMAIL">Email</option><option value="PHONE">Phone</option></select>
+                  <input v-model="cuContact.value" class="lg-input" placeholder="Add email or phone" aria-label="New contact">
+                  <button class="lg-btn lg-btn-secondary" :disabled="cuBusy || !cuContact.value.trim()">Add</button>
+                </form>
+              </section>
+
+              <section class="lg-card">
+                <h4 class="lg-h3">What we know</h4>
+                <p class="text-xs" style="color:var(--text-muted)">Stated = the customer said it. Inferred = a guess, shown separately and removed after a year unless someone confirms it.</p>
+                <p v-if="!cuSelected.memories.length" class="text-sm mt-2" style="color:var(--text-muted)">Nothing recorded yet.</p>
+                <div v-for="m in cuSelected.memories" :key="m.id" class="lg-cu-item">
+                  <div><span class="text-xs" style="color:var(--text-muted)">{{ m.key.replace(/_/g, ' ') }}</span><br><strong>{{ m.fact }}</strong>
+                    <span class="lg-badge" :class="m.status === 'VERIFIED' ? 'lg-badge-success' : m.kind === 'INFERRED' ? 'lg-badge-accent' : 'lg-badge-neutral'">{{ m.status === 'VERIFIED' ? 'Confirmed' : m.kind === 'INFERRED' ? 'Inferred' : (m.source === 'CONVERSATION' ? 'Said in chat' : 'Stated') }}</span></div>
+                  <div class="lg-cu-item-actions">
+                    <button v-if="m.status !== 'VERIFIED'" class="lg-link-btn" :disabled="cuBusy" @click="setMemoryStatus(m, 'VERIFIED')">Confirm</button>
+                    <button class="lg-link-btn" :disabled="cuBusy" @click="setMemoryStatus(m, 'REJECTED')">Not true</button>
+                  </div>
+                </div>
+                <form class="lg-cu-inline mt-2" @submit.prevent="addMemory()">
+                  <input v-model="cuMemory.key" class="lg-input" placeholder="e.g. seating" aria-label="What it is about">
+                  <input v-model="cuMemory.fact" class="lg-input" placeholder="e.g. Prefers a window table" aria-label="What is known">
+                  <select v-model="cuMemory.kind" class="lg-select" aria-label="Stated or inferred"><option value="STATED">Stated</option><option value="INFERRED">Inferred</option></select>
+                  <button class="lg-btn lg-btn-secondary" :disabled="cuBusy || !cuMemory.fact.trim()">Add</button>
+                </form>
+                <small v-if="cuFieldErrors.fact || cuFieldErrors.key" class="lg-field-error">{{ cuFieldErrors.fact || cuFieldErrors.key }}</small>
+              </section>
+
+              <section class="lg-card">
+                <h4 class="lg-h3">Consent</h4>
+                <p class="text-sm">Marketing: <strong>{{ cuSelected.may_contact.MARKETING ? 'allowed' : 'not given' }}</strong> · Service updates: <strong>{{ cuSelected.may_contact.SERVICE ? 'allowed' : 'withdrawn' }}</strong></p>
+                <div v-for="c in cuSelected.consent" :key="c.channel + c.purpose" class="text-xs mt-1" style="color:var(--text-muted)">{{ c.purpose.toLowerCase() }} · {{ c.channel === 'ANY' ? 'any channel' : c.channel.toLowerCase() }}: {{ c.status.toLowerCase() }} {{ new Date(c.recorded_at).toLocaleDateString() }}<span v-if="c.evidence"> — {{ c.evidence }}</span></div>
+                <form class="lg-cu-inline mt-2" @submit.prevent="recordConsent()">
+                  <select v-model="cuConsent.purpose" class="lg-select" aria-label="Purpose"><option value="MARKETING">Marketing</option><option value="SERVICE">Service updates</option></select>
+                  <select v-model="cuConsent.channel" class="lg-select" aria-label="Channel"><option value="ANY">Any channel</option><option value="EMAIL">Email</option><option value="SMS">SMS</option><option value="PHONE">Phone</option><option value="WHATSAPP">WhatsApp</option></select>
+                  <select v-model="cuConsent.status" class="lg-select" aria-label="Granted or withdrawn"><option value="GRANTED">Granted</option><option value="WITHDRAWN">Withdrawn</option></select>
+                  <input v-model="cuConsent.evidence" class="lg-input" placeholder="How was it given?" aria-label="Evidence">
+                  <button class="lg-btn lg-btn-secondary" :disabled="cuBusy">Record</button>
+                </form>
+              </section>
+
+              <section class="lg-card">
+                <h4 class="lg-h3">Internal notes</h4>
+                <p class="text-xs" style="color:var(--text-muted)">Only your team sees these — never the customer or the AI that talks to customers.</p>
+                <form class="lg-cu-inline mt-2" @submit.prevent="addCustomerNote()"><input v-model="cuNote" class="lg-input" maxlength="2000" placeholder="Add a note" aria-label="New note"><button class="lg-btn lg-btn-secondary" :disabled="cuBusy || !cuNote.trim()">Add</button></form>
+                <div v-for="n in cuSelected.notes" :key="n.id" class="lg-cu-item"><div><p class="text-sm">{{ n.text }}</p><p class="text-xs" style="color:var(--text-muted)">{{ n.by }} · {{ new Date(n.at).toLocaleString() }}</p></div></div>
+              </section>
+            </div>
+
+            <section v-if="cuSelected.locations.length > 1" class="lg-card">
+              <h4 class="lg-h3">By location</h4>
+              <div v-for="l in cuSelected.locations" :key="String(l.location)" class="text-sm mt-1">{{ l.name }}: {{ l.conversations }} conversation{{ l.conversations === 1 ? '' : 's' }}, {{ l.leads }} lead{{ l.leads === 1 ? '' : 's' }}</div>
+            </section>
+
+            <section v-if="cuSelected.duplicates.length" class="lg-card">
+              <h4 class="lg-h3">Possible duplicates</h4>
+              <div v-for="d in cuSelected.duplicates" :key="d.customer_id" class="lg-cu-item">
+                <div class="text-sm">Customer #{{ d.customer_id }} has the same {{ d.matches.map(m => m.kind === 'EMAIL' ? 'email' : 'phone').join(' and ') }}.</div>
+                <div class="lg-cu-item-actions"><button class="lg-link-btn" @click="openCustomer(d.customer_id)">Open</button><button v-if="cuSelected.can_manage" class="lg-link-btn" :disabled="cuBusy" @click="mergeCustomers(cuSelected.id, d.customer_id)">Merge into this profile</button></div>
+              </div>
+            </section>
+
+            <section v-if="cuSelected.open_merges.length && cuSelected.can_manage" class="lg-card">
+              <h4 class="lg-h3">Merged profiles</h4>
+              <div v-for="m in cuSelected.open_merges" :key="m.id" class="lg-cu-item"><div class="text-sm">Customer #{{ m.merged_customer }} merged in on {{ new Date(m.at).toLocaleDateString() }}.</div><button class="lg-link-btn" :disabled="cuBusy" @click="revertMerge(m.id)">Undo merge</button></div>
+            </section>
+
+            <section class="lg-card">
+              <h4 class="lg-h3">History</h4>
+              <p v-if="!cuTimeline.length" class="text-sm" style="color:var(--text-muted)">No history yet.</p>
+              <div v-for="t in cuTimeline" :key="t.type + t.id" class="lg-cu-tl"><i class="fas" :class="{conversation: 'fa-comments', lead: 'fa-bullseye', note: 'fa-note-sticky', event: 'fa-clock-rotate-left'}[t.type]"></i><div><p class="text-sm">{{ t.title }}<span v-if="t.status"> · {{ t.status.toLowerCase() }}</span><span v-if="t.by"> · {{ t.by }}</span></p><p v-if="t.text" class="text-xs">{{ t.text }}</p><p class="text-xs" style="color:var(--text-muted)">{{ new Date(t.at).toLocaleString() }}</p></div></div>
+            </section>
+
+            <section v-if="cuSelected.can_manage && cuSelected.status !== 'ERASED'" class="lg-card">
+              <h4 class="lg-h3">Privacy requests</h4>
+              <p class="text-sm" style="color:var(--text-muted)">For a customer who asks what you hold about them, or asks you to delete it.</p>
+              <div class="lg-cu-inline mt-2"><button class="lg-btn lg-btn-secondary" :disabled="cuBusy" @click="exportCustomer()"><i class="fas fa-download"></i> Export their data</button></div>
+              <div class="lg-cu-inline mt-3">
+                <input v-model="cuEraseConfirm" class="lg-input" :placeholder="'Type ' + (cuSelected.has_name ? cuSelected.name : 'customer ' + cuSelected.id) + ' to confirm'" aria-label="Confirm erasure">
+                <button class="lg-btn lg-btn-danger" :disabled="cuBusy || !cuEraseConfirm.trim()" @click="eraseCustomer()">Erase personal data</button>
+              </div>
+              <p class="text-xs mt-1" style="color:var(--text-muted)">Erasing removes their name, contact details, memory, notes and the text of their conversations. Counts and dates stay for your reports. This cannot be undone.</p>
+            </section>
+          </template>
+          </template>
+        </div>
+
         <div v-if="page === 'requests'" class="space-y-5 lg-page lg-page-requests">
           <p v-if="!currentBusiness" class="lg-card text-sm">Add a business first.</p>
           <section v-else class="lg-card">
@@ -3134,10 +3324,15 @@
     data() {
       return {
         page: 'home',
-        pageDescriptions: {performance:'Compare your businesses and find customers who need attention.',pipeline:'Manage enquiries and keep the next follow-up in view.',knowledge:'Manage the website information your bots use automatically.',chatbot:'Set up your bots and test how they answer customers.',install:'Connect your website and manage your receptionist’s availability.',settings:'Manage account security, team access and notifications.',billing:'Your current subscription and available plans.'},
+        pageDescriptions: {customers:'Everyone who has contacted your business, in one place.',performance:'Compare your businesses and find customers who need attention.',pipeline:'Manage enquiries and keep the next follow-up in view.',knowledge:'Manage the website information your bots use automatically.',chatbot:'Set up your bots and test how they answer customers.',install:'Connect your website and manage your receptionist’s availability.',settings:'Manage account security, team access and notifications.',billing:'Your current subscription and available plans.'},
         // Milestone 5: agents and business setup
         // Milestone 6: workspace (navigation, plan, capabilities), dashboard, requests, organisation, onboarding
         ws: null, dbWidgets: [], dbLoading: false,
+        cuList: null, cuLoading: false, cuQuery: '', cuStatus: 'ACTIVE', cuTag: '', cuLocation: '', cuPage: 1,
+        cuSelected: null, cuTimeline: [], cuEdit: {}, cuDupes: null, cuShowDupes: false, cuShowAdd: false, cuBusy: false,
+        cuMessage: '', cuError: false, cuFieldErrors: {}, cuNew: {name: '', email: '', phone: ''},
+        cuContact: {kind: 'EMAIL', value: ''}, cuVerifyMethod: {}, cuMemory: {key: '', fact: '', kind: 'STATED'},
+        cuConsent: {purpose: 'MARKETING', channel: 'ANY', status: 'GRANTED', evidence: ''}, cuNote: '', cuEraseConfirm: '',
         rqData: null, rqLoading: false, rqFilter: '', rqLocation: '', rqBusy: null, rqMessage: '', rqError: false,
         orgLocations: [], orgLocationKinds: [], orgDepartments: [], orgAccess: [], orgCanManage: false, orgBusy: false,
         orgMessage: '', orgError: false, orgFieldErrors: {}, orgPriceQuote: null, orgMemberPick: {}, orgMemberManager: {},
@@ -3151,7 +3346,7 @@
         pageTitles: {
           home: 'Home', performance: 'Business performance', pipeline: 'Lead Pipeline', knowledge: 'Knowledge Bases',
           chatbot: 'Chatbot Manager', install: 'Connect Website', settings: 'Settings',
-          billing: 'Billing', leads: 'Leads', campaigns: 'Campaigns', meetings: 'Meetings', agents: 'AI Agents', setup: 'Business setup', requests: 'Requests',
+          billing: 'Billing', leads: 'Leads', campaigns: 'Campaigns', meetings: 'Meetings', agents: 'AI Agents', setup: 'Business setup', requests: 'Requests', customers: 'Customers',
         },
         pipelineColumns: ['NEW', 'CONTACTED', 'QUALIFIED', 'BOOKED', 'WON', 'LOST'],
         leads: [],
@@ -3706,6 +3901,7 @@
       page(p) {
         if (p === 'home') this.loadDashboard();
         if (p === 'requests') this.loadRequests();
+        if (p === 'customers') { this.cuSelected = null; this.cuMessage = ''; this.loadCustomers(); }
         if (p === 'setup') this.loadOnboarding();
         if (['home','performance'].includes(p)) this.loadOverview();
         if (p === 'home') this.loadQuickActions();
@@ -4086,6 +4282,8 @@
         this.loadWorkspace();
         if (this.page === 'home') this.$nextTick(() => this.loadDashboard());
         if (this.page === 'requests') this.$nextTick(() => this.loadRequests());
+        this.cuList = null; this.cuSelected = null; this.cuDupes = null; this.cuShowDupes = false; this.cuMessage = ''; this.cuLocation = ''; this.cuTag = ''; this.cuPage = 1;
+        if (this.page === 'customers') this.$nextTick(() => this.loadCustomers());
         if (this.page === 'setup') this.$nextTick(() => this.loadOnboarding());
         if (this.page === 'settings' && ['locations', 'departments', 'access'].includes(this.settingsCategory)) this.$nextTick(() => this.loadOrganisation(this.settingsCategory));
         if (this.page === 'agents') this.$nextTick(() => this.loadAgents());
@@ -5257,7 +5455,7 @@
           if (businessId !== this.businessId) return;
           this.ws = res.data;
           this.pageTitles.requests = this.navLabel('requests', 'Requests');
-          const pageNav = {performance: 'reports', pipeline: 'leads', requests: 'requests', leads: 'outbound_leads', campaigns: 'campaigns', meetings: 'meetings', knowledge: 'knowledge', chatbot: 'chatbots', agents: 'ai_agents', setup: 'business_setup', install: 'install'};
+          const pageNav = {performance: 'reports', pipeline: 'leads', requests: 'requests', customers: 'customers', leads: 'outbound_leads', campaigns: 'campaigns', meetings: 'meetings', knowledge: 'knowledge', chatbot: 'chatbots', agents: 'ai_agents', setup: 'business_setup', install: 'install'};
           if (pageNav[this.page] && !this.navShows(pageNav[this.page])) this.page = 'home';
           if (['locations', 'departments', 'access'].includes(this.settingsCategory) && !this.settingsTabs.some(t => t.id === this.settingsCategory)) this.settingsCategory = 'security';
         } catch (err) {
@@ -5290,6 +5488,139 @@
         if (w.link === 'approvals') return this.openActionsSettings();
         if (w.link === 'inbox') return this.openNotifications();
         if (pages[w.link]) this.page = pages[w.link];
+      },
+      // ── Customers (LeadGenius 3.0 Phase 1) ──
+      cuUrl(path = '') { return this.wsUrl(`customers/${path}`); },
+      cuFail(err, fallback) {
+        this.cuError = true;
+        this.cuFieldErrors = err.response?.data?.fields || {};
+        this.cuMessage = this.extractApiError(err.response?.data, fallback);
+      },
+      cuDone(message) { this.cuError = false; this.cuFieldErrors = {}; this.cuMessage = message; },
+      async loadCustomers() {
+        const businessId = this.businessId;
+        if (!businessId) return;
+        this.cuLoading = true;
+        try {
+          const params = {status: this.cuStatus, page: this.cuPage, page_size: 25};
+          if (this.cuQuery.trim()) params.q = this.cuQuery.trim();
+          if (this.cuTag) params.tag = this.cuTag;
+          if (this.cuLocation) params.location = this.cuLocation;
+          const res = await axios.get(this.cuUrl(), {params});
+          if (businessId === this.businessId) this.cuList = res.data;
+        } catch (err) {
+          this.cuList = {count: 0, page: 1, page_size: 25, results: [], tags: []};
+          this.cuFail(err, 'Could not load customers.');
+        } finally {
+          this.cuLoading = false;
+        }
+      },
+      async loadCustomerDuplicates() {
+        try { this.cuDupes = (await axios.get(this.cuUrl('duplicates/'))).data; }
+        catch (err) { this.cuDupes = {pairs: [], can_merge: false}; this.cuFail(err, 'Could not check for duplicates.'); }
+      },
+      cuSetSelected(data) {
+        this.cuSelected = data;
+        this.cuEdit = {name: data.has_name ? data.name : '', preferred_channel: data.preferred_channel || '', tags: (data.tags || []).join(', '), primary_location: data.primary_location || ''};
+      },
+      async openCustomer(id) {
+        this.cuBusy = true;
+        try {
+          const [detail, history] = await Promise.all([axios.get(this.cuUrl(`${id}/`)), axios.get(this.cuUrl(`${id}/timeline/`))]);
+          if (detail.data.merged_into) return this.openCustomer(detail.data.merged_into);
+          this.cuSetSelected(detail.data);
+          this.cuTimeline = history.data.items;
+          this.cuShowDupes = false; this.cuEraseConfirm = ''; this.cuVerifyMethod = {};
+          this.cuError = false; this.cuMessage = '';
+          window.scrollTo({top: 0, behavior: 'smooth'});
+        } catch (err) {
+          this.cuFail(err, 'Could not open that customer.');
+        } finally {
+          this.cuBusy = false;
+        }
+      },
+      async cuRun(fn, done, fallback, reload = true) {
+        this.cuBusy = true;
+        try {
+          const result = await fn();
+          if (reload && this.cuSelected) {
+            const [detail, history] = await Promise.all([axios.get(this.cuUrl(`${this.cuSelected.id}/`)), axios.get(this.cuUrl(`${this.cuSelected.id}/timeline/`))]);
+            this.cuSetSelected(detail.data); this.cuTimeline = history.data.items;
+          }
+          this.cuDone(done);
+          return result;
+        } catch (err) {
+          this.cuFail(err, fallback);
+        } finally {
+          this.cuBusy = false;
+        }
+      },
+      async createCustomer() {
+        this.cuBusy = true;
+        try {
+          const res = await axios.post(this.cuUrl(), this.cuNew);
+          this.cuNew = {name: '', email: '', phone: ''}; this.cuShowAdd = false;
+          this.cuSetSelected(res.data); this.cuTimeline = [];
+          this.cuDone(res.data.possible_duplicates ? 'Customer added. Someone else has the same contact details — see possible duplicates below.' : 'Customer added.');
+        } catch (err) { this.cuFail(err, 'Could not add that customer.'); }
+        finally { this.cuBusy = false; }
+      },
+      patchCustomer(body) {
+        return this.cuRun(() => axios.patch(this.cuUrl(`${this.cuSelected.id}/`), body), 'Saved.', 'Could not save.');
+      },
+      saveCustomerProfile() {
+        const tags = this.cuEdit.tags.split(',').map(t => t.trim()).filter(Boolean);
+        const body = {name: this.cuEdit.name, preferred_channel: this.cuEdit.preferred_channel, tags};
+        if (this.ws && this.ws.locations.length > 1) body.primary_location = this.cuEdit.primary_location || null;
+        return this.patchCustomer(body);
+      },
+      addContact() {
+        return this.cuRun(async () => { await axios.post(this.cuUrl(`${this.cuSelected.id}/contacts/`), this.cuContact); this.cuContact.value = ''; },
+          'Contact added (not verified).', 'Could not add that contact.');
+      },
+      verifyContact(ct) {
+        return this.cuRun(() => axios.patch(this.cuUrl(`${this.cuSelected.id}/contacts/${ct.id}/`), {verified: true, method: this.cuVerifyMethod[ct.id] || ''}),
+          'Marked as verified.', 'Could not verify that contact.');
+      },
+      removeContact(ct) {
+        return this.cuRun(() => axios.delete(this.cuUrl(`${this.cuSelected.id}/contacts/${ct.id}/`)), 'Contact removed.', 'Could not remove that contact.');
+      },
+      addMemory() {
+        const body = {...this.cuMemory, key: (this.cuMemory.key || 'note').trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'note'};
+        return this.cuRun(async () => { await axios.post(this.cuUrl(`${this.cuSelected.id}/memories/`), body); this.cuMemory = {key: '', fact: '', kind: 'STATED'}; },
+          'Added.', 'Could not add that.');
+      },
+      setMemoryStatus(m, status) {
+        return this.cuRun(() => axios.patch(this.cuUrl(`${this.cuSelected.id}/memories/${m.id}/`), {status}),
+          status === 'VERIFIED' ? 'Confirmed.' : 'Marked as not true. It will no longer be shown or used.', 'Could not update that.');
+      },
+      recordConsent() {
+        return this.cuRun(async () => { await axios.post(this.cuUrl(`${this.cuSelected.id}/consents/`), this.cuConsent); this.cuConsent.evidence = ''; },
+          'Consent recorded.', 'Could not record consent.');
+      },
+      addCustomerNote() {
+        return this.cuRun(async () => { await axios.post(this.cuUrl(`${this.cuSelected.id}/notes/`), {text: this.cuNote}); this.cuNote = ''; },
+          'Note added.', 'Could not add that note.');
+      },
+      async mergeCustomers(survivorId, otherId) {
+        const res = await this.cuRun(() => axios.post(this.cuUrl(`${survivorId}/merge/`), {other: otherId, reason: 'Merged from the dashboard'}),
+          'Merged. You can undo this from the profile.', 'Could not merge those customers.', false);
+        if (res) { this.cuSetSelected(res.data.customer); this.cuShowDupes = false; this.cuTimeline = (await axios.get(this.cuUrl(`${survivorId}/timeline/`))).data.items; }
+      },
+      revertMerge(mergeId) {
+        return this.cuRun(() => axios.post(this.cuUrl(`merges/${mergeId}/revert/`)), 'Merge undone. Both profiles are separate again.', 'Could not undo that merge.');
+      },
+      async exportCustomer() {
+        const res = await this.cuRun(() => axios.get(this.cuUrl(`${this.cuSelected.id}/export/`)), 'Export downloaded.', 'Could not export.', false);
+        if (!res) return;
+        const blob = new Blob([JSON.stringify(res.data, null, 2)], {type: 'application/json'});
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob); link.download = `customer-${this.cuSelected.id}.json`; link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      },
+      eraseCustomer() {
+        return this.cuRun(() => axios.post(this.cuUrl(`${this.cuSelected.id}/erase/`), {confirm: this.cuEraseConfirm}),
+          'Personal data erased.', 'Could not erase.');
       },
       async loadRequests() {
         const businessId = this.businessId;
@@ -6002,7 +6333,7 @@
       // WordPress connect, a shared conversation link) intentionally still
       // override this when present, since those reflect where the user
       // should land right now, not where they happened to leave off.
-      const validPages = ['home','performance','pipeline','knowledge','chatbot','install','settings','billing','leads','campaigns','meetings','agents','setup','requests'];
+      const validPages = ['home','performance','pipeline','knowledge','chatbot','install','settings','billing','leads','campaigns','meetings','agents','setup','requests','customers'];
       if (validPages.includes(params.get('page'))) this.page = params.get('page');
       // Approval notifications link to ?business=…&page=settings&settings=actions.
       if (this.page === 'settings' && ['actions', 'ai'].includes(params.get('settings'))) {
