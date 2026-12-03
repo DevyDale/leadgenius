@@ -594,8 +594,10 @@ class NavigationTests(PlatformTestCase):
 class DashboardTests(PlatformTestCase):
 
     def test_widgets_from_real_records(self):
-        CapturedLead.objects.create(business=self.business, conversation=self.conversation, name='Ann',
-                                    follow_up_at=timezone.now() - timedelta(days=1))
+        lead = CapturedLead.objects.create(business=self.business, conversation=self.conversation, name='Ann')
+        # Phase 2: a lead's follow-up date is a FollowUp record (docs/CRM.md).
+        from .crm import followups
+        followups.set_lead_follow_up(lead, timezone.now() - timedelta(days=1), self.owner)
         body = self.api(self.owner).get(self.url('dashboard/')).json()
         widgets = {w['id']: w for w in body['widgets']}
         self.assertEqual(widgets['new_leads']['value'], 1)

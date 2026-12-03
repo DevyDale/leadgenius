@@ -17,6 +17,7 @@ from django.utils import timezone
 
 from ..models import (
     CapturedLead, ChatMessage, CustomerConsent, CustomerContact, CustomerMemory, CustomerNote, LeadNote,
+    Deal, DealActivity, FollowUp,
 )
 from .identity import IdentityError, record_event
 from .memory import active, as_dict as memory_dict
@@ -87,6 +88,14 @@ def export(customer, user):
                                         for m in c.messages.order_by('created_at')]}
                           for c in customer.conversations.order_by('created_at')],
         'staff_notes': [{'text': n.text, 'at': n.created_at.isoformat()} for n in customer.notes.all()],
+        # Phase 2: commercial records about the person.
+        'deals': [{'id': d.pk, 'title': d.title, 'status': d.status, 'stage': d.stage.name,
+                   'estimated_value': str(d.estimated_value) if d.estimated_value is not None else None,
+                   'currency': d.currency, 'created_at': d.created_at.isoformat(),
+                   'closed_at': d.closed_at.isoformat() if d.closed_at else None}
+                  for d in Deal.objects.filter(customer=customer).select_related('stage')],
+        'follow_ups': [{'title': f.title, 'kind': f.kind, 'status': f.status, 'due_at': f.due_at.isoformat()}
+                       for f in FollowUp.objects.filter(customer=customer)],
     }
     record_event(customer, 'EXPORTED', user)
     return data
@@ -114,6 +123,14 @@ def erase(customer, user):
         'leads_anonymised': len(lead_ids),
     }
     CustomerConsent.objects.filter(customer=customer).update(evidence='')
+    # Phase 2: deals and follow-ups keep their numbers (for the business's
+    # totals) but lose any text that could identify the person.
+    deals = Deal.objects.filter(customer=customer)
+    for deal in deals:
+        Deal.objects.filter(pk=deal.pk).update(title=f'Deal {deal.pk}', description='', lost_note='')
+    DealActivity.objects.filter(deal__customer=customer).update(detail={})
+    FollowUp.objects.filter(customer=customer).update(title='Follow-up', description='', completion_notes='')
+    counts['deals_anonymised'] = deals.count()
     customer.display_name, customer.tags, customer.status = '', [], 'ERASED'
     customer.preferred_channel = ''
     customer.save(update_fields=['display_name', 'tags', 'status', 'preferred_channel', 'updated_at'])

@@ -30,6 +30,8 @@ _ITEMS = (
     ('inbox', 'main', 'Inbox', 'inbox', 'all'),
     ('leads', 'main', 'Leads', 'lead_management', 'all'),
     ('customers', 'main', 'Customers', 'customer_management', 'all'),
+    ('sales', 'main', 'Sales', 'deal_management', 'all'),
+    ('follow_ups', 'main', 'Follow-ups', 'follow_ups', 'all'),
     ('requests', 'operations', 'Requests', None, 'all'),            # label/capability depend on the industry
     ('menu', 'operations', 'Menu', 'restaurant_menu', 'all'),
     ('knowledge', 'ai', 'Knowledge Centre', 'knowledge_centre', 'all'),

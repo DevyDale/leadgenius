@@ -71,13 +71,13 @@ def record_support_issue(context, args):
     lead.details = details
     lead.recommended_action = f"Resolve: {args['issue']}"[:200]
     fields = ['details', 'recommended_action']
-    if lead.follow_up_at is None:
-        lead.follow_up_at = timezone.now()
-        fields.append('follow_up_at')
     if severity == 'HIGH' and URGENCY_RANK[lead.urgency] < URGENCY_RANK['HIGH']:
         lead.urgency = 'HIGH'
         fields.append('urgency')
     lead.save(update_fields=fields + ['updated_at'])
+    # Phase 2: the team's to-do is a FollowUp (it also sets lead.follow_up_at).
+    from ..crm import followups
+    followups.ensure_for_lead(lead, lead.recommended_action, user=context.user, source='AI', kind='TASK')
     LeadNote.objects.create(business=context.business, lead=lead, author=context.user, kind='SUPPORT_ISSUE',
                             text=f"Support issue ({issue['category'].lower()}, {severity.lower()}): {args['issue']}"[:2000],
                             execution_id=context._lead_cache.get('execution_id'))
@@ -149,10 +149,10 @@ def create_reservation_request(context, args):
     lead.preferred_time = f"{when}, party of {args['party_size']}"[:150]
     lead.recommended_action = f"Confirm or decline table for {args['party_size']} on {when}"[:200]
     fields += ['details', 'action_intent', 'preferred_time', 'recommended_action']
-    if lead.follow_up_at is None:
-        lead.follow_up_at = timezone.now()
-        fields.append('follow_up_at')
     lead.save(update_fields=fields + ['updated_at'])
+    # Phase 2: the team's to-do is a FollowUp (it also sets lead.follow_up_at).
+    from ..crm import followups
+    followups.ensure_for_lead(lead, lead.recommended_action, user=context.user, source='AI', kind='APPOINTMENT')
     extra = ' — '.join(filter(None, [args.get('occasion', ''), args.get('special_requests', '')]))
     LeadNote.objects.create(business=context.business, lead=lead, author=context.user,
                             text=f"Table request (not confirmed): {args['party_size']} guests, {when}"
@@ -173,14 +173,15 @@ def create_reservation_request(context, args):
 def get_business_summary(context, args):
     from ..agents import metrics
     days = args.get('days', 7)
-    data = metrics.business_summary(context.business, days)
+    data = metrics.business_summary(context.business, days, scope=context.scope)
     return {'summary': f'Activity for the last {days} days.', 'data': data, 'lead': None}
 
 
 def list_leads_needing_attention(context, args):
     limit = args.get('limit', 10)
     now = timezone.now()
-    open_leads = CapturedLead.objects.filter(business=context.business).exclude(status__in=('WON', 'LOST'))
+    open_leads = CapturedLead.objects.filter(context.scope.records_q(), business=context.business).exclude(
+        status__in=('WON', 'LOST'))
     picked, rows = set(), []
 
     def add(queryset, reason):

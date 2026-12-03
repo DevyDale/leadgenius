@@ -353,6 +353,12 @@ CELERY_BROKER_CONNECTION_TIMEOUT = 3
 CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_ACCEPT_CONTENT = ["json"]
+# LeadGenius 3.0 Phase 2 (docs/CRM.md): follow-up alerts. Plain schedule
+# entries; django_celery_beat's DatabaseScheduler (if used) imports them too.
+CELERY_BEAT_SCHEDULE = {
+    "crm-follow-up-alerts": {"task": "receptionist.tasks.crm_follow_up_alerts", "schedule": 300.0},
+    "crm-daily-summaries": {"task": "receptionist.tasks.crm_daily_summaries", "schedule": 3600.0},
+}
 
 # =============================================================================
 # STATIC & MEDIA

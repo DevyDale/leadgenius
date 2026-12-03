@@ -21,7 +21,7 @@ from django.utils import timezone
 
 from ..models import (
     CapturedLead, ChatConversation, Customer, CustomerConsent, CustomerContact, CustomerEvent, CustomerMemory,
-    CustomerMerge, CustomerNote,
+    CustomerMerge, CustomerNote, Deal, FollowUp,
 )
 
 logger = logging.getLogger(__name__)
@@ -241,6 +241,7 @@ def duplicate_candidates(business, customer_ids=None, limit=50):
 _MOVABLE = (
     ('conversations', ChatConversation), ('leads', CapturedLead), ('contacts', CustomerContact),
     ('memories', CustomerMemory), ('consents', CustomerConsent), ('notes', CustomerNote),
+    ('deals', Deal), ('follow_ups', FollowUp),          # Phase 2 (docs/CRM.md)
 )
 
 

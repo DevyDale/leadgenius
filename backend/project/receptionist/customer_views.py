@@ -152,6 +152,12 @@ class CustomerActions:
             'open_merges': [{'id': m.id, 'merged_customer': m.merged_id, 'at': m.performed_at.isoformat()}
                             for m in customer.merges_received.filter(reverted_at__isnull=True)],
             'can_manage': scope.is_manager_role,
+            # Phase 2: the customer's deals the viewer may see (docs/CRM.md).
+            'deals': [{'id': d.id, 'title': d.title, 'status': d.status, 'stage': d.stage.name,
+                       'estimated_value': str(d.estimated_value) if d.estimated_value is not None else None,
+                       'currency': d.currency}
+                      for d in customer.deals.filter(scope.records_q()).select_related('stage')[:50]],
+            'open_follow_ups': customer.follow_ups.filter(scope.records_q(), status='OPEN').count(),
         }
 
     # ── directory ─────────────────────────────────────────────────────────

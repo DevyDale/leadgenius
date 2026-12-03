@@ -1248,7 +1248,7 @@ class CustomerEvent(models.Model):
                ('MEMORY_REJECTED', 'Memory rejected'), ('MEMORY_REMOVED', 'Memory removed'),
                ('CONSENT_RECORDED', 'Consent recorded'), ('NOTE_ADDED', 'Note added'), ('MERGED', 'Merged'),
                ('MERGE_REVERTED', 'Merge reverted'), ('EXPORTED', 'Data exported'), ('ERASED', 'Data erased'),
-               ('LINKED', 'Conversation linked')]
+               ('LINKED', 'Conversation linked'), ('DEAL_DELETED', 'Deal deleted')]
 
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customer_events')
     customer = models.ForeignKey(Customer, null=True, on_delete=models.SET_NULL, related_name='events')
@@ -1261,3 +1261,231 @@ class CustomerEvent(models.Model):
     class Meta:
         ordering = ['-created_at', '-pk']
         indexes = [models.Index(fields=['customer', '-created_at'], name='customer_event_recent')]
+
+
+# ── LeadGenius 3.0 Phase 2: CRM and sales (docs/CRM.md) ───────────────────
+
+class Pipeline(models.Model):
+    """A business's sales pipeline. Stage names are data, configured per
+    business (seeded from crm/templates.py), never hardcoded in code paths."""
+    STATUS_CHOICES = [('ACTIVE', 'Active'), ('ARCHIVED', 'Archived')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='pipelines')
+    name = models.CharField(max_length=80)
+    description = models.CharField(max_length=300, blank=True)
+    industry = models.CharField(max_length=30, blank=True)   # the template it came from, if any
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='ACTIVE')
+    is_default = models.BooleanField(default=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-is_default', 'name']
+        constraints = [models.UniqueConstraint(fields=['business'], condition=models.Q(is_default=True),
+                                               name='one_default_pipeline_per_business')]
+
+
+class PipelineStage(models.Model):
+    CATEGORY_CHOICES = [('OPEN', 'In progress'), ('WON', 'Won'), ('LOST', 'Lost')]
+    pipeline = models.ForeignKey(Pipeline, on_delete=models.CASCADE, related_name='stages')
+    name = models.CharField(max_length=60)
+    description = models.CharField(max_length=200, blank=True)
+    position = models.PositiveIntegerField(default=0)
+    color = models.CharField(max_length=7, blank=True)       # '#RRGGBB'
+    category = models.CharField(max_length=4, choices=CATEGORY_CHOICES, default='OPEN')
+    probability = models.PositiveSmallIntegerField(null=True, blank=True)   # 0-100, only if configured
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['position', 'pk']
+
+    @property
+    def is_won(self):
+        return self.category == 'WON'
+
+    @property
+    def is_lost(self):
+        return self.category == 'LOST'
+
+
+class LostReason(models.Model):
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='lost_reasons')
+    label = models.CharField(max_length=80)
+    position = models.PositiveIntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    requires_note = models.BooleanField(default=False)       # e.g. "Other"
+
+    class Meta:
+        ordering = ['position', 'pk']
+
+
+class Deal(models.Model):
+    """One commercial opportunity. Links to a Customer and (optionally) the
+    CapturedLead it came from; never copies their contact details."""
+    STATUS_CHOICES = [('OPEN', 'Open'), ('WON', 'Won'), ('LOST', 'Lost')]
+    PRIORITY_CHOICES = [('LOW', 'Low'), ('MEDIUM', 'Medium'), ('HIGH', 'High')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='deals')
+    title = models.CharField(max_length=150)
+    description = models.TextField(blank=True, max_length=2000)
+    customer = models.ForeignKey(Customer, null=True, blank=True, on_delete=models.SET_NULL, related_name='deals')
+    lead = models.ForeignKey(CapturedLead, null=True, blank=True, on_delete=models.SET_NULL, related_name='deals')
+    business_location = models.ForeignKey(BusinessLocation, null=True, blank=True, on_delete=models.SET_NULL,
+                                          related_name='deals')
+    department = models.ForeignKey(Department, null=True, blank=True, on_delete=models.SET_NULL, related_name='deals')
+    pipeline = models.ForeignKey(Pipeline, on_delete=models.PROTECT, related_name='deals')
+    stage = models.ForeignKey(PipelineStage, on_delete=models.PROTECT, related_name='deals')
+    assigned_to = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name='crm_deals')
+    estimated_value = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    currency = models.CharField(max_length=3, blank=True)
+    expected_close_date = models.DateField(null=True, blank=True)
+    probability = models.PositiveSmallIntegerField(null=True, blank=True)   # overrides the stage's, 0-100
+    source = models.CharField(max_length=40, blank=True)
+    priority = models.CharField(max_length=6, choices=PRIORITY_CHOICES, default='MEDIUM')
+    status = models.CharField(max_length=4, choices=STATUS_CHOICES, default='OPEN')
+    # Closing. won_value is what the team recorded the deal closed at; it is
+    # not verified revenue (no payment record backs it - see docs/CRM.md).
+    closed_at = models.DateTimeField(null=True, blank=True)
+    closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                  related_name='+')
+    won_value = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
+    lost_reason = models.ForeignKey(LostReason, null=True, blank=True, on_delete=models.PROTECT, related_name='deals')
+    lost_note = models.CharField(max_length=500, blank=True)
+    closed_from_stage = models.ForeignKey(PipelineStage, null=True, blank=True, on_delete=models.SET_NULL,
+                                          related_name='+')
+    version = models.PositiveIntegerField(default=1)          # bumped on every change; optimistic concurrency
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-updated_at']
+        indexes = [models.Index(fields=['business', 'status', 'stage'], name='deal_business_status'),
+                   models.Index(fields=['business', 'closed_at'], name='deal_business_closed')]
+        constraints = [
+            # A lead is converted at most once.
+            models.UniqueConstraint(fields=['lead'], condition=models.Q(lead__isnull=False), name='one_deal_per_lead'),
+            models.CheckConstraint(condition=models.Q(status='LOST', lost_reason__isnull=False) | ~models.Q(status='LOST'),
+                                   name='lost_deal_has_reason'),
+        ]
+
+
+class DealContact(models.Model):
+    """Further people on a deal (e.g. a co-buyer), each a customer profile."""
+    deal = models.ForeignKey(Deal, on_delete=models.CASCADE, related_name='contacts')
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='deal_roles')
+    role = models.CharField(max_length=60, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['deal', 'customer'], name='unique_deal_contact')]
+
+
+class DealActivity(models.Model):
+    """Append-only history of a deal. Stage changes keep both stages."""
+    KINDS = [('CREATED', 'Deal created'), ('CONVERTED', 'Created from a lead'), ('STAGE_CHANGED', 'Stage changed'),
+             ('PIPELINE_CHANGED', 'Pipeline changed'), ('ASSIGNED', 'Assigned'), ('VALUE_CHANGED', 'Value changed'),
+             ('CLOSE_DATE_CHANGED', 'Expected close date changed'), ('UPDATED', 'Details updated'),
+             ('WON', 'Won'), ('LOST', 'Lost'), ('REOPENED', 'Reopened'), ('NOTE', 'Note'),
+             ('PROPOSAL', 'Proposal recorded'), ('FOLLOW_UP_SCHEDULED', 'Follow-up scheduled'),
+             ('FOLLOW_UP_COMPLETED', 'Follow-up completed'), ('CONTACT_ADDED', 'Contact added')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='deal_activities')
+    deal = models.ForeignKey(Deal, on_delete=models.CASCADE, related_name='activities')
+    kind = models.CharField(max_length=20, choices=KINDS)
+    from_stage = models.ForeignKey(PipelineStage, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    to_stage = models.ForeignKey(PipelineStage, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                              related_name='+')
+    detail = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+        indexes = [models.Index(fields=['deal', '-created_at'], name='deal_activity_recent')]
+
+
+class FollowUp(models.Model):
+    """The one follow-up/task system. CapturedLead.follow_up_at mirrors the
+    lead's earliest open follow-up for older screens (crm/followups.py)."""
+    KIND_CHOICES = [('CALL', 'Phone call'), ('EMAIL', 'Email'), ('MEETING', 'Meeting'), ('APPOINTMENT', 'Appointment'),
+                    ('CHECK_IN', 'Customer check-in'), ('PROPOSAL', 'Proposal follow-up'), ('TASK', 'General task')]
+    STATUS_CHOICES = [('OPEN', 'Open'), ('DONE', 'Done'), ('CANCELLED', 'Cancelled')]
+    PRIORITY_CHOICES = Deal.PRIORITY_CHOICES
+    SOURCE_CHOICES = [('STAFF', 'Team'), ('AI', 'AI'), ('LEGACY', 'Earlier follow-up date')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='follow_ups')
+    title = models.CharField(max_length=200)
+    description = models.TextField(blank=True, max_length=2000)
+    customer = models.ForeignKey(Customer, null=True, blank=True, on_delete=models.SET_NULL, related_name='follow_ups')
+    lead = models.ForeignKey(CapturedLead, null=True, blank=True, on_delete=models.SET_NULL, related_name='follow_ups')
+    deal = models.ForeignKey(Deal, null=True, blank=True, on_delete=models.SET_NULL, related_name='follow_ups')
+    assigned_to = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name='crm_follow_ups')
+    business_location = models.ForeignKey(BusinessLocation, null=True, blank=True, on_delete=models.SET_NULL,
+                                          related_name='follow_ups')
+    department = models.ForeignKey(Department, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='follow_ups')
+    kind = models.CharField(max_length=12, choices=KIND_CHOICES, default='TASK')
+    priority = models.CharField(max_length=6, choices=PRIORITY_CHOICES, default='MEDIUM')
+    status = models.CharField(max_length=9, choices=STATUS_CHOICES, default='OPEN')
+    due_at = models.DateTimeField()
+    remind_at = models.DateTimeField(null=True, blank=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    completed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name='+')
+    completion_notes = models.TextField(blank=True, max_length=2000)
+    source = models.CharField(max_length=6, choices=SOURCE_CHOICES, default='STAFF')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['due_at', 'pk']
+        indexes = [models.Index(fields=['business', 'status', 'due_at'], name='follow_up_queue'),
+                   models.Index(fields=['status', 'remind_at'], name='follow_up_reminders')]
+
+
+class CrmSettings(models.Model):
+    """Per-business follow-up alert settings. Defaults: reminders and overdue
+    alerts on, no escalation, no daily summary."""
+    business = models.OneToOneField(Business, on_delete=models.CASCADE, related_name='crm_settings')
+    currency = models.CharField(max_length=3, blank=True)     # default for new deals, e.g. UGX
+    overdue_alerts = models.BooleanField(default=True)
+    escalate_after_hours = models.PositiveIntegerField(null=True, blank=True)   # None = no escalation
+    daily_summary = models.BooleanField(default=False)
+    daily_summary_hour = models.PositiveSmallIntegerField(default=8)             # business-local hour
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class CrmAlert(models.Model):
+    """One notification to one person, recorded before it is pushed: the
+    unique constraints make every alert idempotent (never sent twice), and
+    the row is the in-app copy (mobile has no push yet)."""
+    KIND_CHOICES = [('REMINDER', 'Reminder'), ('OVERDUE', 'Overdue'), ('ESCALATION', 'Escalation'),
+                    ('DIGEST', 'Daily summary')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='crm_alerts')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='crm_alerts')
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    follow_up = models.ForeignKey(FollowUp, null=True, blank=True, on_delete=models.CASCADE, related_name='alerts')
+    period = models.DateField(null=True, blank=True)        # DIGEST: the business-local day
+    # The due/remind time the alert was about: rescheduling a follow-up makes
+    # a new alert possible, re-running the scan never does.
+    scheduled_for = models.DateTimeField(null=True, blank=True)
+    title = models.CharField(max_length=150)
+    body = models.CharField(max_length=500, blank=True)
+    devices_delivered = models.PositiveSmallIntegerField(default=0)
+    push_attempted_at = models.DateTimeField(null=True, blank=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+        constraints = [
+            models.UniqueConstraint(fields=['follow_up', 'user', 'kind', 'scheduled_for'],
+                                    condition=models.Q(follow_up__isnull=False),
+                                    name='one_alert_per_follow_up_kind'),
+            models.UniqueConstraint(fields=['business', 'user', 'kind', 'period'],
+                                    condition=models.Q(period__isnull=False), name='one_digest_per_day'),
+        ]
+        indexes = [models.Index(fields=['user', 'business', 'read_at'], name='crm_alert_inbox')]

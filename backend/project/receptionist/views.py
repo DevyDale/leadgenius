@@ -79,6 +79,7 @@ from .agent_views import AgentActions
 from .platform import access as platform_access, entitlements
 from .platform_views import PlatformActions
 from .customer_views import CustomerActions
+from .crm_views import CrmActions
 
 
 # Cooldown between crawl attempts for the same business (in addition to
@@ -141,7 +142,7 @@ class ChatGlobalIPThrottle(SimpleRateThrottle):
         return self.cache_format % {'scope': self.scope, 'ident': self.get_ident(request)}
 
 
-class BusinessViewSet(PlatformActions, CustomerActions, InstallationActions, KnowledgeCentreActions, AISettingsActions, ToolActions, AgentActions, viewsets.ModelViewSet):
+class BusinessViewSet(PlatformActions, CustomerActions, CrmActions, InstallationActions, KnowledgeCentreActions, AISettingsActions, ToolActions, AgentActions, viewsets.ModelViewSet):
     """
     CRUD for Businesses under the authenticated user's Client account(s).
     Phase 1: "an authenticated user creates a Client account, adds
@@ -1154,9 +1155,22 @@ class BusinessViewSet(PlatformActions, CustomerActions, InstallationActions, Kno
         business = self.get_object()
         lead = get_object_or_404(CapturedLead.objects.select_for_update().filter(self._scope(business).records_q()),
                                  pk=lead_id, business=business)
-        serializer = CapturedLeadSerializer(lead, data=request.data, partial=True)
+        data = {k: request.data[k] for k in request.data}
+        follow_up_given = 'follow_up_at' in data
+        follow_up_at = data.pop('follow_up_at', None)
+        serializer = CapturedLeadSerializer(lead, data=data, partial=True)
         serializer.is_valid(raise_exception=True)
         serializer.save()
+        if follow_up_given:
+            # Phase 2: the follow-up date is a FollowUp record (docs/CRM.md).
+            from .crm import CrmError, followups
+            try:
+                followups.set_lead_follow_up(lead, follow_up_at or None, request.user)
+            except CrmError as e:
+                transaction.set_rollback(True)
+                return Response({'error': e.message, 'code': e.code, 'fields': e.fields}, status=e.status)
+            lead.refresh_from_db()
+            serializer = CapturedLeadSerializer(lead)
         return Response(serializer.data)
 
     @action(detail=True, methods=['get'], url_path='knowledge-gaps')

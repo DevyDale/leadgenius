@@ -36,9 +36,9 @@ def _with_contact():
     return ~Q(name='') | ~Q(email='') | ~Q(phone='')
 
 
-def _annotated_conversations(business, since):
+def _annotated_conversations(business, since, scope_q=None):
     assistant = ChatMessage.objects.filter(conversation=OuterRef('pk'), role='ASSISTANT')
-    return (ChatConversation.objects.filter(business=business, created_at__gte=since)
+    return (ChatConversation.objects.filter(scope_q or Q(), business=business, created_at__gte=since)
             .annotate(answered=Exists(assistant.filter(tier_used__in=ANSWER_TIERS)),
                       handed_off=Exists(assistant.filter(tier_used='TIER3_HUMAN')),
                       to_human=Exists(AgentHandover.objects.filter(conversation=OuterRef('pk'), to_agent='human')),
@@ -51,17 +51,21 @@ def _resolved(qs):
     return qs.filter(answered=True, handed_off=False, to_human=False, last_activity__lt=quiet).exclude(status='ESCALATED')
 
 
-def business_summary(business, days=7):
+def business_summary(business, days=7, scope=None):
+    """Counts for the period. With a scope (a staff member's), only records
+    they may see are counted (Phase 2 fix; see docs/CRM.md)."""
+    from ..models import FollowUp
     since = _since(days)
-    conversations = _annotated_conversations(business, since)
-    leads = CapturedLead.objects.filter(business=business, created_at__gte=since)
-    open_leads = CapturedLead.objects.filter(business=business).exclude(status__in=('WON', 'LOST'))
+    records = scope.records_q() if scope is not None else Q()
+    conversations = _annotated_conversations(business, since, records)
+    leads = CapturedLead.objects.filter(records, business=business, created_at__gte=since)
     return {
         'period_days': days,
         'from': since.date().isoformat(),
         'conversations_started': conversations.count(),
-        'customer_messages': ChatMessage.objects.filter(conversation__business=business, role='VISITOR',
-                                                        created_at__gte=since).count(),
+        'customer_messages': ChatMessage.objects.filter(
+            scope.records_q('conversation__') if scope is not None else Q(), conversation__business=business,
+            role='VISITOR', created_at__gte=since).count(),
         'answered_by_ai': conversations.filter(answered=True).count(),
         'resolved_by_ai': _resolved(conversations).count(),
         'handed_to_team': conversations.filter(Q(handed_off=True) | Q(to_human=True) | Q(status='ESCALATED')).count(),
@@ -70,7 +74,8 @@ def business_summary(business, days=7):
         'reservation_requests': leads.filter(action_intent='REQUEST_RESERVATION').count(),
         'appointment_requests': leads.filter(action_intent='REQUEST_APPOINTMENT').count(),
         'pending_approvals': ToolExecution.objects.filter(business=business, status='AWAITING_APPROVAL').count(),
-        'overdue_follow_ups': open_leads.filter(follow_up_at__lt=timezone.now()).count(),
+        'overdue_follow_ups': FollowUp.objects.filter(records, business=business, status='OPEN',
+                                                      due_at__lt=timezone.now()).count(),
         'definitions': {
             'resolved_by_ai': f'Answered by AI, never handed to a person, quiet for {RESOLVED_QUIET_HOURS} hours.',
             'leads_captured': 'New leads with a name, email or phone number.',

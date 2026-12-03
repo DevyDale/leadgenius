@@ -317,3 +317,21 @@ def notify_tool_approval(self, execution_id, subscription_ids=None):
     if failed:
         raise self.retry(args=(execution_id,), kwargs={'subscription_ids': failed}, countdown=15 * (2 ** self.request.retries))
     return {'delivered': delivered}
+
+
+# ── LeadGenius 3.0 Phase 2: follow-up alerts (docs/CRM.md) ─────────────────
+
+@shared_task
+def crm_follow_up_alerts():
+    """Every 5 minutes (CELERY_BEAT_SCHEDULE): reminders, overdue alerts and
+    escalations. Idempotent - each alert is a unique CrmAlert row."""
+    from .crm import alerts
+    return alerts.scan()
+
+
+@shared_task
+def crm_daily_summaries():
+    """Hourly: the daily follow-up summary for businesses that turned it on,
+    at their chosen local hour; at most one per person per day."""
+    from .crm import alerts
+    return {'sent': alerts.daily_summaries()}

@@ -106,7 +106,10 @@ class RegistryTests(ToolTestCase):
             # Milestone 5 (agent tools)
             'record_qualification', 'record_support_issue', 'create_reservation_request', 'get_business_summary',
             'list_leads_needing_attention', 'list_pending_approvals', 'list_unanswered_questions',
-            'list_recent_requests'})
+            'list_recent_requests',
+            # LeadGenius 3.0 Phase 2 (CRM tools)
+            'get_sales_summary', 'list_deals', 'get_deal', 'list_follow_ups', 'get_qualification_gaps',
+            'create_deal_from_lead', 'move_deal_stage'})
         for spec in registry.all_tools():
             self.assertIn(spec.risk, ('LOW', 'MEDIUM', 'HIGH'))
             self.assertTrue(spec.name and spec.description and spec.category and spec.output and callable(spec.handler))

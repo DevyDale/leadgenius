@@ -83,7 +83,8 @@ def _lead(context, args, create=False):
     else:
         if context.role == 'RECEPTIONIST' or lead_id is None:
             raise ToolFailure('no_lead', 'A lead is required.')
-        lead = CapturedLead.objects.select_for_update().filter(pk=lead_id, business=context.business).first()
+        lead = CapturedLead.objects.select_for_update().filter(context.scope.records_q(), pk=lead_id,
+                                                               business=context.business).first()
         if lead is None:
             raise ToolFailure('not_found', 'That lead does not exist in this business.')
     context._lead_cache['lead'] = lead
@@ -186,7 +187,7 @@ def _conversation(context, args):
     if context.role == 'RECEPTIONIST' or args.get('conversation_id') is None:
         raise ToolFailure('no_conversation', 'A conversation is required.')
     conversation = ChatConversation.objects.select_for_update().filter(
-        pk=args['conversation_id'], business=context.business).first()
+        context.scope.records_q(), pk=args['conversation_id'], business=context.business).first()
     if conversation is None:
         raise ToolFailure('not_found', 'That conversation does not exist in this business.')
     return conversation
@@ -251,13 +252,23 @@ def create_follow_up_task(context, args):
         due = now + timedelta(hours=args.get('due_in_hours', 24))
     if due < now - timedelta(minutes=5):
         raise ToolFailure('in_the_past', 'The follow-up time is in the past.')
-    lead.follow_up_at = due
     lead.recommended_action = args['task'][:200]
-    fields = ['follow_up_at', 'recommended_action']
+    fields = ['recommended_action']
     if args.get('assign_to'):
         lead.assigned_to = _team_member(context, args['assign_to'])
         fields.append('assigned_to')
     lead.save(update_fields=fields + ['updated_at'])
+    # Phase 2: a real FollowUp record (the one task system); it keeps
+    # lead.follow_up_at in step for older screens.
+    from ..crm import followups
+    from ..models import FollowUp
+    FollowUp.objects.create(
+        business=context.business, lead=lead, customer_id=lead.customer_id, deal=lead.deals.first(),
+        title=lead.recommended_action, kind='TASK', due_at=due, assigned_to_id=lead.assigned_to_id,
+        business_location_id=lead.business_location_id, department_id=lead.department_id,
+        created_by=context.user, source='AI')
+    followups.sync_lead_mirror(lead.pk)
+    lead.refresh_from_db(fields=['follow_up_at'])
     return {'summary': f'Follow-up added: {lead.recommended_action}.', 'data': {
         'lead_id': lead.pk, 'follow_up_at': due.isoformat(), 'task': lead.recommended_action,
         'assigned_to': _person(lead.assigned_to)}, 'lead': lead}
@@ -297,10 +308,10 @@ def create_appointment_request(context, args):
         fields.append('interest')
     lead.recommended_action = f"Confirm or decline the appointment request ({args['requested_time']})"[:200]
     fields.append('recommended_action')
-    if lead.follow_up_at is None:
-        lead.follow_up_at = timezone.now()
-        fields.append('follow_up_at')
     lead.save(update_fields=fields + ['updated_at'])
+    # Phase 2: the team's to-do is a FollowUp (it also sets lead.follow_up_at).
+    from ..crm import followups
+    followups.ensure_for_lead(lead, lead.recommended_action, user=context.user, source='AI', kind='APPOINTMENT')
     details = ' — '.join(filter(None, [args.get('service', ''), args['requested_time'], args.get('notes', '')]))
     LeadNote.objects.create(business=context.business, lead=lead, author=context.user,
                             text=f'Appointment requested (not confirmed): {details}'[:2000])

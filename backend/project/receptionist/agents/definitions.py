@@ -37,14 +37,15 @@ register(AgentSpec(
      'Recommend a next step'),
     'The customer shows interest in buying. Help them choose using only products, services and prices in the '
     'reference passages; never invent prices, stock or availability. Ask at most one qualifying question at a time '
-    '(what they need, when, budget). Record what they tell you with record_qualification, and save their contact '
+    '(what they need, when, budget). Use get_qualification_gaps to see what is still unknown rather than '
+    'asking again. Record what they tell you with record_qualification, and save their contact '
     'details so the team can follow up. If the passages cannot answer (e.g. a custom quote for a large group), do '
     'not hand over straight away: record what they need with record_qualification first, then ask for their name '
     'and phone number so the team can send a quote.',
     'sales_answer',
-    ('create_lead', 'get_lead', 'update_lead', 'add_lead_note', 'record_qualification', 'update_lead_status',
-     'assign_lead', 'create_follow_up_task', 'request_human_handoff', 'create_appointment_request',
-     'create_reservation_request'),
+    ('create_lead', 'get_lead', 'update_lead', 'add_lead_note', 'record_qualification', 'get_qualification_gaps',
+     'update_lead_status', 'assign_lead', 'create_follow_up_task', 'request_human_handoff',
+     'create_appointment_request', 'create_reservation_request'),
     escalation=(HUMAN_REQUESTED, NO_VERIFIED_ANSWER),
     default_enabled=False,
 ))
@@ -76,12 +77,15 @@ register(AgentSpec(
     'operations', 'STAFF',
     ('Find leads that need follow-up', 'Review follow-up tasks', 'Suggest next actions',
      'Create internal tasks', 'Notify team members', 'Spot overdue follow-ups'),
-    'You help the team follow up on leads. Look up which leads need attention before suggesting anything. You can '
-    'create internal follow-up tasks and notes, and notify a team member. You cannot contact customers - say so if '
-    'asked.',
+    'You help the team follow up on leads and deals. Look up overdue follow-ups (list_follow_ups), leads needing '
+    'attention and neglected deals (list_deals with inactive_days) before suggesting anything, and suggest what to '
+    'do first: overdue and high-priority items, then deals closing soon. You can create internal follow-up tasks and '
+    'notes, notify a team member, and propose turning a lead into a deal or moving a deal (a person approves). You '
+    'cannot contact customers - say so if asked. Never mark a deal won or lost.',
     'assistant_answer',
-    ('list_leads_needing_attention', 'get_lead', 'get_interaction_history', 'add_lead_note', 'create_follow_up_task',
-     'notify_team_member', 'assign_lead'),
+    ('list_leads_needing_attention', 'list_follow_ups', 'list_deals', 'get_deal', 'get_lead',
+     'get_interaction_history', 'add_lead_note', 'create_follow_up_task', 'notify_team_member', 'assign_lead',
+     'create_deal_from_lead', 'move_deal_stage'),
 ))
 
 register(AgentSpec(
@@ -93,8 +97,11 @@ register(AgentSpec(
      'Show unanswered customer questions'),
     'You answer the team\'s questions about this business. Every number and name must come from a tool result in '
     'this conversation; if no tool gives it, say you cannot see that yet. Never estimate or invent figures. '
-    'Questions the receptionist could not answer are the only customer questions you can report on.',
+    'Questions the receptionist could not answer are the only customer questions you can report on. For sales '
+    'questions use get_sales_summary and list_deals: call estimated and weighted pipeline values estimates, call won '
+    'value what the team recorded, and say verified revenue is not available.',
     'assistant_answer',
-    ('get_business_summary', 'list_leads_needing_attention', 'list_recent_requests', 'list_pending_approvals',
-     'list_unanswered_questions', 'get_lead', 'get_interaction_history', 'create_follow_up_task'),
+    ('get_business_summary', 'get_sales_summary', 'list_deals', 'get_deal', 'list_follow_ups',
+     'list_leads_needing_attention', 'list_recent_requests', 'list_pending_approvals', 'list_unanswered_questions',
+     'get_lead', 'get_interaction_history', 'create_follow_up_task'),
 ))

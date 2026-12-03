@@ -27,6 +27,17 @@ class ExecutionContext:
     def tenant(self):
         return self.business.tenant
 
+    @property
+    def scope(self):
+        """The acting person's location/department scope (Phase 2 fix: staff
+        tools see only what that person may open in the app). Without a
+        person (the customer-facing AI, bound to its own conversation, or a
+        system job) records are limited by other means and the scope is open."""
+        from ..platform import access
+        if self.user is None:
+            return access.Scope('SYSTEM')
+        return access.scope_for(self.user, self.business)
+
     @classmethod
     def for_receptionist(cls, conversation):
         """The AI receptionist answering this conversation: limited to it."""

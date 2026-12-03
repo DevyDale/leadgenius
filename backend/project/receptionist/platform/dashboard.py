@@ -45,9 +45,46 @@ def open_conversations(business, scope, template):
 
 
 def overdue_follow_ups(business, scope, template):
-    qs = _leads(business, scope).exclude(status__in=('WON', 'LOST')).filter(follow_up_at__lt=timezone.now())
-    return {'title': 'Overdue follow-ups', 'value': qs.count(), 'detail': 'Follow-up date has passed.', 'link': 'leads',
-            'items': [{'label': _name(l), 'sub': l.follow_up_at.date().isoformat()} for l in qs.order_by('follow_up_at')[:5]]}
+    # Phase 2: counted from FollowUp records (lead follow-up dates are among them).
+    from ..models import FollowUp
+    qs = FollowUp.objects.filter(scope.records_q(), business=business, status='OPEN', due_at__lt=timezone.now())
+    return {'title': 'Overdue follow-ups', 'value': qs.count(), 'detail': 'Due date has passed and not done.',
+            'link': 'follow_ups',
+            'items': [{'label': f.title[:80], 'sub': f.due_at.date().isoformat()} for f in qs.order_by('due_at')[:5]]}
+
+
+def upcoming_follow_ups(business, scope, template):
+    from ..models import FollowUp
+    now = timezone.now()
+    qs = FollowUp.objects.filter(scope.records_q(), business=business, status='OPEN', due_at__gte=now,
+                                 due_at__lt=now + timedelta(days=7))
+    return {'title': 'Follow-ups this week', 'value': qs.count(), 'detail': 'Due in the next 7 days.',
+            'link': 'follow_ups',
+            'items': [{'label': f.title[:80], 'sub': f.due_at.date().isoformat()} for f in qs.order_by('due_at')[:5]]}
+
+
+def _money_line(rows):
+    return ' · '.join(f"{r['currency'] or ''} {r['amount']}".strip() for r in rows) or 'No values recorded'
+
+
+def active_pipeline(business, scope, template):
+    from ..crm import reports
+    from ..models import Deal
+    deals = list(Deal.objects.filter(scope.records_q(), business=business, status='OPEN'))
+    estimated = reports._money((d.currency, d.estimated_value) for d in deals)
+    missing = sum(1 for d in deals if d.estimated_value is None)
+    return {'title': 'Open deals', 'value': len(deals),
+            'detail': f'Estimated value: {_money_line(estimated)}' + (f' ({missing} without a value)' if missing else '')
+                      + '. Estimates, not revenue.', 'link': 'sales'}
+
+
+def deals_closed(business, scope, template):
+    from ..models import Deal
+    since = timezone.now() - timedelta(days=30)
+    qs = Deal.objects.filter(scope.records_q(), business=business, closed_at__gte=since)
+    won, lost = qs.filter(status='WON').count(), qs.filter(status='LOST').count()
+    return {'title': 'Deals won (30 days)', 'value': won,
+            'detail': f'{won} won · {lost} lost in the last 30 days.', 'link': 'sales'}
 
 
 def unassigned_leads(business, scope, template):
@@ -100,7 +137,10 @@ def unanswered_questions(business, scope, template):
 WIDGETS = {
     'new_leads': ('lead_management', new_leads),
     'open_conversations': ('inbox', open_conversations),
-    'overdue_follow_ups': ('lead_management', overdue_follow_ups),
+    'overdue_follow_ups': ('follow_ups', overdue_follow_ups),
+    'upcoming_follow_ups': ('follow_ups', upcoming_follow_ups),
+    'active_pipeline': ('deal_management', active_pipeline),
+    'deals_closed': ('deal_management', deals_closed),
     'unassigned_leads': ('lead_management', unassigned_leads),
     'pending_approvals': ('ai_actions', pending_approvals),
     'ai_performance': ('reports', ai_performance),

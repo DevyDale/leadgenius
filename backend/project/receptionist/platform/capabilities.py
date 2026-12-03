@@ -147,6 +147,23 @@ register(Capability(
     'customer_management', 'Customers', 'One profile per customer across conversations, with contact '
     'verification, memory, consent and privacy requests.', 'core', 'available',
     implemented_by='Customer*, customers/, customer_views.py'))
+# ── LeadGenius 3.0 Phase 2: CRM and sales (docs/CRM.md) ──────────────────
+register(Capability(
+    'deal_management', 'Sales pipeline', 'Deals linked to customers, configurable pipelines and stages, lead '
+    'conversion and lost-deal reasons.', 'core', 'available', depends_on=('customer_management',),
+    implemented_by='Deal, Pipeline*, crm/, crm_views.py'))
+register(Capability(
+    'multiple_pipelines', 'Several pipelines', 'More than one sales pipeline, e.g. one per service line.', 'core',
+    'available', depends_on=('deal_management',), implemented_by='crm/pipelines.py'))
+register(Capability(
+    'follow_ups', 'Follow-ups', 'A follow-up queue with reminders, overdue alerts, escalation and daily summaries.',
+    'core', 'available', implemented_by='FollowUp, CrmAlert, crm/followups.py, crm/alerts.py'))
+register(Capability(
+    'sales_reports', 'Sales reports', 'Pipeline, conversion, lost-deal and follow-up reporting from your records.',
+    'core', 'available', depends_on=('deal_management',), implemented_by='crm/reports.py'))
+register(Capability(
+    'sales_forecasting', 'Sales forecasting', 'Forecasts of future sales.', 'core', 'planned',
+    note='Planned. Today reports show the weighted pipeline from your own probabilities, not a forecast.'))
 register(Capability(
     'communication_integrations', 'Channels', 'WhatsApp, Instagram, email and SMS conversations.', 'core',
     'planned', note='The website chat is the only connected channel today.'))

@@ -97,6 +97,14 @@ TOOL_CAPABILITY = {
     'create_appointment_request': 'appointment_requests',
     'record_qualification': 'ai_sales_agent',
     'record_support_issue': 'ai_support_agent',
+    # Phase 2 (docs/CRM.md)
+    'get_sales_summary': 'sales_reports',
+    'list_deals': 'deal_management',
+    'get_deal': 'deal_management',
+    'create_deal_from_lead': 'deal_management',
+    'move_deal_stage': 'deal_management',
+    'list_follow_ups': 'follow_ups',
+    'get_qualification_gaps': 'ai_sales_agent',
 }
 
 
