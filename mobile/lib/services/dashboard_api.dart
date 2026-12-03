@@ -9,8 +9,10 @@ import 'package:http/http.dart' as http;
 
 import 'api_client.dart';
 import 'navigation.dart';
+import 'customer_models.dart';
 import 'platform_models.dart';
 
+export 'customer_models.dart';
 export 'platform_models.dart';
 import 'session.dart';
 
@@ -2366,6 +2368,57 @@ class DashboardApi {
 
   Future<Workspace> workspace(int businessId) async =>
       Workspace.fromJson(await _send('GET', '${_biz(businessId)}/workspace/', 'Could not load your workspace.'));
+
+  // ── Customers (LeadGenius 3.0 Phase 1) ──────────────────────────────────
+
+  String _cu(int businessId, [String path = '']) => '${_biz(businessId)}/customers/$path';
+
+  Future<CustomerPage> customers(int businessId, {String query = '', String status = 'ACTIVE', int page = 1}) async {
+    final params = <String, String>{'status': status, 'page': '$page', 'page_size': '25', if (query.trim().isNotEmpty) 'q': query.trim()};
+    final qs = params.entries.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&');
+    return CustomerPage.fromJson(await _send('GET', '${_cu(businessId)}?$qs', 'Could not load customers.'));
+  }
+
+  Future<CustomerDetail> customer(int businessId, int id) async =>
+      CustomerDetail.fromJson(await _send('GET', _cu(businessId, '$id/'), 'Could not open that customer.'));
+
+  Future<List<CustomerTimelineItem>> customerTimeline(int businessId, int id) async {
+    final data = await _send('GET', _cu(businessId, '$id/timeline/'), 'Could not load the history.');
+    return (data['items'] as List? ?? const [])
+        .whereType<Map>()
+        .map((e) => CustomerTimelineItem.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  Future<CustomerDetail> createCustomer(int businessId, {String name = '', String email = '', String phone = ''}) async =>
+      CustomerDetail.fromJson(await _send('POST', _cu(businessId), 'Could not add that customer.',
+          body: {'name': name, 'email': email, 'phone': phone}, ok: {201}));
+
+  Future<void> updateCustomer(int businessId, int id, Map<String, dynamic> fields) =>
+      _send('PATCH', _cu(businessId, '$id/'), 'Could not save.', body: fields);
+
+  Future<void> addCustomerNote(int businessId, int id, String text) =>
+      _send('POST', _cu(businessId, '$id/notes/'), 'Could not add that note.', body: {'text': text}, ok: {201});
+
+  Future<void> addCustomerContact(int businessId, int id, String kind, String value) =>
+      _send('POST', _cu(businessId, '$id/contacts/'), 'Could not add that contact.',
+          body: {'kind': kind, 'value': value}, ok: {200, 201});
+
+  Future<void> verifyCustomerContact(int businessId, int id, int contactId, String method) =>
+      _send('PATCH', _cu(businessId, '$id/contacts/$contactId/'), 'Could not verify that contact.',
+          body: {'verified': true, 'method': method});
+
+  Future<void> addCustomerMemory(int businessId, int id, String key, String fact, {String kind = 'STATED'}) =>
+      _send('POST', _cu(businessId, '$id/memories/'), 'Could not add that.',
+          body: {'key': key, 'fact': fact, 'kind': kind}, ok: {201});
+
+  Future<void> setCustomerMemoryStatus(int businessId, int id, int memoryId, String status) =>
+      _send('PATCH', _cu(businessId, '$id/memories/$memoryId/'), 'Could not update that.', body: {'status': status});
+
+  Future<void> recordCustomerConsent(int businessId, int id,
+          {required String purpose, required String status, String channel = 'ANY', String evidence = ''}) =>
+      _send('POST', _cu(businessId, '$id/consents/'), 'Could not record consent.',
+          body: {'purpose': purpose, 'status': status, 'channel': channel, 'evidence': evidence}, ok: {201});
 
   Future<List<DashboardWidgetData>> dashboardWidgets(int businessId) async {
     final data = await _send('GET', '${_biz(businessId)}/dashboard/', 'Could not load your dashboard.');

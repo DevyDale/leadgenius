@@ -32,6 +32,16 @@ MAX_TAGS, MAX_TAG_LENGTH = 20, 40
 PAGE_SIZE_MAX = 100
 
 
+def _memories_in_scope(customer, scope):
+    """Location-specific memories are seen only by staff who cover that
+    location; memories with no location are seen by everyone who sees the
+    customer."""
+    qs = customer.memories.all()
+    if scope.location_ids is not None:
+        qs = qs.filter(Q(location__isnull=True) | Q(location_id__in=scope.location_ids))
+    return qs
+
+
 def _err(message, code='invalid', http=status.HTTP_400_BAD_REQUEST, **extra):
     return Response({'error': message, 'code': code, **extra}, status=http)
 
@@ -127,7 +137,7 @@ class CustomerActions:
             **_summary(customer, contacts),
             'contacts': [_contact_dict(c) for c in contacts],
             'memories': [customer_memory.as_dict(m) for m in
-                         customer_memory.active(customer.memories.all()).order_by('key', '-created_at')],
+                         customer_memory.active(_memories_in_scope(customer, scope)).order_by('key', '-created_at')],
             'consent': privacy.consent_summary(customer),
             'may_contact': {p: privacy.may_contact(customer, 'ANY', p) for p in ('MARKETING', 'SERVICE')},
             'notes': [{'id': n.id, 'text': n.text, 'by': _who(n.author), 'at': n.created_at.isoformat()}
@@ -363,7 +373,7 @@ class CustomerActions:
     def customer_memory_detail(self, request, pk=None, customer_id=None, memory_id=None):
         business, scope = self._customer_context(pk)
         customer = self._visible_customer(business, scope, customer_id)
-        m = get_object_or_404(CustomerMemory, pk=memory_id, customer=customer)
+        m = get_object_or_404(_memories_in_scope(customer, scope), pk=memory_id)
         if request.method == 'DELETE':
             if not scope.is_manager_role:
                 return _err(CURATOR_ONLY, 'forbidden', status.HTTP_403_FORBIDDEN)

@@ -207,6 +207,24 @@ class ScopeTests(CustomerTestCase):
     def test_unrestricted_member_sees_all(self):
         self.assertEqual(self.names(), {'North Nora', 'South Sam', 'Unplaced Una'})
 
+    def test_location_specific_memory_is_seen_only_by_staff_covering_that_location(self):
+        customer = Customer.objects.get(pk=self.n_lead.customer_id)
+        north = CustomerMemory.objects.create(business=self.business, customer=customer, key='seating',
+                                              fact='Window table', location=self.north)
+        south = CustomerMemory.objects.create(business=self.business, customer=customer, key='seating',
+                                              fact='Booth', location=self.south)
+        self.restrict([self.north])
+        client = self.api(self.member)
+        facts = {m['fact'] for m in client.get(self.curl(f'{customer.pk}/')).json()['memories']}
+        self.assertIn('Window table', facts)
+        self.assertNotIn('Booth', facts)
+        self.assertEqual(client.patch(self.curl(f'{customer.pk}/memories/{south.pk}/'), {'status': 'VERIFIED'},
+                                      format='json').status_code, 404)
+        self.assertEqual(client.patch(self.curl(f'{customer.pk}/memories/{north.pk}/'), {'status': 'VERIFIED'},
+                                      format='json').status_code, 200)
+        owner_facts = {m['fact'] for m in self.api(self.owner).get(self.curl(f'{customer.pk}/')).json()['memories']}
+        self.assertEqual(owner_facts & {'Window table', 'Booth'}, {'Window table', 'Booth'})
+
     def test_location_restricted_member(self):
         self.restrict([self.north])
         self.assertEqual(self.names(), {'North Nora', 'Unplaced Una'})

@@ -8,6 +8,7 @@ import '../theme.dart';
 import '../widgets/dashboard_widgets.dart';
 import 'campaigns_screen.dart';
 import 'chatbot_screen.dart';
+import 'customers_screen.dart';
 import 'install_screen.dart';
 import 'knowledge_screen.dart';
 import 'meetings_screen.dart';
@@ -103,6 +104,19 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               locations: ws.locations,
             ),
           ),
+        ),
+      );
+    }
+    if (ws.shows('customers')) {
+      add(
+        _WorkspaceTile(
+          icon: Icons.people_alt_outlined,
+          title: ws.label('customers', 'Customers'),
+          description:
+              'One profile per person: contact details, what they told you, consent and notes.',
+          detail: 'Only verified details count as confirmed',
+          color: LGColors.purple,
+          onTap: () => _push(context, CustomersScreen(businessId: businessId)),
         ),
       );
     }

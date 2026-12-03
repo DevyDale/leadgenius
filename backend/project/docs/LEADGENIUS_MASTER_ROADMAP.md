@@ -5,7 +5,7 @@
 | Phase | State |
 |---|---|
 | Phase 0, baseline | Done |
-| Phase 1, customer intelligence | In progress as Milestone 7 |
+| Phase 1, customer intelligence | ✅ Done (Milestone 7); see `docs/CUSTOMER_INTELLIGENCE.md` |
 | Phases 2–12 | Not started |
 
 The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `docs/M6_ARCHITECTURE_AUDIT.md`) describe the plan before this roadmap; where they disagree, this file wins.
@@ -33,6 +33,15 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 | Builds | Android release APK and web release both build |
 | Web smoke test (Puppeteer) | Passes at desktop width, 820px, 390px and 320px |
 
+**After Phase 1 (M7):**
+
+| Suite | Result |
+|---|---|
+| Backend | 788 tests, 1 skipped. The only failures are the same known ones: the health check and the two concurrency tests, including the SameConversationRace cascade |
+| Flutter `test` | 78 pass (7 new customer tests) |
+| Flutter `analyze` | The same 3 known infos (now `dashboard_api.dart:1781` and `:1876`) |
+| Builds | The Android release APK builds (62.5 MB) |
+
 ## 1. What exists
 
 | Area | Implementation | State |
@@ -58,7 +67,7 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 
 | Capability | Today | Missing |
 |---|---|---|
-| Customer identity and memory | None (Phase 1 in progress) | See the Phase 1 acceptance criteria |
+| Customer identity and memory | Phase 1 done: profiles, verified contacts, stated, inferred and verified memory, consent, reversible merge, export and erasure | Automated contact verification (needs a Phase 4 messaging provider); non-chat channels (Phase 4); AI read access (Phase 3) |
 | CRM pipelines | One fixed status list on `CapturedLead` | Configurable pipelines and stages, deals, loss reasons, forecasting, sales analytics |
 | Follow-up | `follow_up_at` and the Follow-up agent's tasks | Reminders, overdue alerts, owner queues, completion history |
 | Omnichannel | Web widget only | Email inbox channel, WhatsApp, Instagram, Messenger, SMS (none built) |
@@ -88,7 +97,7 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 |---|---|
 | Member privilege escalation | Fixed in M6.1 |
 | Notification data leaks | Fixed in M6.1 |
-| Customer PII growth (Phase 1 adds contact and memory records) | Planned mitigations: business-scoped, scope-filtered, internal notes never exposed to customers or customer-facing AI, consent and erasure workflows, audit events |
+| Customer PII growth (Phase 1 adds contact and memory records) | Mitigated in M7: business-scoped, scope-filtered, internal notes never exposed to customers or customer-facing AI, consent and erasure workflows, audit events |
 | Identity merges joining two people | Planned mitigations: no automatic merge on unverified data; merges are manual, curator-only, audited and reversible |
 | Future channel webhooks | Each integration must verify signatures and be idempotent (Phase 4) |
 | Customer-facing tokens | Phase 5 must use signed, scoped, expiring tokens and never expose staff APIs |
@@ -121,7 +130,7 @@ P11 Security/perf         continuous; full audit before P12
 | # | Phase | Acceptance criteria | State |
 |---|---|---|---|
 | 0 | Baseline | Clean committed baseline; roadmap; test baseline recorded | ✅ |
-| 1 | Customer intelligence (M7) | Customer profiles per business. Contacts with verification. Memory that separates stated, inferred and verified facts. Consent history. Duplicate detection plus manual, reversible, audited merge. Export and erasure. Scope-filtered directory, profile and timeline on web and Flutter. Existing leads backfilled without data loss. Isolation, scope and role tests. | 🔄 in progress |
+| 1 | Customer intelligence (M7) | Customer profiles per business. Contacts with verification. Memory that separates stated, inferred and verified facts. Consent history. Duplicate detection plus manual, reversible, audited merge. Export and erasure. Scope-filtered directory, profile and timeline on web and Flutter. Existing leads backfilled without data loss. Isolation, scope and role tests. | ✅ done (M7) |
 | 2 | CRM | Configurable pipelines and stages, deals linked to customers, loss reasons, follow-up queue with overdue alerts, actual vs estimated values, sales analytics from records | ⏳ |
 | 3 | Agents | Better Sales qualification and intent detection; justified new agents (Booking, Analytics); agents read customer context only through permitted tools; observability | ⏳ |
 | 4 | Omnichannel | Unified inbox with a channel field. Email first, then WhatsApp, Instagram, Messenger and SMS adapters with signature verification, idempotency, delivery status and retries. Honest "awaiting credentials" states. | ⏳ |
