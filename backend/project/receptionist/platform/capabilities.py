@@ -144,8 +144,9 @@ register(Capability(
     'restaurant_orders', 'Orders', 'Customer orders and their status.', 'operations', 'planned',
     industries=('restaurant',), note='Not built yet.'))
 register(Capability(
-    'customer_management', 'Customers', 'One profile per customer across conversations.', 'core', 'planned',
-    note='Today each conversation has its own lead record.'))
+    'customer_management', 'Customers', 'One profile per customer across conversations, with contact '
+    'verification, memory, consent and privacy requests.', 'core', 'available',
+    implemented_by='Customer*, customers/, customer_views.py'))
 register(Capability(
     'communication_integrations', 'Channels', 'WhatsApp, Instagram, email and SMS conversations.', 'core',
     'planned', note='The website chat is the only connected channel today.'))

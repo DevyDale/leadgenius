@@ -393,6 +393,7 @@ class ChatConversation(models.Model):
     handled_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='receptionist_conversations')
     # Milestone 6: optional organisational placement (see docs/PLATFORM.md).
     business_location = models.ForeignKey('BusinessLocation', null=True, blank=True, on_delete=models.SET_NULL, related_name='conversations')
+    customer = models.ForeignKey('Customer', null=True, blank=True, on_delete=models.SET_NULL, related_name='conversations')
     department = models.ForeignKey('Department', null=True, blank=True, on_delete=models.SET_NULL, related_name='conversations')
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='ACTIVE')
     # Milestone 5: the specialised agent currently answering (receptionist, sales, support).
@@ -543,6 +544,7 @@ class CapturedLead(models.Model):
     assigned_to = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='receptionist_leads')
     # Milestone 6: optional organisational placement (see docs/PLATFORM.md).
     business_location = models.ForeignKey('BusinessLocation', null=True, blank=True, on_delete=models.SET_NULL, related_name='leads')
+    customer = models.ForeignKey('Customer', null=True, blank=True, on_delete=models.SET_NULL, related_name='leads')
     department = models.ForeignKey('Department', null=True, blank=True, on_delete=models.SET_NULL, related_name='leads')
     follow_up_at = models.DateTimeField(null=True, blank=True)
     estimated_value = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
@@ -1078,3 +1080,184 @@ class BusinessCapabilitySetting(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['business', 'capability'], name='unique_business_capability')]
 
+
+
+# ── Customer intelligence (Milestone 7 / LeadGenius 3.0 Phase 1) ─────────
+#
+# One profile per person per business. Profiles are created from captured
+# leads (see receptionist/customers/identity.py) and by staff. Nothing here is
+# ever merged automatically: unverified contact details only *suggest*
+# duplicates; a merge is a manual, audited, reversible staff action.
+# docs/CUSTOMER_INTELLIGENCE.md describes the rules.
+
+class Customer(models.Model):
+    STATUS_CHOICES = [('ACTIVE', 'Active'), ('ARCHIVED', 'Archived'), ('MERGED', 'Merged'), ('ERASED', 'Erased')]
+    CHANNEL_CHOICES = [('', 'No preference'), ('EMAIL', 'Email'), ('PHONE', 'Phone'), ('SMS', 'SMS'),
+                       ('WHATSAPP', 'WhatsApp'), ('CHAT', 'Website chat')]
+    SOURCE_CHOICES = [('WEBSITE_CHAT', 'Website chat'), ('STAFF', 'Added by staff'), ('IMPORT', 'Import'),
+                      ('OTHER', 'Other')]
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customers')
+    display_name = models.CharField(max_length=150, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='ACTIVE')
+    merged_into = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL, related_name='merged_from')
+    preferred_channel = models.CharField(max_length=10, choices=CHANNEL_CHOICES, blank=True, default='')
+    primary_location = models.ForeignKey(BusinessLocation, null=True, blank=True, on_delete=models.SET_NULL,
+                                         related_name='customers')
+    source = models.CharField(max_length=15, choices=SOURCE_CHOICES, default='WEBSITE_CHAT')
+    tags = models.JSONField(default=list, blank=True)
+    first_seen_at = models.DateTimeField(default=timezone.now)
+    last_seen_at = models.DateTimeField(default=timezone.now)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['business', 'status', '-last_seen_at'], name='customer_business_recent')]
+
+    def __str__(self):
+        return f"{self.display_name or 'Customer'} #{self.pk} ({self.business.name})"
+
+
+class CustomerContact(models.Model):
+    """An email address or phone number. `verified` is set only by an explicit
+    staff action (or, later, a verified channel) - never by what a visitor
+    typed. A verified value belongs to at most one customer per business."""
+    KIND_CHOICES = [('EMAIL', 'Email'), ('PHONE', 'Phone')]
+    SOURCE_CHOICES = [('CONVERSATION', 'Given in a conversation'), ('STAFF', 'Entered by staff'),
+                      ('IMPORT', 'Import')]
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customer_contacts')
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='contacts')
+    kind = models.CharField(max_length=5, choices=KIND_CHOICES)
+    value = models.CharField(max_length=254, help_text='As given, for display.')
+    normalized = models.CharField(max_length=254, db_index=True, help_text='Lower-case email / digits-only phone.')
+    is_primary = models.BooleanField(default=False)
+    verified = models.BooleanField(default=False)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name='+')
+    verification_method = models.CharField(max_length=100, blank=True)
+    source = models.CharField(max_length=15, choices=SOURCE_CHOICES, default='CONVERSATION')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['customer', 'kind', 'normalized'], name='unique_contact_per_customer'),
+            models.UniqueConstraint(fields=['business', 'kind', 'normalized'], condition=models.Q(verified=True),
+                                    name='unique_verified_contact_per_business'),
+        ]
+        indexes = [models.Index(fields=['business', 'kind', 'normalized'], name='contact_lookup')]
+
+
+class CustomerMemory(models.Model):
+    """Something known about a customer. STATED = the customer said it (or
+    staff recorded what the customer said); INFERRED = derived, a guess. An
+    inferred fact only becomes VERIFIED through a named staff action, which
+    is recorded - never silently. Expired memories are never shown or used."""
+    KIND_CHOICES = [('STATED', 'Stated by the customer'), ('INFERRED', 'Inferred')]
+    STATUS_CHOICES = [('UNVERIFIED', 'Unverified'), ('VERIFIED', 'Verified'), ('REJECTED', 'Rejected')]
+    SOURCE_CHOICES = [('CONVERSATION', 'Conversation'), ('STAFF', 'Staff'), ('AI', 'AI'), ('IMPORT', 'Import')]
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customer_memories')
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='memories')
+    location = models.ForeignKey(BusinessLocation, null=True, blank=True, on_delete=models.SET_NULL, related_name='+',
+                                 help_text='Set when the fact only applies at one location.')
+    key = models.CharField(max_length=60, help_text="e.g. 'preferred_time', 'interest', 'seating'.")
+    fact = models.CharField(max_length=500)
+    kind = models.CharField(max_length=8, choices=KIND_CHOICES, default='STATED')
+    source = models.CharField(max_length=12, choices=SOURCE_CHOICES, default='CONVERSATION')
+    source_ref = models.CharField(max_length=60, blank=True, help_text="e.g. 'lead:12', 'conversation:40'.")
+    confidence = models.FloatField(default=1.0)
+    verification_status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='UNVERIFIED')
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name='+')
+    consent_basis = models.CharField(max_length=100, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['customer', 'key'], name='memory_customer_key')]
+
+
+class CustomerConsent(models.Model):
+    """Append-only consent history. The latest row per (channel, purpose) is
+    the current state; no row means consent is unknown (treated as not given
+    for marketing)."""
+    CHANNEL_CHOICES = [('ANY', 'Any channel'), ('EMAIL', 'Email'), ('PHONE', 'Phone'), ('SMS', 'SMS'),
+                       ('WHATSAPP', 'WhatsApp')]
+    PURPOSE_CHOICES = [('MARKETING', 'Marketing'), ('SERVICE', 'Service updates')]
+    STATUS_CHOICES = [('GRANTED', 'Granted'), ('WITHDRAWN', 'Withdrawn')]
+    SOURCE_CHOICES = [('CUSTOMER', 'Customer, self-service'), ('STAFF', 'Recorded by staff'),
+                      ('CONVERSATION', 'Said in a conversation'), ('IMPORT', 'Import')]
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customer_consents')
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='consents')
+    channel = models.CharField(max_length=10, choices=CHANNEL_CHOICES, default='ANY')
+    purpose = models.CharField(max_length=10, choices=PURPOSE_CHOICES)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES)
+    source = models.CharField(max_length=12, choices=SOURCE_CHOICES, default='STAFF')
+    evidence = models.CharField(max_length=300, blank=True, help_text='How it was given, e.g. "Asked by phone".')
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name='+')
+    recorded_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['-recorded_at', '-pk']
+        indexes = [models.Index(fields=['customer', 'channel', 'purpose', '-recorded_at'], name='consent_current')]
+
+
+class CustomerNote(models.Model):
+    """Internal staff note. Never shown to the customer or to customer-facing AI."""
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customer_notes')
+    customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='notes')
+    text = models.TextField(max_length=2000)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                               related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+
+class CustomerMerge(models.Model):
+    """A merge of `merged` into `survivor`, with what moved, so it can be undone."""
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customer_merges')
+    survivor = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='merges_received')
+    merged = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='merges_given')
+    moved = models.JSONField(default=dict, help_text='Ids of rows moved, by model, for reverting.')
+    reason = models.CharField(max_length=300, blank=True)
+    performed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name='+')
+    performed_at = models.DateTimeField(auto_now_add=True)
+    reverted_at = models.DateTimeField(null=True, blank=True)
+    reverted_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name='+')
+
+
+class CustomerEvent(models.Model):
+    """Audit trail for customer records (also feeds the profile timeline)."""
+    ACTIONS = [('CREATED', 'Profile created'), ('UPDATED', 'Profile updated'), ('CONTACT_ADDED', 'Contact added'),
+               ('CONTACT_VERIFIED', 'Contact verified'), ('CONTACT_REMOVED', 'Contact removed'),
+               ('MEMORY_ADDED', 'Memory added'), ('MEMORY_VERIFIED', 'Memory verified'),
+               ('MEMORY_REJECTED', 'Memory rejected'), ('MEMORY_REMOVED', 'Memory removed'),
+               ('CONSENT_RECORDED', 'Consent recorded'), ('NOTE_ADDED', 'Note added'), ('MERGED', 'Merged'),
+               ('MERGE_REVERTED', 'Merge reverted'), ('EXPORTED', 'Data exported'), ('ERASED', 'Data erased'),
+               ('LINKED', 'Conversation linked')]
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customer_events')
+    customer = models.ForeignKey(Customer, null=True, on_delete=models.SET_NULL, related_name='events')
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                              related_name='+')
+    action = models.CharField(max_length=20, choices=ACTIONS)
+    detail = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+        indexes = [models.Index(fields=['customer', '-created_at'], name='customer_event_recent')]
