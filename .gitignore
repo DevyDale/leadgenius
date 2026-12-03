@@ -74,7 +74,7 @@ coverage.xml
 # */migrations/*.py
 # !*/migrations/__init__.py
 
-# Firebase Android config: project-specific, provided per environment (docs/DEPLOYMENT.md).
+# Firebase Android config (unused: the app does not use Firebase; kept out of Git).
 mobile/android/app/google-services.json
 
 # Celery Beat runtime state

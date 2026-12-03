@@ -3,7 +3,8 @@ plugins {
     id("kotlin-android")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
-    id("com.google.gms.google-services")
+    // No Firebase: the Google Services plugin was applied but nothing used it, and it
+    // made the build depend on a per-environment google-services.json.
 }
 
 android {
