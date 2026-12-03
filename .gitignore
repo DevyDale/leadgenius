@@ -10,8 +10,10 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+# Python packaging dirs at the repository root only. An unanchored `lib/`
+# used to match mobile/lib/ and hid the entire Flutter source from Git.
+/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -33,6 +35,7 @@ local_settings.py
 db.sqlite3
 db.sqlite3-journal
 /staticfiles/
+backend/project/staticfiles/
 /media/
 
 # Environment variables
@@ -70,3 +73,6 @@ coverage.xml
 # Migrations (optional - remove if you want to track them)
 # */migrations/*.py
 # !*/migrations/__init__.py
+
+# Firebase Android config: project-specific, provided per environment (docs/DEPLOYMENT.md).
+mobile/android/app/google-services.json
