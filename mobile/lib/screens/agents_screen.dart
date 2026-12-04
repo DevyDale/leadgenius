@@ -45,7 +45,8 @@ class _ChatTurn {
   final String role; // user | assistant
   final String text;
   final List<AgentFact> facts;
-  _ChatTurn(this.role, this.text, [this.facts = const []]);
+  final List<String> unverified;
+  _ChatTurn(this.role, this.text, [this.facts = const [], this.unverified = const []]);
 }
 
 class _AgentsScreenState extends State<AgentsScreen> {
@@ -53,6 +54,10 @@ class _AgentsScreenState extends State<AgentsScreen> {
   AgentTeam? _team;
   AgentPerformance? _performance;
   AgentActivity? _activity;
+  AgentObservability? _observability;
+  String _activityAgent = '';
+  int _activityDays = 7;
+  String? _activityError;
   int _days = 30;
   String? _error;
   bool _busy = false;
@@ -92,21 +97,49 @@ class _AgentsScreenState extends State<AgentsScreen> {
       final team = await _api.agents(widget.businessId);
       final performance = await _api.agentPerformance(widget.businessId, days: _days).then<AgentPerformance?>((p) => p,
           onError: (_) => null);
-      final activity = team.canManage
-          ? await _api.agentActivity(widget.businessId).then<AgentActivity?>((a) => a, onError: (_) => null)
-          : null;
       if (!mounted) return;
       setState(() {
         _team = team;
         _performance = performance;
-        _activity = activity;
         _error = null;
         _resetDrafts(team);
         final staff = team.staffAgents;
         if (staff.every((a) => a.id != _chatAgent)) _chatAgent = staff.isEmpty ? null : staff.first.id;
       });
+      if (team.canManage) await _loadActivity();
     } catch (e) {
       if (mounted) setState(() => _error = _errorText(e, 'Could not load your AI team.'));
+    }
+  }
+
+  Future<void> _loadActivity() async {
+    // Loaded separately: if the summary fails, the activity list still shows.
+    final activity = _api.agentActivity(widget.businessId, agent: _activityAgent, days: _activityDays)
+        .then<AgentActivity?>((a) => a, onError: (_) => null);
+    final summary = _api.agentObservability(widget.businessId, agent: _activityAgent, days: _activityDays)
+        .then<AgentObservability?>((o) => o, onError: (_) => null);
+    final a = await activity;
+    final o = await summary;
+    if (!mounted) return;
+    setState(() {
+      _activity = a;
+      _observability = o;
+      _activityError = a == null && o == null ? 'Could not load agent activity.' : null;
+    });
+  }
+
+  Future<void> _setCustomerContext(String value) async {
+    setState(() => _busy = true);
+    try {
+      final team = await _api.setCustomerContext(widget.businessId, value);
+      if (!mounted) return;
+      setState(() => _team = team);
+      _toast(value == 'OFF' ? 'Agents will treat every conversation as new.'
+          : 'Agents can use what returning customers told you before.');
+    } catch (e) {
+      _toast(_errorText(e, 'Could not save.'));
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -165,7 +198,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
       final answer = await _api.askAgent(widget.businessId, agent, text, history: history);
       if (!mounted) return;
       setState(() {
-        _chat.add(_ChatTurn('assistant', agentPlainText(answer.reply), answer.facts));
+        _chat.add(_ChatTurn('assistant', agentPlainText(answer.reply), answer.facts, answer.unverifiedNumbers));
         if (answer.waitingForApproval > 0) {
           _chat.add(_ChatTurn('assistant',
               '${answer.waitingForApproval} action(s) are waiting for approval in AI actions. Nothing has changed yet.'));
@@ -222,6 +255,8 @@ class _AgentsScreenState extends State<AgentsScreen> {
                     child: const Text('Open AI actions'),
                   ),
                 ),
+              _customerContextCard(team),
+              const SizedBox(height: 14),
               Row(
                 children: [
                   Text('Performance', style: LGText.inter(size: 13, color: LGColors.textMuted)),
@@ -250,7 +285,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
                 _askCard(team),
                 const SizedBox(height: 14),
               ],
-              if (team.canManage && _activity != null) _activityCard(team, _activity!),
+              if (team.canManage) _activityCard(team),
               if (_performance != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 14),
@@ -326,7 +361,7 @@ class _AgentsScreenState extends State<AgentsScreen> {
                 ],
                 _Stat('${perf.actionsCompleted}', 'actions done'),
                 if (perf.actionsAwaiting > 0) _Stat('${perf.actionsAwaiting}', 'awaiting approval'),
-                _Stat('${perf.aiRequests}', 'AI requests'),
+                if (perf.aiRequests != null) _Stat('${perf.aiRequests}', 'AI requests'),
               ],
             ),
           ],
@@ -465,33 +500,231 @@ class _AgentsScreenState extends State<AgentsScreen> {
     );
   }
 
-  Widget _activityCard(AgentTeam team, AgentActivity activity) => _Card(
-    child: Column(
+  Widget _customerContextCard(AgentTeam team) {
+    final editable = team.canManage && !_busy;
+    Widget option(String value, String label) => RadioListTile<String>(
+          value: value,
+          enabled: editable,
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: Text(label, style: LGText.inter(size: 13)),
+        );
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Returning customers', style: LGText.inter(size: 15, weight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text(
+            'When a customer chats again from the same browser or their own profile, the customer-facing agents can use '
+            'what they told you before, such as preferences they stated or your team confirmed. Guesses, contact '
+            'details, internal notes and deal values are never used, and a typed email is not proof of who someone is.',
+            style: LGText.inter(size: 12, color: LGColors.textMuted, height: 1.4),
+          ),
+          RadioGroup<String>(
+            groupValue: team.customerContext,
+            onChanged: (v) {
+              if (editable && v != null && v != team.customerContext) _setCustomerContext(v);
+            },
+            child: Column(children: [
+              option('PREFERENCES', 'Use stated and confirmed preferences'),
+              option('OFF', 'Off: treat every conversation as new'),
+            ]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _activityCard(AgentTeam team) {
+    final obs = _observability;
+    final activity = _activity;
+    List<Widget> counts(String title, List<({String key, int count})> rows, String Function(String) label) => [
+          if (rows.isNotEmpty) _Heading(title),
+          for (final r in rows) _CountRow(label(r.key), r.count),
+        ];
+    return _Card(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Agent activity', style: LGText.inter(size: 15, weight: FontWeight.w700)),
+          const SizedBox(height: 4),
+          Text('What each agent did, why it was chosen and how it went. Only decisions are recorded, never messages or '
+              'the AI’s reasoning.', style: LGText.inter(size: 12, color: LGColors.textMuted, height: 1.4)),
+          Wrap(
+            spacing: 12,
+            children: [
+              DropdownButton<String>(
+                value: _activityAgent,
+                underline: const SizedBox.shrink(),
+                items: [
+                  const DropdownMenuItem(value: '', child: Text('All agents')),
+                  for (final a in team.agents) DropdownMenuItem(value: a.id, child: Text(a.name)),
+                ],
+                onChanged: (v) {
+                  setState(() => _activityAgent = v ?? '');
+                  _loadActivity();
+                },
+              ),
+              DropdownButton<int>(
+                value: _activityDays,
+                underline: const SizedBox.shrink(),
+                items: const [
+                  DropdownMenuItem(value: 1, child: Text('Last 24 hours')),
+                  DropdownMenuItem(value: 7, child: Text('Last 7 days')),
+                  DropdownMenuItem(value: 30, child: Text('Last 30 days')),
+                ],
+                onChanged: (v) {
+                  setState(() => _activityDays = v ?? 7);
+                  _loadActivity();
+                },
+              ),
+            ],
+          ),
+          if (_activityError != null)
+            Text(_activityError!, style: LGText.inter(size: 12, color: LGColors.danger)),
+          if (obs != null) ...[
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                _Stat('${obs.turns}', 'turns'),
+                for (final a in obs.agents)
+                  _Stat('${a.turns}', a.avgMs == null ? a.name : '${a.name} · ${(a.avgMs! / 1000).toStringAsFixed(1)}s'),
+                _Stat('${obs.customerContextTurns}', 'used customer context'),
+              ],
+            ),
+            ...counts('What customers wanted', obs.intents, agentIntentLabel),
+            ...counts('Why an agent answered', obs.reasons, agentSelectionLabel),
+            ...counts('Worth checking', obs.flags, agentFlagLabel),
+            if (obs.handovers.isNotEmpty) const _Heading('Handovers'),
+            for (final h in obs.handovers)
+              _CountRow('${team.nameOf(h.fromAgent)} → ${team.nameOf(h.toAgent)} · ${agentHandoverReason(h.reason)}',
+                  h.count),
+            if (obs.usage != null) ...[
+              const _Heading('AI usage'),
+              _CountRow('Requests', obs.usage!.requests),
+              _CountRow('Tokens', obs.usage!.totalTokens),
+              _TextRow('Estimated cost', obs.usage!.estimatedCost.isEmpty ? 'Not available'
+                  : obs.usage!.estimatedCost.map((c) => '${c.currency} ${c.amount}').join(' + ')),
+              if (obs.usage!.unpricedCalls > 0)
+                _TextRow('Not in the estimate', '${obs.usage!.unpricedCalls} call(s) with no known price or usage'),
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(obs.usage!.note, style: LGText.inter(size: 11, color: LGColors.textMuted, height: 1.4)),
+              ),
+            ],
+            for (final l in obs.limitations)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(l, style: LGText.inter(size: 11, color: LGColors.textMuted, height: 1.4)),
+              ),
+            Text(obs.periodLabel, style: LGText.inter(size: 11, color: LGColors.textMuted)),
+          ],
+          const _Heading('Turn by turn'),
+          if (activity == null || activity.isEmpty)
+            Text('Nothing in this period.', style: LGText.inter(size: 12, color: LGColors.textMuted)),
+          if (activity != null) ...[
+            for (final t in activity.turns.take(30)) _TurnRow(turn: t, when: _ago(t.createdAt)),
+            if (activity.handovers.isNotEmpty || activity.actions.isNotEmpty) const _Heading('Recent handovers and actions'),
+            for (final h in activity.handovers.take(20))
+              _ActivityRow(
+                icon: Icons.swap_horiz_rounded,
+                text: '${team.nameOf(h.fromAgent)} → ${team.nameOf(h.toAgent)} · ${agentHandoverReason(h.reason)}',
+                when: _ago(h.createdAt),
+              ),
+            for (final e in activity.actions.take(20))
+              _ActivityRow(
+                icon: Icons.bolt_rounded,
+                text: '${team.nameOf(e.agent)}: ${e.toolName}',
+                when: _ago(e.createdAt),
+                status: e.status,
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _CountRow extends StatelessWidget {
+  final String label;
+  final int count;
+  const _CountRow(this.label, this.count);
+  @override
+  Widget build(BuildContext context) => _TextRow(label, '$count');
+}
+
+class _TextRow extends StatelessWidget {
+  final String label;
+  final String value;
+  const _TextRow(this.label, this.value);
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(top: 4),
+    child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Recent agent activity', style: LGText.inter(size: 15, weight: FontWeight.w700)),
-        if (activity.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text('Nothing yet. Handovers between agents and actions they take will appear here.',
-                style: LGText.inter(size: 12, color: LGColors.textMuted, height: 1.4)),
-          ),
-        for (final h in activity.handovers.take(20))
-          _ActivityRow(
-            icon: Icons.swap_horiz_rounded,
-            text: '${team.nameOf(h.fromAgent)} → ${team.nameOf(h.toAgent)} · ${agentHandoverReason(h.reason)}',
-            when: _ago(h.createdAt),
-          ),
-        for (final e in activity.actions.take(20))
-          _ActivityRow(
-            icon: Icons.bolt_rounded,
-            text: '${team.nameOf(e.agent)}: ${e.toolName}',
-            when: _ago(e.createdAt),
-            status: e.status,
-          ),
+        Expanded(child: Text(label, style: LGText.inter(size: 13))),
+        const SizedBox(width: 8),
+        Flexible(child: Text(value, textAlign: TextAlign.right, style: LGText.inter(size: 13, weight: FontWeight.w600))),
       ],
     ),
   );
+}
+
+class _TurnRow extends StatelessWidget {
+  final AgentTurn turn;
+  final String when;
+  const _TurnRow({required this.turn, required this.when});
+  @override
+  Widget build(BuildContext context) {
+    final t = turn;
+    final what = t.kind == 'STAFF'
+        ? 'answered ${t.askedBy.isEmpty ? 'a team member' : t.askedBy}'
+        : [
+            if (t.intent.isNotEmpty)
+              '${agentIntentLabel(t.intent)}${t.intentConfidence == null ? '' : ' (${(t.intentConfidence! * 100).round()}% sure)'}',
+            agentSelectionLabel(t.selection),
+            agentHandoverReason(t.outcome),
+          ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(t.kind == 'STAFF' ? Icons.badge_outlined : Icons.chat_bubble_outline_rounded,
+                  size: 16, color: LGColors.textMuted),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('${t.agentName}: $what${t.location.isEmpty ? '' : ' · ${t.location}'}',
+                    style: LGText.inter(size: 13, height: 1.35)),
+              ),
+              const SizedBox(width: 6),
+              Text(when, style: LGText.inter(size: 11, color: LGColors.textMuted)),
+            ],
+          ),
+          if (t.tools.isNotEmpty || t.flags.isNotEmpty || t.customerContextUsed)
+            Padding(
+              padding: const EdgeInsets.only(left: 24, top: 4),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final x in t.tools)
+                    _Pill('${x.tool.replaceAll('_', ' ')}${x.byRules ? ' · rules' : ''}', aiActionStatusColor(x.status)),
+                  if (t.customerContextUsed) const _Pill('returning customer', LGColors.textMuted),
+                  for (final f in t.flags) _Pill(agentFlagLabel(f), LGColors.warning),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Card extends StatelessWidget {
@@ -598,8 +831,18 @@ class _Bubble extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 4),
                 child: Text(
                   '${f.status == 'COMPLETED' ? '✓' : f.status == 'AWAITING_APPROVAL' ? '⏳' : '✕'} '
-                  '${f.summary.isEmpty ? f.tool : f.summary}',
+                  '${f.summary.isEmpty ? f.tool : f.summary}'
+                  '${f.scope.isEmpty || f.scope == 'the whole business' ? '' : ' (${f.scope})'}',
                   style: LGText.inter(size: 11, color: LGColors.textMuted),
+                ),
+              ),
+            if (turn.unverified.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  '⚠ ${turn.unverified.join(', ')} ${turn.unverified.length == 1 ? 'was' : 'were'} not found in the '
+                  'records the agent looked at. Check before relying on ${turn.unverified.length == 1 ? 'it' : 'them'}.',
+                  style: LGText.inter(size: 11, color: LGColors.warning, height: 1.35),
                 ),
               ),
           ],

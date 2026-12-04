@@ -2300,11 +2300,38 @@ class DashboardApi {
     return AgentPerformance.fromJson(_json(res));
   }
 
-  Future<AgentActivity> agentActivity(int businessId, {String agent = ''}) async {
-    final query = agent.isEmpty ? '' : '?agent=$agent';
-    final res = await http.get(_u('${_biz(businessId)}/agents/activity/$query'), headers: await _headers());
+  /// Phase 3 filters shared by the activity and observability endpoints.
+  String _agentFilterQuery({String agent = '', String kind = '', int? location, int days = 7}) {
+    final q = <String, String>{'days': '$days', if (agent.isNotEmpty) 'agent': agent, if (kind.isNotEmpty) 'kind': kind,
+      if (location != null) 'location': '$location'};
+    return Uri(queryParameters: q).query;
+  }
+
+  Future<AgentActivity> agentActivity(int businessId, {String agent = '', String kind = '', int? location,
+      int days = 7}) async {
+    final query = _agentFilterQuery(agent: agent, kind: kind, location: location, days: days);
+    final res = await http.get(_u('${_biz(businessId)}/agents/activity/?$query'), headers: await _headers());
     if (res.statusCode != 200) _throwFor(res, 'Could not load agent activity.');
     return AgentActivity.fromJson(_json(res));
+  }
+
+  /// Phase 3: owners and admins - outcomes, intents, why agents answered,
+  /// tool outcomes, handovers and AI usage (estimated cost only).
+  Future<AgentObservability> agentObservability(int businessId, {String agent = '', String kind = '', int? location,
+      int days = 7}) async {
+    final query = _agentFilterQuery(agent: agent, kind: kind, location: location, days: days);
+    final res = await http.get(_u('${_biz(businessId)}/agents/observability/?$query'), headers: await _headers());
+    if (res.statusCode != 200) _throwFor(res, 'Could not load agent activity.');
+    return AgentObservability.fromJson(_json(res));
+  }
+
+  /// Phase 3: may customer-facing agents use what a returning customer told
+  /// the business before? 'PREFERENCES' or 'OFF'. Owners and admins only.
+  Future<AgentTeam> setCustomerContext(int businessId, String value) async {
+    final res = await http.put(_u('${_biz(businessId)}/agents/customer-context/'),
+        headers: await _headers(), body: jsonEncode({'customer_context': value}));
+    if (res.statusCode != 200) _throwFor(res, 'Could not save.');
+    return AgentTeam.fromJson(_json(res));
   }
 
   Future<AgentAnswer> askAgent(int businessId, String agentId, String message,
@@ -3045,7 +3072,9 @@ class AgentTeam {
   final bool canManage;
   final bool actionsEnabled;
   final List<AiAgent> agents;
-  AgentTeam({required this.industry, required this.canManage, required this.actionsEnabled, required this.agents});
+  final String customerContext; // PREFERENCES | OFF (Phase 3)
+  AgentTeam({required this.industry, required this.canManage, required this.actionsEnabled, required this.agents,
+      this.customerContext = 'PREFERENCES'});
   List<AiAgent> get staffAgents => agents.where((a) => !a.forCustomers && a.enabled).toList();
   String nameOf(String id) =>
       id == 'human' ? 'Your team' : agents.where((a) => a.id == id).map((a) => a.name).firstOrNull ?? (id.isEmpty ? 'AI Receptionist' : id);
@@ -3054,6 +3083,7 @@ class AgentTeam {
         canManage: j['can_manage'] as bool? ?? false,
         actionsEnabled: j['actions_enabled'] as bool? ?? false,
         agents: _maps(j['agents']).map(AiAgent.fromJson).toList(),
+        customerContext: j['customer_context'] as String? ?? 'PREFERENCES',
       );
 }
 
@@ -3067,16 +3097,16 @@ class AgentPerformanceRow {
   final int leadsCaptured;
   final int actionsCompleted;
   final int actionsAwaiting;
-  final int aiRequests;
+  final int? aiRequests; // null when the API does not share AI usage (members)
   AgentPerformanceRow({
     required this.agent, required this.forCustomers, required this.conversations, required this.answered,
     required this.resolved, required this.escalations, required this.leadsCaptured, required this.actionsCompleted,
-    required this.actionsAwaiting, required this.aiRequests,
+    required this.actionsAwaiting, this.aiRequests,
   });
   factory AgentPerformanceRow.fromJson(Map<String, dynamic> j) {
     int n(Object? v) => (v as num?)?.toInt() ?? 0;
     final tools = (j['tool_executions'] as Map?)?.cast<String, dynamic>() ?? const {};
-    final usage = (j['ai_usage'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final usage = (j['ai_usage'] as Map?)?.cast<String, dynamic>();
     return AgentPerformanceRow(
       agent: j['agent'] as String,
       forCustomers: j['audience'] == 'CUSTOMER',
@@ -3087,7 +3117,7 @@ class AgentPerformanceRow {
       leadsCaptured: n(j['leads_captured']),
       actionsCompleted: n(tools['completed']),
       actionsAwaiting: n(tools['awaiting_approval']),
-      aiRequests: n(usage['requests']),
+      aiRequests: usage == null ? null : n(usage['requests']),
     );
   }
 }
@@ -3121,12 +3151,59 @@ class AgentActionEvent {
   AgentActionEvent({required this.agent, required this.toolName, required this.status, this.createdAt});
 }
 
+/// One recorded agent turn (Phase 3): decisions and outcomes, never the
+/// messages or the AI's reasoning.
+class AgentTurn {
+  final int id;
+  final String kind; // CUSTOMER | STAFF
+  final String agent;
+  final String agentName;
+  final int? conversationId;
+  final String askedBy;
+  final String location;
+  final String intent;
+  final double? intentConfidence;
+  final String selection;
+  final String outcome;
+  final List<({String tool, String status, bool byRules})> tools;
+  final bool customerContextUsed;
+  final List<String> flags;
+  final int durationMs;
+  final DateTime? createdAt;
+  AgentTurn({required this.id, required this.kind, required this.agent, required this.agentName, this.conversationId,
+      required this.askedBy, required this.location, required this.intent, this.intentConfidence,
+      required this.selection, required this.outcome, required this.tools, required this.customerContextUsed,
+      required this.flags, required this.durationMs, this.createdAt});
+  factory AgentTurn.fromJson(Map<String, dynamic> j) => AgentTurn(
+        id: (j['id'] as num).toInt(),
+        kind: j['kind'] as String? ?? 'CUSTOMER',
+        agent: j['agent'] as String? ?? '',
+        agentName: j['agent_name'] as String? ?? '',
+        conversationId: (j['conversation_id'] as num?)?.toInt(),
+        askedBy: j['asked_by'] as String? ?? '',
+        location: j['location'] as String? ?? '',
+        intent: j['intent'] as String? ?? '',
+        intentConfidence: (j['intent_confidence'] as num?)?.toDouble(),
+        selection: j['selection'] as String? ?? '',
+        outcome: j['outcome'] as String? ?? '',
+        tools: _maps(j['tools'])
+            .map((t) => (tool: t['tool'] as String? ?? '', status: t['status'] as String? ?? '', byRules: t['by'] == 'rules'))
+            .toList(),
+        customerContextUsed: j['customer_context_used'] as bool? ?? false,
+        flags: ((j['flags'] as List?) ?? const []).map((f) => '$f').toList(),
+        durationMs: (j['duration_ms'] as num?)?.toInt() ?? 0,
+        createdAt: _date(j['created_at']),
+      );
+}
+
 class AgentActivity {
   final List<AgentHandoverEvent> handovers;
   final List<AgentActionEvent> actions;
-  AgentActivity({required this.handovers, required this.actions});
-  bool get isEmpty => handovers.isEmpty && actions.isEmpty;
+  final List<AgentTurn> turns;
+  AgentActivity({required this.handovers, required this.actions, this.turns = const []});
+  bool get isEmpty => handovers.isEmpty && actions.isEmpty && turns.isEmpty;
   factory AgentActivity.fromJson(Map<String, dynamic> j) => AgentActivity(
+        turns: _maps(j['turns']).map(AgentTurn.fromJson).toList(),
         handovers: _maps(j['handovers'])
             .map((h) => AgentHandoverEvent(
                   fromAgent: h['from_agent'] as String? ?? '',
@@ -3156,28 +3233,155 @@ String agentHandoverReason(String reason) => switch (reason) {
   'no_matching_knowledge' || 'insufficient_knowledge' => 'no verified answer',
   'contact_info_received' => 'customer left contact details',
   'handoff' => 'needed a person',
+  'answered' => 'answered',
+  'human_requested' => 'customer asked for a person',
+  'ai_handoff' => 'agent handed over',
+  'request_refused' => 'request refused',
+  'smalltalk' => 'small talk',
+  'api_error' || 'unavailable' => 'AI unavailable',
+  'knowledge_error' => 'knowledge unavailable',
+  _ when reason.startsWith('escalation:') => _escalationLabel(reason.substring(11)),
   _ => reason.replaceAll('_', ' '),
 };
+
+/// Phase 3 observability summary. Cost is only ever an estimate from the
+/// price list; `verifiedCharges` is always unavailable (provider bills are
+/// not connected), and calls with no known price are counted, not guessed.
+class AgentUsageSummary {
+  final int requests;
+  final int failedAttempts;
+  final int totalTokens;
+  final List<({String currency, String amount})> estimatedCost;
+  final int unpricedCalls;
+  final String note;
+  AgentUsageSummary({required this.requests, required this.failedAttempts, required this.totalTokens,
+      required this.estimatedCost, required this.unpricedCalls, required this.note});
+  factory AgentUsageSummary.fromJson(Map<String, dynamic> j) => AgentUsageSummary(
+        requests: (j['requests'] as num?)?.toInt() ?? 0,
+        failedAttempts: (j['failed_attempts'] as num?)?.toInt() ?? 0,
+        totalTokens: (j['total_tokens'] as num?)?.toInt() ?? 0,
+        estimatedCost: _maps(j['estimated_cost'])
+            .map((c) => (currency: c['currency'] as String? ?? '', amount: '${c['amount'] ?? ''}'))
+            .toList(),
+        unpricedCalls: ((j['unpriced_calls'] as num?)?.toInt() ?? 0) + ((j['calls_without_usage_data'] as num?)?.toInt() ?? 0),
+        note: j['note'] as String? ?? '',
+      );
+}
+
+class AgentObservability {
+  final String periodLabel;
+  final int turns;
+  final List<({String agent, String name, int turns, int? avgMs})> agents;
+  final List<({String key, int count})> intents;
+  final List<({String key, int count})> reasons;
+  final List<({String key, int count})> flags;
+  final List<({String fromAgent, String toAgent, String reason, int count})> handovers;
+  final int customerContextTurns;
+  final AgentUsageSummary? usage;
+  final List<String> limitations;
+  AgentObservability({required this.periodLabel, required this.turns, required this.agents, required this.intents,
+      required this.reasons, required this.flags, required this.handovers, required this.customerContextTurns,
+      this.usage, required this.limitations});
+  factory AgentObservability.fromJson(Map<String, dynamic> j) {
+    List<({String key, int count})> counts(Object? v, String key) =>
+        _maps(v).map((m) => (key: '${m[key] ?? ''}', count: (m['count'] as num?)?.toInt() ?? 0)).toList();
+    return AgentObservability(
+      periodLabel: ((j['period'] as Map?)?['label'] as String?) ?? '',
+      turns: (j['turns'] as num?)?.toInt() ?? 0,
+      agents: _maps(j['agents'])
+          .map((a) => (agent: a['agent'] as String? ?? '', name: a['name'] as String? ?? '',
+              turns: (a['turns'] as num?)?.toInt() ?? 0, avgMs: (a['avg_duration_ms'] as num?)?.toInt()))
+          .toList(),
+      intents: counts(j['intents'], 'intent'),
+      reasons: counts(j['selection_reasons'], 'reason'),
+      flags: counts(j['flags'], 'flag'),
+      handovers: _maps(j['handovers'])
+          .map((h) => (fromAgent: h['from_agent'] as String? ?? '', toAgent: h['to_agent'] as String? ?? '',
+              reason: h['reason'] as String? ?? '', count: (h['count'] as num?)?.toInt() ?? 0))
+          .toList(),
+      customerContextTurns: (j['customer_context_turns'] as num?)?.toInt() ?? 0,
+      usage: j['usage'] is Map ? AgentUsageSummary.fromJson((j['usage'] as Map).cast<String, dynamic>()) : null,
+      limitations: ((j['limitations'] as List?) ?? const []).map((l) => '$l').toList(),
+    );
+  }
+}
+
+/// What the customer wanted, in an owner's words (agents/intents.py labels).
+String agentIntentLabel(String label) => switch (label) {
+  'human_request' => 'asked for a person',
+  'complaint' => 'complaint',
+  'support_request' => 'needs help',
+  'cancellation' => 'cancellation',
+  'reservation_change' => 'change a booking',
+  'quote_request' => 'wants a quote',
+  'purchase_intent' => 'wants to buy',
+  'reservation_request' => 'wants to book',
+  'follow_up_request' => 'asked to be contacted',
+  'service_request' => 'needs a service',
+  'comparison' => 'comparing options',
+  'pricing_question' => 'asked about prices',
+  'product_question' => 'asked about products',
+  'contact_details' => 'left contact details',
+  'information' => 'question',
+  'affirmation' => 'said yes',
+  'negation' => 'said no',
+  'greeting' => 'greeting',
+  'thanks' => 'thanks',
+  _ => label.replaceAll('_', ' '),
+};
+
+String _escalationLabel(String code) => switch (code) {
+  'safety' => 'safety concern',
+  'financial' => 'money dispute',
+  'repeated_dissatisfaction' => 'repeated complaint',
+  'unresolved' => 'not resolved',
+  'complaint' => 'your complaints rule',
+  _ => code.replaceAll('_', ' '),
+};
+
+/// Why an agent answered a turn (orchestrator Selection.reason).
+String agentSelectionLabel(String reason) {
+  if (reason == 'asked') return 'asked directly';
+  if (reason == 'kept') return 'stayed with the same agent';
+  if (reason == 'low_confidence') return 'unsure, so no change';
+  if (reason == 'agent_disabled') return 'better agent is off';
+  if (reason == 'blocked:limit') return 'handover limit reached';
+  if (reason == 'blocked:no_reversal') return 'no hand-back';
+  if (reason.startsWith('handover:')) return 'handed over: ${agentHandoverReason(reason.substring(9))}';
+  if (reason.startsWith('to_human:')) return 'to your team: ${_escalationLabel(reason.substring(9))}';
+  return reason.replaceAll('_', ' ');
+}
+
+String agentFlagLabel(String flag) {
+  if (flag == 'recorded_by_rules') return 'details recorded by rules';
+  if (flag == 'unverified_numbers') return 'number not found in records';
+  if (flag.startsWith('handover_blocked:')) return 'handover blocked';
+  return flag.replaceAll('_', ' ');
+}
 
 class AgentFact {
   final String tool;
   final String status;
   final String summary;
-  AgentFact({required this.tool, required this.status, required this.summary});
+  final String scope; // whose view the figures cover (Phase 3 meta)
+  AgentFact({required this.tool, required this.status, required this.summary, this.scope = ''});
 }
 
 class AgentAnswer {
   final String reply;
   final List<AgentFact> facts;
   final int waitingForApproval;
-  AgentAnswer({required this.reply, required this.facts, required this.waitingForApproval});
+  final List<String> unverifiedNumbers; // numbers in the reply found in none of the records used
+  AgentAnswer({required this.reply, required this.facts, required this.waitingForApproval,
+      this.unverifiedNumbers = const []});
   factory AgentAnswer.fromJson(Map<String, dynamic> j) => AgentAnswer(
         reply: j['reply'] as String? ?? '',
         facts: _maps(j['facts'])
             .map((f) => AgentFact(tool: f['tool'] as String? ?? '', status: f['status'] as String? ?? '',
-                summary: f['summary'] as String? ?? ''))
+                summary: f['summary'] as String? ?? '', scope: ((f['meta'] as Map?)?['scope'] as String?) ?? ''))
             .toList(),
         waitingForApproval: (j['actions_waiting_for_approval'] as num?)?.toInt() ?? 0,
+        unverifiedNumbers: ((j['unverified_numbers'] as List?) ?? const []).map((n) => '$n').toList(),
       );
 }
 

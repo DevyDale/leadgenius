@@ -37,13 +37,13 @@ Map<String, dynamic> teamJson({bool canManage = true, bool salesOn = false}) => 
   ],
 };
 
-Map<String, dynamic> perfJson() => {
+Map<String, dynamic> perfJson({bool memberView = false}) => {
   'days': 30,
   'agents': [
     {'agent': 'receptionist', 'audience': 'CUSTOMER', 'conversations': 4, 'answered': 3, 'resolved': 2, 'escalations': 1,
      'leads_captured': 2, 'handovers_in': 0,
      'tool_executions': {'completed': 5, 'failed': 0, 'awaiting_approval': 1, 'rejected': 0},
-     'ai_usage': {'requests': 9}},
+     'ai_usage': memberView ? null : {'requests': 9}},
   ],
   'definitions': {'resolved': 'Answered, never handed to a person, quiet for 24 hours.'},
 };
@@ -206,7 +206,8 @@ void main() {
       await tester.pumpWidget(host(const AgentsScreen(businessId: 5, businessName: 'Bistro')));
       await tester.pumpAndSettle();
       expect(tester.widgetList<Switch>(find.byType(Switch)).every((s) => s.onChanged == null), isTrue);
-      expect(find.text('Recent agent activity'), findsNothing);
+      expect(find.text('Agent activity'), findsNothing);
+      expect(find.text('AI requests'), findsNothing);                // members are not shown AI usage
       await tester.enterText(find.widgetWithText(TextField, 'e.g. Which leads need attention today?'), 'How many leads?');
       await tester.tap(find.byTooltip('Ask'));
       await tester.pumpAndSettle();
@@ -214,7 +215,7 @@ void main() {
       requests.add(req);
       final path = req.url.path;
       if (path.endsWith('/agents/') && req.method == 'GET') return http.Response(jsonEncode(teamJson(canManage: false)), 200);
-      if (path.endsWith('/agents/performance/')) return http.Response(jsonEncode(perfJson()), 200);
+      if (path.endsWith('/agents/performance/')) return http.Response(jsonEncode(perfJson(memberView: true)), 200);
       if (path.endsWith('/agents/assistant/ask/')) {
         return http.Response(jsonEncode({
           'agent': 'assistant', 'reply': '**Leads:** 3',
