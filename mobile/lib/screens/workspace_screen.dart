@@ -9,6 +9,8 @@ import '../widgets/dashboard_widgets.dart';
 import 'campaigns_screen.dart';
 import 'chatbot_screen.dart';
 import 'customers_screen.dart';
+import 'follow_ups_screen.dart';
+import 'sales_screen.dart';
 import 'install_screen.dart';
 import 'knowledge_screen.dart';
 import 'meetings_screen.dart';
@@ -117,6 +119,32 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
           detail: 'Only verified details count as confirmed',
           color: LGColors.purple,
           onTap: () => _push(context, CustomersScreen(businessId: businessId)),
+        ),
+      );
+    }
+    if (ws.shows('sales')) {
+      final title = ws.label('sales', 'Sales');
+      add(
+        _WorkspaceTile(
+          icon: Icons.handshake_outlined,
+          title: title,
+          description: 'Deals by stage: move them on, mark them won or lost, and see the sales report.',
+          detail: 'Values are estimates until a deal is won',
+          color: LGColors.cyan,
+          onTap: () => _push(context, SalesScreen(businessId: businessId, title: title)),
+        ),
+      );
+    }
+    if (ws.shows('follow_ups')) {
+      final title = ws.label('follow_ups', 'Follow-ups');
+      add(
+        _WorkspaceTile(
+          icon: Icons.alarm_on_rounded,
+          title: title,
+          description: 'Calls, emails and check-ins that are due, with reminders when they slip.',
+          detail: 'Overdue, today and upcoming',
+          color: LGColors.pink,
+          onTap: () => _push(context, FollowUpsScreen(businessId: businessId, title: title)),
         ),
       );
     }

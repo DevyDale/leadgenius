@@ -2,6 +2,8 @@
 // /api/receptionist/businesses/{id}/customers/. Every rule (scope, roles,
 // verification, consent) is decided by Django; these are plain views of it.
 
+import 'crm_models.dart';
+
 String _s(Object? v) => v == null ? '' : '$v';
 int _i(Object? v) => v is int ? v : int.tryParse('${v ?? ''}') ?? 0;
 List<Map<String, dynamic>> _list(Object? v) => v is List
@@ -117,7 +119,8 @@ class CustomerDetail {
   final List<CustomerNoteInfo> notes;
   final List<ConsentInfo> consent;
   final bool marketingAllowed, serviceAllowed, canManage;
-  final int conversations, leads, duplicates;
+  final int conversations, leads, duplicates, openFollowUps;
+  final List<CustomerDealSummary> deals;
   CustomerDetail.fromJson(Map<String, dynamic> j)
     : summary = CustomerSummary.fromJson(j),
       contacts = _list(
@@ -131,7 +134,9 @@ class CustomerDetail {
       canManage = j['can_manage'] == true,
       conversations = _i((j['counts'] as Map?)?['conversations']),
       leads = _i((j['counts'] as Map?)?['leads']),
-      duplicates = (j['duplicates'] as List? ?? const []).length;
+      duplicates = (j['duplicates'] as List? ?? const []).length,
+      deals = _list(j['deals']).map(CustomerDealSummary.fromJson).toList(),
+      openFollowUps = _i(j['open_follow_ups']);
 }
 
 class CustomerTimelineItem {

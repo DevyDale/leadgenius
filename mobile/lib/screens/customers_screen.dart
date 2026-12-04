@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../services/api_client.dart';
 import '../services/dashboard_api.dart';
 import '../theme.dart';
+import 'sales_screen.dart';
 
 String _errorText(Object e, String fallback) =>
     e is ApiException ? e.message : fallback;
@@ -751,6 +752,41 @@ class _CustomerDetailScreenState extends State<CustomerDetailScreen> {
                   ),
                 ],
               ),
+              if (d.deals.isNotEmpty || d.openFollowUps > 0)
+                _Section(
+                  title: 'Deals',
+                  subtitle: d.openFollowUps > 0
+                      ? '${d.openFollowUps} open follow-up${d.openFollowUps == 1 ? '' : 's'} for this customer.'
+                      : null,
+                  children: [
+                    for (final deal in d.deals)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        onTap: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => DealDetailScreen(businessId: widget.businessId, dealId: deal.id),
+                          ),
+                        ),
+                        title: Text(deal.title, style: LGText.inter(size: 14, weight: FontWeight.w600)),
+                        subtitle: Text(
+                          [
+                            deal.stage,
+                            if (deal.estimatedValue != null)
+                              '${formatMoney(deal.estimatedValue, deal.currency)} (estimate)',
+                          ].join(' · '),
+                          style: LGText.inter(size: 12, color: LGColors.textMuted),
+                        ),
+                        trailing: _pill(
+                          deal.status == 'WON' ? 'Won' : deal.status == 'LOST' ? 'Lost' : 'Open',
+                          deal.status == 'WON'
+                              ? LGColors.green
+                              : deal.status == 'LOST'
+                              ? LGColors.danger
+                              : LGColors.cyan,
+                        ),
+                      ),
+                  ],
+                ),
               _Section(
                 title: 'Internal notes',
                 subtitle:

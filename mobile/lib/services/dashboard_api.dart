@@ -9,9 +9,11 @@ import 'package:http/http.dart' as http;
 
 import 'api_client.dart';
 import 'navigation.dart';
+import 'crm_models.dart';
 import 'customer_models.dart';
 import 'platform_models.dart';
 
+export 'crm_models.dart';
 export 'customer_models.dart';
 export 'platform_models.dart';
 import 'session.dart';
@@ -2419,6 +2421,98 @@ class DashboardApi {
           {required String purpose, required String status, String channel = 'ANY', String evidence = ''}) =>
       _send('POST', _cu(businessId, '$id/consents/'), 'Could not record consent.',
           body: {'purpose': purpose, 'status': status, 'channel': channel, 'evidence': evidence}, ok: {201});
+
+  // ── Sales and follow-ups (LeadGenius 3.0 Phase 2, docs/CRM.md) ────────────
+
+  String _qs(Map<String, String> params) {
+    final kept = params.entries.where((e) => e.value.isNotEmpty);
+    return kept.isEmpty ? '' : '?${kept.map((e) => '${e.key}=${Uri.encodeQueryComponent(e.value)}').join('&')}';
+  }
+
+  Future<CrmOverview> crmOverview(int businessId) async =>
+      CrmOverview.fromJson(await _send('GET', '${_biz(businessId)}/crm/overview/', 'Could not load sales.'));
+
+  Future<DealBoard> dealBoard(int businessId, int pipelineId, {String assigned = ''}) async =>
+      DealBoard.fromJson(await _send('GET',
+          '${_biz(businessId)}/deals/${_qs({'view': 'board', 'pipeline': '$pipelineId', 'assigned': assigned})}',
+          'Could not load deals.'));
+
+  Future<Deal> deal(int businessId, int dealId) async =>
+      Deal.fromJson(await _send('GET', '${_biz(businessId)}/deals/$dealId/', 'Could not open that deal.'));
+
+  Future<Deal> createDeal(int businessId, Map<String, dynamic> fields) async =>
+      Deal.fromJson(await _send('POST', '${_biz(businessId)}/deals/', 'Could not create the deal.',
+          body: fields, ok: {201}));
+
+  /// [version] is the deal's version when it was opened: the server refuses
+  /// the save if someone else changed the deal since (409, "stale").
+  Future<Deal> updateDeal(int businessId, int dealId, int version, Map<String, dynamic> fields) async =>
+      Deal.fromJson(await _send('PATCH', '${_biz(businessId)}/deals/$dealId/', 'Could not save the deal.',
+          body: {...fields, 'version': version}));
+
+  Future<void> moveDeal(int businessId, int dealId, int stageId, {required int fromStage}) =>
+      _send('POST', '${_biz(businessId)}/deals/$dealId/move/', 'Could not move the deal.',
+          body: {'stage': stageId, 'from_stage': fromStage});
+
+  Future<void> winDeal(int businessId, int dealId, {String wonValue = '', String note = ''}) =>
+      _send('POST', '${_biz(businessId)}/deals/$dealId/win/', 'Could not mark the deal won.',
+          body: {if (wonValue.trim().isNotEmpty) 'won_value': wonValue.trim(), 'note': note});
+
+  Future<void> loseDeal(int businessId, int dealId, {required int reasonId, String note = ''}) =>
+      _send('POST', '${_biz(businessId)}/deals/$dealId/lose/', 'Could not mark the deal lost.',
+          body: {'reason': reasonId, 'note': note});
+
+  Future<void> reopenDeal(int businessId, int dealId) =>
+      _send('POST', '${_biz(businessId)}/deals/$dealId/reopen/', 'Could not reopen the deal.', body: const {});
+
+  Future<void> addDealNote(int businessId, int dealId, String text, {String kind = 'NOTE'}) =>
+      _send('POST', '${_biz(businessId)}/deals/$dealId/notes/', 'Could not add that.',
+          body: {'text': text, 'kind': kind}, ok: {201});
+
+  Future<LeadConversion> convertLead(int businessId, int leadId) async {
+    final data = await _send('POST', '${_biz(businessId)}/leads/$leadId/convert/',
+        'Could not turn this lead into a deal.', body: const {}, ok: {201, 409});
+    if (data['code'] == 'already_converted' && data['deal_id'] is int) {
+      return LeadConversion(data['deal_id'] as int, alreadyConverted: true);
+    }
+    if (data['id'] is int) return LeadConversion(data['id'] as int);
+    throw ApiException('${data['error'] ?? 'Could not turn this lead into a deal.'}');
+  }
+
+  Future<FollowUpPage> followUps(int businessId, {String view = 'overdue', String assigned = '', int page = 1}) async =>
+      FollowUpPage.fromJson(await _send('GET',
+          '${_biz(businessId)}/follow-ups/${_qs({'view': view, 'assigned': assigned, 'page': '$page', 'page_size': '25'})}',
+          'Could not load follow-ups.'));
+
+  Future<FollowUpItem> createFollowUp(int businessId,
+          {required String title, required DateTime dueAt, int? dealId, String kind = 'TASK'}) async =>
+      FollowUpItem.fromJson(await _send('POST', '${_biz(businessId)}/follow-ups/', 'Could not add the follow-up.',
+          body: {'title': title, 'due_at': dueAt.toUtc().toIso8601String(), 'kind': kind, 'deal': ?dealId},
+          ok: {201}));
+
+  Future<void> completeFollowUp(int businessId, int followUpId,
+      {String notes = '', String nextTitle = '', DateTime? nextDue}) =>
+      _send('POST', '${_biz(businessId)}/follow-ups/$followUpId/complete/', 'Could not complete it.', body: {
+        'notes': notes,
+        if (nextDue != null) 'next': {'title': nextTitle, 'due_at': nextDue.toUtc().toIso8601String()},
+      });
+
+  Future<void> rescheduleFollowUp(int businessId, int followUpId, DateTime dueAt) =>
+      _send('PATCH', '${_biz(businessId)}/follow-ups/$followUpId/', 'Could not reschedule it.',
+          body: {'due_at': dueAt.toUtc().toIso8601String()});
+
+  Future<void> cancelFollowUp(int businessId, int followUpId) =>
+      _send('POST', '${_biz(businessId)}/follow-ups/$followUpId/cancel/', 'Could not cancel it.', body: const {});
+
+  Future<CrmAlerts> crmAlerts(int businessId) async =>
+      CrmAlerts.fromJson(await _send('GET', '${_biz(businessId)}/crm/alerts/', 'Could not load alerts.'));
+
+  Future<void> markCrmAlertsRead(int businessId) =>
+      _send('POST', '${_biz(businessId)}/crm/alerts/', 'Could not update alerts.', body: {'all': true});
+
+  Future<SalesReport> salesReport(int businessId, {String start = '', String end = ''}) async =>
+      SalesReport.fromJson(await _send('GET', '${_biz(businessId)}/reports/sales/${_qs({'start': start, 'end': end})}',
+          'Could not calculate the report.'));
 
   Future<List<DashboardWidgetData>> dashboardWidgets(int businessId) async {
     final data = await _send('GET', '${_biz(businessId)}/dashboard/', 'Could not load your dashboard.');

@@ -7,11 +7,13 @@ import 'package:leadgenius_mobile/widgets/app_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../services/api_client.dart';
 import '../services/dashboard_api.dart';
 import '../services/session.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import 'notifications_screen.dart';
+import 'sales_screen.dart';
 import '../widgets/dashboard_widgets.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
@@ -594,6 +596,42 @@ class _LeadEditSheetState extends State<LeadEditSheet> {
     });
   }
 
+  bool _converting = false;
+  String? _convertError;
+
+  /// Turns the lead into a sales deal (once: a converted lead opens its
+  /// existing deal). The lead and its conversation are left as they are.
+  Future<void> _convert() async {
+    setState(() {
+      _converting = true;
+      _convertError = null;
+    });
+    try {
+      final result = await DashboardApi.instance.convertLead(widget.businessId, widget.lead.id);
+      if (!mounted) return;
+      final navigator = Navigator.of(context);
+      navigator.pop();
+      widget.onSaved();
+      navigator.push(
+        MaterialPageRoute(
+          builder: (_) => DealDetailScreen(
+            businessId: widget.businessId,
+            dealId: result.dealId,
+            initialMessage: result.alreadyConverted
+                ? 'This lead is already a deal.'
+                : 'Deal created from the lead. The lead and its conversation are unchanged.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _convertError = e is ApiException ? e.message : 'Could not turn this lead into a deal.');
+      }
+    } finally {
+      if (mounted) setState(() => _converting = false);
+    }
+  }
+
   Future<void> _save() async {
     setState(() => _saving = true);
     try {
@@ -757,6 +795,20 @@ class _LeadEditSheetState extends State<LeadEditSheet> {
             loading: _saving,
             onPressed: _save,
           ),
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: _converting ? null : _convert,
+            icon: const Icon(Icons.handshake_outlined),
+            label: const Text('Turn into a deal'),
+          ),
+          if (_convertError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                _convertError!,
+                style: LGText.inter(size: 12, color: LGColors.danger),
+              ),
+            ),
         ],
       ),
         ),
