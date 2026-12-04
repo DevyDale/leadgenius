@@ -110,6 +110,15 @@ class Business(models.Model):
     # existing receptionists keep answering exactly as before.
     ai_actions_enabled = models.BooleanField(
         default=False, help_text="Let the AI receptionist take approved actions (capture leads, request appointments, hand off).")
+    # Phase 3 (docs/AGENT_INTELLIGENCE.md): what customer-facing AI may use
+    # from a returning customer's profile. Staff-facing agents always follow
+    # the asking person's own access instead.
+    AI_CUSTOMER_CONTEXT_CHOICES = [
+        ('OFF', 'Do not use customer profiles in customer conversations'),
+        ('PREFERENCES', "Use a returning customer's own stated and confirmed preferences"),
+    ]
+    ai_customer_context = models.CharField(max_length=12, choices=AI_CUSTOMER_CONTEXT_CHOICES, default='PREFERENCES',
+                                           db_default='PREFERENCES')
     # Milestone 5 (docs/AGENTS.md): which industry template applies, and the
     # template's profile answers (validated by receptionist/agents/industries.py).
     industry = models.CharField(max_length=30, default='general', db_default='general')
@@ -957,6 +966,9 @@ class AgentSetting(models.Model):
                                     help_text="Extra guidance from the business. Cannot override safety rules.")
     tools = models.JSONField(null=True, blank=True, help_text="Subset of the agent's tools; null = the agent's defaults.")
     escalation = models.JSONField(default=dict, blank=True, help_text="Toggles for the agent's configurable escalation rules.")
+    # Phase 3: agent-specific options, validated by the agent's own module
+    # (e.g. the sales agent's qualification fields, agents/qualification.py).
+    options = models.JSONField(default=dict, blank=True, db_default=models.Value({}, output_field=models.JSONField()))
     updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                                    related_name='+')
     updated_at = models.DateTimeField(auto_now=True)
@@ -978,6 +990,42 @@ class AgentHandover(models.Model):
     class Meta:
         ordering = ['created_at']
         indexes = [models.Index(fields=['business', 'created_at'], name='agent_handover_business')]
+
+
+class AgentActivity(models.Model):
+    """One agent turn (Phase 3, docs/AGENT_INTELLIGENCE.md): which agent
+    answered, the detected intent, why that agent was chosen, what happened,
+    which tools ran and what customer context was used. Records decisions,
+    never the model's reasoning or the system instructions."""
+    KIND_CHOICES = [('CUSTOMER', 'Customer conversation'), ('STAFF', 'Team question')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='agent_activities')
+    kind = models.CharField(max_length=10, choices=KIND_CHOICES)
+    agent = models.CharField(max_length=40)
+    conversation = models.ForeignKey(ChatConversation, null=True, blank=True, on_delete=models.CASCADE,
+                                     related_name='agent_activities')
+    customer = models.ForeignKey('Customer', null=True, blank=True, on_delete=models.SET_NULL,
+                                 related_name='agent_activities')
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                             related_name='+', help_text='The team member who asked (staff agents).')
+    business_location = models.ForeignKey('BusinessLocation', null=True, blank=True, on_delete=models.SET_NULL,
+                                          related_name='+')
+    department = models.ForeignKey('Department', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    intent = models.CharField(max_length=40, blank=True)
+    intent_confidence = models.FloatField(null=True, blank=True)
+    intents = models.JSONField(default=list, blank=True)
+    selection = models.CharField(max_length=60, blank=True, help_text='Why this agent answered, e.g. kept, handover:purchase_intent.')
+    outcome = models.CharField(max_length=40, blank=True)
+    tier = models.CharField(max_length=20, blank=True)
+    tools = models.JSONField(default=list, blank=True, help_text='[{tool, status}] for this turn.')
+    customer_context = models.JSONField(default=dict, blank=True, help_text='What customer context was used (ids and basis only).')
+    flags = models.JSONField(default=list, blank=True, help_text='Quality flags, e.g. unverified_numbers.')
+    duration_ms = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
+        indexes = [models.Index(fields=['business', '-created_at'], name='agent_activity_recent'),
+                   models.Index(fields=['business', 'agent', '-created_at'], name='agent_activity_agent')]
 
 
 # ── Milestone 6: business platform foundation (docs/PLATFORM.md) ──────────

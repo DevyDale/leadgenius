@@ -286,7 +286,8 @@ def _refused_request_reply(execution, persona, business, evidence):
 def _agent_instructions(selection):
     if selection is None:
         return ''
-    return ' '.join(filter(None, [selection.agent.instructions(), selection.handover_instruction()]))
+    return ' '.join(filter(None, [selection.agent.instructions(), selection.handover_instruction(),
+                                  selection.customer_instructions]))
 
 
 def answer_question(business, persona, message, history=None, include_unapproved=False, conversation=None):
@@ -301,10 +302,24 @@ def answer_question(business, persona, message, history=None, include_unapproved
     from .agents import orchestrator
 
     selection = orchestrator.select(business, conversation, message)
+    customer_context = None
+    if conversation is not None:
+        # Phase 3: what this returning customer told the business before
+        # (customers/ai_context.py decides what is allowed). A failure here
+        # must never stop the reply.
+        try:
+            from .customers import ai_context
+            customer_context = ai_context.customer_facing(conversation)
+            selection.customer_instructions = ai_context.customer_facing_instructions(customer_context)
+        except Exception:
+            logger.exception('Customer context failed for conversation %s', conversation.pk)
+            customer_context = None
     with ai_usage.agent_scope(selection.agent.id):
         result = _answer(business, persona, message, history, include_unapproved, conversation, selection)
     result['agent'] = selection.agent.id
     result['handover'] = selection.handover
+    result['customer_context'] = ({'customer_id': customer_context['customer_id'], 'basis': customer_context['basis'],
+                                   'memory_ids': customer_context['memory_ids']} if customer_context else {})
     return result
 
 

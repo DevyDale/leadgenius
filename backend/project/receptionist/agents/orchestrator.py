@@ -51,6 +51,7 @@ class Selection:
     handover: tuple = None        # (from_agent, to_agent, reason) when the agent changes this message
     to_human: str = ''            # an escalation rule says a person must take over
     blocked: str = ''             # why a handover was not made (limit / no_reversal), for diagnostics
+    customer_instructions: str = ''  # Phase 3: the returning customer's context block, if any
 
     def handover_instruction(self):
         if not self.handover:

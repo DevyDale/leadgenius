@@ -85,7 +85,7 @@ register(AgentSpec(
     'assistant_answer',
     ('list_leads_needing_attention', 'list_follow_ups', 'list_deals', 'get_deal', 'get_lead',
      'get_interaction_history', 'add_lead_note', 'create_follow_up_task', 'notify_team_member', 'assign_lead',
-     'create_deal_from_lead', 'move_deal_stage'),
+     'create_deal_from_lead', 'move_deal_stage', 'find_customers', 'get_customer_profile'),
 ))
 
 register(AgentSpec(
@@ -103,5 +103,5 @@ register(AgentSpec(
     'assistant_answer',
     ('get_business_summary', 'get_sales_summary', 'list_deals', 'get_deal', 'list_follow_ups',
      'list_leads_needing_attention', 'list_recent_requests', 'list_pending_approvals', 'list_unanswered_questions',
-     'get_lead', 'get_interaction_history', 'create_follow_up_task'),
+     'get_lead', 'get_interaction_history', 'create_follow_up_task', 'find_customers', 'get_customer_profile'),
 ))

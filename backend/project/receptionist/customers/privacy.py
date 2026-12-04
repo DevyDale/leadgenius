@@ -131,6 +131,11 @@ def erase(customer, user):
     DealActivity.objects.filter(deal__customer=customer).update(detail={})
     FollowUp.objects.filter(customer=customer).update(title='Follow-up', description='', completion_notes='')
     counts['deals_anonymised'] = deals.count()
+    # Phase 3: agent activity keeps its counts but loses the link and the
+    # ids of the memories that were used (the memories themselves are gone).
+    from ..models import AgentActivity
+    counts['agent_activity_detached'] = AgentActivity.objects.filter(customer=customer).update(
+        customer=None, customer_context={})
     customer.display_name, customer.tags, customer.status = '', [], 'ERASED'
     customer.preferred_channel = ''
     customer.save(update_fields=['display_name', 'tags', 'status', 'preferred_channel', 'updated_at'])

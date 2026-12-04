@@ -105,6 +105,9 @@ TOOL_CAPABILITY = {
     'move_deal_stage': 'deal_management',
     'list_follow_ups': 'follow_ups',
     'get_qualification_gaps': 'ai_sales_agent',
+    # Phase 3 (docs/AGENT_INTELLIGENCE.md)
+    'find_customers': 'customer_management',
+    'get_customer_profile': 'customer_management',
 }
 
 
