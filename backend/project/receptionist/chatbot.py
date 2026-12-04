@@ -104,8 +104,13 @@ def recommend_next_action(urgency, has_phone, has_email):
 
 
 def _wants_human(text):
+    """A clear request for a person. Phase 3: negation-aware, so "I don't
+    need a human" is not one (agents/intents.py)."""
+    from .agents import intents
     t = text.lower()
-    return any(phrase in t for phrase in HUMAN_REQUEST_PHRASES)
+    if any(phrase in t for phrase in HUMAN_REQUEST_PHRASES):
+        return 'human_request' not in {i.label for i in intents.classify(text).negated}
+    return intents.wants_human(text)
 
 
 def _looks_like_contact_info(text):
@@ -301,7 +306,7 @@ def answer_question(business, persona, message, history=None, include_unapproved
     to persist. With only the receptionist enabled, behaviour is unchanged."""
     from .agents import orchestrator
 
-    selection = orchestrator.select(business, conversation, message)
+    selection = orchestrator.select(business, conversation, message, history=history)
     customer_context = None
     if conversation is not None:
         # Phase 3: what this returning customer told the business before
@@ -318,6 +323,7 @@ def answer_question(business, persona, message, history=None, include_unapproved
         result = _answer(business, persona, message, history, include_unapproved, conversation, selection)
     result['agent'] = selection.agent.id
     result['handover'] = selection.handover
+    result['selection'] = {'reason': selection.reason, 'blocked': selection.blocked, **selection.intent_summary()}
     result['customer_context'] = ({'customer_id': customer_context['customer_id'], 'basis': customer_context['basis'],
                                    'memory_ids': customer_context['memory_ids']} if customer_context else {})
     return result

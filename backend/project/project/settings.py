@@ -355,6 +355,11 @@ CELERY_RESULT_SERIALIZER = "json"
 CELERY_ACCEPT_CONTENT = ["json"]
 # LeadGenius 3.0 Phase 2 (docs/CRM.md): follow-up alerts. Plain schedule
 # entries; django_celery_beat's DatabaseScheduler (if used) imports them too.
+# Phase 3 (docs/AGENT_INTELLIGENCE.md): ask a fast model about customer
+# messages the deterministic intent rules could not classify. Off by
+# default so every chat turn stays a single model call.
+AI_INTENT_MODEL_FALLBACK = os.environ.get('AI_INTENT_MODEL_FALLBACK', 'false').lower() in ('1', 'true', 'yes')
+
 CELERY_BEAT_SCHEDULE = {
     "crm-follow-up-alerts": {"task": "receptionist.tasks.crm_follow_up_alerts", "schedule": 300.0},
     "crm-daily-summaries": {"task": "receptionist.tasks.crm_daily_summaries", "schedule": 3600.0},

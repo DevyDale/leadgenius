@@ -12,32 +12,22 @@ no extra AI call, before the reply is generated.
   the receiving agent is told why it took over and to continue naturally.
 
 The decision is persisted by chatbot.route_and_respond (phase 3) as
-ChatConversation.active_agent plus an AgentHandover row.
+ChatConversation.active_agent plus an AgentHandover row, and the intent and
+reason per turn as an AgentActivity row (Phase 3).
 """
-import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from . import config
+from . import config, intents as intent_rules
 
 DEFAULT_AGENT = 'receptionist'
 MAX_HANDOVERS = 3
+HISTORY_TURNS = 6
 
-# Deterministic, auditable keyword rules (no AI call). They are deliberately
-# conservative: a missed hand-over leaves the receptionist answering, which is
-# safe; a false one only changes which agent's instructions shape the reply.
-_PROBLEM = re.compile(
-    r"(\bproblem\b|\bissue\b|broken|not working|doesn'?t work|\bcomplain|\brefund|\bwrong (order|item|dish|food)\b|"
-    r"\b(was|were|came|arrived)\b[^.?!]{0,30}\b(late|cold|stale|burnt|raw|spoil(ed|t))\b|"
-    r"\b(an?|\d+) (hour|hours|minutes?) late\b|still waiting|never arrived|\bmissing\b|damaged|undercooked|"
-    r"\bcold food\b|\brude\b|disappointed|\b(not|wasn'?t|isn'?t) happy\b|unhappy|terrible|awful|"
-    r"bad experience|food poisoning|got sick|faulty|charged twice|overcharged)", re.I)
-_PURCHASE = re.compile(
-    r"(\b(buy|purchase|quote|quotation|pricing|package|budget|bulk|wholesale|catering|sign up|subscribe|"
-    r"interested in buying|price for \d+)\b|"
-    r"\bhow much (would|will|does|do) (it|that|this|they) cost\b|\bwhat (would|will) (it|that|this) cost\b|"
-    r"\bcost (us|me)\b|\b(order|ordering)\b[^.?!]{0,60}\b(for|of) (\d+|twenty|thirty|forty|fifty|a hundred) "
-    r"(people|guests|persons|pax)\b|\b(office|corporate|company|birthday|wedding) (party|event|function|lunch)\b)",
-    re.I)
+# Phase 3: the intent comes from agents/intents.py (rules with negation,
+# typo tolerance, short-reply context and industry patterns; an optional
+# fast-model fallback). Only intents at or above ROUTE_THRESHOLD move a
+# conversation; a model's guess is capped below ACTION_THRESHOLD and never
+# sends a conversation to a person on its own.
 
 REASON_TEXT = {
     'problem_reported': 'the customer reported a problem',
@@ -52,6 +42,8 @@ class Selection:
     to_human: str = ''            # an escalation rule says a person must take over
     blocked: str = ''             # why a handover was not made (limit / no_reversal), for diagnostics
     customer_instructions: str = ''  # Phase 3: the returning customer's context block, if any
+    intent: object = None         # Phase 3: agents.intents.IntentResult
+    reason: str = ''              # Phase 3: why this agent answers (recorded per turn, no chain-of-thought)
 
     def handover_instruction(self):
         if not self.handover:
@@ -59,40 +51,75 @@ class Selection:
         return (f"The conversation has just moved to you because {REASON_TEXT.get(self.handover[2], 'it needed you')}. "
                 "Continue it naturally: do not greet the customer again or introduce yourself as someone new.")
 
+    def intent_summary(self):
+        if self.intent is None:
+            return {'label': '', 'confidence': 0.0, 'source': '', 'intents': []}
+        return {'label': self.intent.label, 'confidence': round(self.intent.confidence, 2),
+                'source': self.intent.source, 'intents': self.intent.as_list()}
 
-def intent(message):
-    text = message or ''
-    if _PROBLEM.search(text):
+
+def _kind(result, threshold=intent_rules.ROUTE_THRESHOLD):
+    if result.any_of(intent_rules.PROBLEM_LABELS, threshold):
         return 'problem'
-    if _PURCHASE.search(text):
+    if result.any_of(intent_rules.SALES_LABELS, threshold):
         return 'purchase'
     return ''
 
 
-def select(business, conversation, message):
+def intent(message):
+    """Legacy summary of the rules: 'problem', 'purchase' or ''."""
+    return _kind(intent_rules.classify(message))
+
+
+def _history(conversation, message):
+    if conversation is None or not getattr(conversation, 'pk', None):
+        return []
+    from ..models import ChatMessage
+    rows = list(ChatMessage.objects.filter(conversation=conversation, role__in=('VISITOR', 'ASSISTANT'))
+                .order_by('-created_at', '-id').values_list('role', 'text')[:HISTORY_TURNS])
+    history = [{'role': 'user' if role == 'VISITOR' else 'assistant', 'content': text} for role, text in reversed(rows)]
+    # The message being answered may already be stored as the last row.
+    if history and history[-1]['role'] == 'user' and history[-1]['content'].strip() == (message or '').strip():
+        history.pop()
+    return history
+
+
+def select(business, conversation, message, history=None):
     from ..models import AgentHandover
+    from .industries import template_for
 
     current_id = (getattr(conversation, 'active_agent', '') or DEFAULT_AGENT) if conversation is not None else DEFAULT_AGENT
     current = config.effective(business, current_id)
     if current is None or not current.enabled or current.spec.audience != 'CUSTOMER':
         current_id, current = DEFAULT_AGENT, config.effective(business, DEFAULT_AGENT)
-    kind = intent(message)
+    if history is None:
+        history = _history(conversation, message)
+    result = intent_rules.detect(message, history, business, template_for(business).intent_patterns)
+
+    def keep(reason, **extra):
+        return Selection(current, intent=result, reason=reason, **extra)
+
+    kind = _kind(result)
     if kind == 'problem':
         support = config.effective(business, 'support')
-        if support.enabled and support.escalation.get('complaints_to_human'):
-            return Selection(current, to_human='complaint')
+        # A person takes over on the rules' evidence only, never on a model guess.
+        if support.enabled and support.escalation.get('complaints_to_human') and result.source != 'model':
+            return keep('to_human:complaint', to_human='complaint')
     target_id = {'problem': 'support', 'purchase': 'sales'}.get(kind)
-    if not target_id or target_id == current_id:
-        return Selection(current)
+    if not target_id:
+        low = result.intents and result.confidence < intent_rules.ROUTE_THRESHOLD and result.label != 'information'
+        return keep('low_confidence' if low else 'kept')
+    if target_id == current_id:
+        return keep('kept')
     target = config.effective(business, target_id)
     if target is None or not target.enabled:
-        return Selection(current)
-    if conversation is not None:
+        return keep('agent_disabled')
+    if conversation is not None and getattr(conversation, 'pk', None):
         handovers = AgentHandover.objects.filter(conversation=conversation).exclude(to_agent='human')
         if handovers.count() >= MAX_HANDOVERS:
-            return Selection(current, blocked='limit')
+            return keep('blocked:limit', blocked='limit')
         last = handovers.order_by('-created_at', '-id').values_list('from_agent', 'to_agent').first()
         if last == (target_id, current_id):
-            return Selection(current, blocked='no_reversal')
+            return keep('blocked:no_reversal', blocked='no_reversal')
     reason = 'problem_reported' if kind == 'problem' else 'purchase_intent'
-    return Selection(target, handover=(current_id, target_id, reason))
+    return Selection(target, handover=(current_id, target_id, reason), intent=result, reason=f'handover:{reason}')

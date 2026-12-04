@@ -258,6 +258,13 @@ TASK_PROFILES = {
         'Answering your team\'s questions about leads, follow-ups and activity from your own records.',
         'receptionist_chat', 'RECEPTIONIST_FAST_MODEL', realtime=True, deadline_seconds=25, max_retries_same_model=0,
         requires=('tool_calling',)),
+    # Phase 3 (docs/AGENT_INTELLIGENCE.md): optional second opinion on what a
+    # customer wants, only when the deterministic rules found nothing
+    # (settings.AI_INTENT_MODEL_FALLBACK, off by default). Short and fast.
+    'intent_classification': TaskProfile(
+        'intent_classification', 'Understanding what customers want',
+        'A quick check of unclear customer messages, so the right agent answers.',
+        'receptionist_chat', 'RECEPTIONIST_FAST_MODEL', realtime=True, deadline_seconds=6, max_retries_same_model=0),
 }
 
 # The original workload names map to a task, so existing callers keep working.

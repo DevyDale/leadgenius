@@ -1,14 +1,19 @@
 """Phase 3: agent intelligence (docs/AGENT_INTELLIGENCE.md)."""
+import json
 from unittest.mock import patch
+
+from django.test import SimpleTestCase, override_settings
 
 from accounts.models import TenantMembership
 
 from . import chatbot
+from .agents import intents, orchestrator
 from .customers import ai_context, memory as memory_service, privacy
 from .models import (
     BusinessLocation, CapturedLead, ChatConversation, Customer, CustomerMemory, CustomerNote, MemberAccess,
 )
 from .platform import access
+from .test_agents import AgentTestCase
 from .test_ai_intelligence import ok
 from .test_customers import CustomerTestCase
 from .test_tools import CONFIDENT_KB, payloads
@@ -176,3 +181,158 @@ class StaffCustomerToolTests(IntelTestCase):
         for tool in ('get_customer_profile', 'find_customers'):
             out = engine.request(context, tool, {'customer_id': 1, 'query': 'sa'}).execution
             self.assertEqual(out.error_code, 'not_permitted', tool)
+
+
+# ── intent classification ─────────────────────────────────────────────────
+
+def labels(message, history=None, extra=None):
+    return [i.label for i in intents.classify(message, history, extra).intents]
+
+
+class IntentClassificationTests(SimpleTestCase):
+
+    def test_ambiguous_and_unsupported_messages_route_nowhere(self):
+        for message in ('hmm', 'ok so', 'Can you write me a poem about the sea?', 'What is the capital of France?'):
+            result = intents.classify(message)
+            self.assertIsNone(result.any_of(intents.PROBLEM_LABELS + intents.SALES_LABELS), message)
+        self.assertEqual(intents.classify('Is that right?').label, 'information')
+        self.assertLess(intents.classify('Is that right?').confidence, intents.ROUTE_THRESHOLD)
+
+    def test_mentioning_a_product_is_not_buying(self):
+        for message in ('Do you have the chocolate cake?', 'How much is the chicken luwombo?',
+                        'What sizes of cake do you make?', 'The wedding cake photo on your site is lovely'):
+            self.assertNotIn('purchase_intent', labels(message), message)
+        self.assertEqual(labels('How much is the chicken luwombo?')[0], 'pricing_question')
+        self.assertIn('purchase_intent', labels('I would like to order 30 for our office party'))
+
+    def test_multiple_intents_are_all_found_and_problems_come_first(self):
+        found = labels('Where is my order? Also I want to book a table for 6 on Friday')
+        self.assertEqual(found[:2], ['support_request', 'reservation_request'])
+        self.assertEqual(orchestrator.intent('My cake arrived damaged, and I want to buy another one'), 'problem')
+
+    def test_negative_statements(self):
+        for message, label in (("I don't want to buy anything, just looking", 'purchase_intent'),
+                               ('I do not need to speak to a human', 'human_request'),
+                               ('No need to cancel', 'cancellation')):
+            result = intents.classify(message)
+            self.assertNotIn(label, [i.label for i in result.intents], message)
+            self.assertIn(label, [i.label for i in result.negated], message)
+        self.assertNotIn('complaint', labels('The food was not cold at all'))
+        # The negation is the complaint here.
+        self.assertIn('support_request', labels('The card machine is not working'))
+        self.assertIn('complaint', labels('My delivery never arrived'))
+        self.assertFalse(intents.wants_human("I don't need a real person, thanks"))
+        self.assertTrue(intents.wants_human('Can I speak to a manager please'))
+
+    def test_misspellings(self):
+        self.assertIn('cancellation', labels('I need to cancle my resevation'))
+        self.assertIn('complaint', labels('I want a refnd'))
+        self.assertIn('reservation_request', labels('can i reserve a tabel for 4'))
+        # Real words are never "corrected" into alarming ones.
+        self.assertEqual(labels('I am happy with the service'), [])
+        self.assertNotIn('complaint', labels('Just wanted to pay a compliment to the chef'))
+
+    def test_short_replies_continue_the_earlier_request(self):
+        history = [{'role': 'user', 'content': 'Can I book a table for Saturday?'},
+                   {'role': 'assistant', 'content': 'Of course - for how many people?'}]
+        result = intents.classify('8 people', history)
+        self.assertEqual((result.label, result.source), ('reservation_request', 'context'))
+        self.assertLess(result.confidence, intents.RULES['reservation_request'][0])
+        self.assertEqual(intents.classify('no thanks', history).label, 'negation')
+        quote = [{'role': 'user', 'content': 'Could you send a quote for catering?'},
+                 {'role': 'assistant', 'content': 'How many guests?'}]
+        self.assertEqual(intents.classify('about 40', quote).label, 'quote_request')
+        self.assertEqual(intents.classify('yes', quote).source, 'context')
+
+    def test_changing_intent_takes_the_latest_message(self):
+        history = [{'role': 'user', 'content': 'I want to buy a birthday cake'}]
+        result = intents.classify('Actually forget that, my last order was missing a box', history)
+        self.assertEqual(result.source, 'rules')
+        self.assertEqual(result.label, 'support_request')
+
+    def test_industry_patterns_extend_the_rules(self):
+        from .agents.industries import RESTAURANT
+        self.assertNotIn('complaint', labels('There was a hair in my soup'))
+        self.assertIn('complaint', labels('There was a hair in my soup', extra=RESTAURANT.intent_patterns))
+        self.assertIn('reservation_request', labels('Party of 12 on the 20th', extra=RESTAURANT.intent_patterns))
+
+
+class IntentRoutingTests(AgentTestCase):
+
+    def test_selection_records_the_intent_and_why_the_agent_was_kept(self):
+        selection = orchestrator.select(self.business, self.conversation, 'What time do you open?')
+        self.assertEqual((selection.agent.id, selection.reason), ('receptionist', 'kept'))
+        selection = orchestrator.select(self.business, self.conversation, 'I want to buy 40 cupcakes')
+        self.assertEqual((selection.reason, selection.intent.label), ('agent_disabled', 'purchase_intent'))
+        self.enable('sales')
+        selection = orchestrator.select(self.business, self.conversation, 'I want to buy 40 cupcakes')
+        self.assertEqual(selection.reason, 'handover:purchase_intent')
+        self.assertEqual(selection.intent_summary()['label'], 'purchase_intent')
+
+    def test_negated_purchase_does_not_hand_over(self):
+        self.enable('sales')
+        selection = orchestrator.select(self.business, self.conversation, "I'm not looking to buy anything today")
+        self.assertIsNone(selection.handover)
+
+    def test_short_reply_after_a_quote_question_uses_stored_history(self):
+        from .models import ChatMessage
+        self.enable('sales')
+        ChatMessage.objects.create(conversation=self.conversation, role='VISITOR', text='Can I get a quote for catering?')
+        ChatMessage.objects.create(conversation=self.conversation, role='ASSISTANT', text='For how many guests?')
+        selection = orchestrator.select(self.business, self.conversation, '60 guests')
+        self.assertEqual(selection.intent.source, 'context')
+        self.assertEqual(selection.handover, ('receptionist', 'sales', 'purchase_intent'))
+
+    def test_restaurant_patterns_apply_to_restaurant_businesses_only(self):
+        self.enable('support', escalation={'complaints_to_human': True})
+        self.assertEqual(orchestrator.select(self.business, self.conversation, 'I found a hair in my soup').to_human, '')
+        self.business.industry = 'restaurant'
+        self.business.save()
+        agent_config_invalidate(self.business)
+        self.assertEqual(orchestrator.select(self.business, self.conversation, 'I found a hair in my soup').to_human,
+                         'complaint')
+
+    def model_reply(self, session, content):
+        session.return_value.post.return_value = ok(content)
+
+    @override_settings(AI_INTENT_MODEL_FALLBACK=True)
+    @patch('receptionist.ai_client._session')
+    def test_model_fallback_is_capped_and_never_escalates_to_a_person(self, session):
+        self.enable('support', escalation={'complaints_to_human': True})
+        self.model_reply(session, json.dumps({'intents': [{'label': 'complaint', 'confidence': 0.99},
+                                                          {'label': 'made_up', 'confidence': 0.9}]}))
+        selection = orchestrator.select(self.business, self.conversation,
+                                        'Honestly the whole evening went sideways for us last night')
+        self.assertEqual(selection.intent.source, 'model')
+        self.assertEqual(selection.intent.confidence, intents.MODEL_CONFIDENCE_CAP)
+        self.assertEqual([i.label for i in selection.intent.intents], ['complaint'])
+        self.assertEqual(selection.to_human, '')
+        self.assertEqual(selection.handover, ('receptionist', 'support', 'problem_reported'))
+        self.assertEqual(session.return_value.post.call_count, 1)
+
+    @override_settings(AI_INTENT_MODEL_FALLBACK=True)
+    @patch('receptionist.ai_client._session')
+    def test_model_is_not_called_when_rules_are_clear_or_message_is_short(self, session):
+        orchestrator.select(self.business, self.conversation, 'Can I book a table for 4 tonight?')
+        orchestrator.select(self.business, self.conversation, 'hello')
+        session.return_value.post.assert_not_called()
+
+    @override_settings(AI_INTENT_MODEL_FALLBACK=True)
+    @patch('receptionist.ai_client._session')
+    def test_a_bad_model_answer_falls_back_to_the_rules(self, session):
+        self.model_reply(session, 'I think they are upset')
+        selection = orchestrator.select(self.business, self.conversation,
+                                        'Honestly the whole evening went sideways for us last night')
+        self.assertEqual(selection.intent.source, 'rules')
+        self.assertEqual(selection.reason, 'kept')
+
+    def test_off_by_default_no_model_call(self):
+        with patch('receptionist.agents.intents.classify_with_model') as model:
+            orchestrator.select(self.business, self.conversation,
+                                'Honestly the whole evening went sideways for us last night')
+            model.assert_not_called()
+
+
+def agent_config_invalidate(business):
+    from .agents import config
+    config.invalidate(business)

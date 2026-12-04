@@ -101,6 +101,7 @@ class IndustryTemplate:
     customer_experience: dict = field(default_factory=dict)
     workflows: tuple = ()                # ((id, label, description, module status), ...) - documentation for owners
     action_words: str = ''               # extra words meaning "the customer wants something done"
+    intent_patterns: dict = field(default_factory=dict)  # Phase 3: extra regex per intent label (agents/intents.py)
 
 
 class ProfileError(ValueError):
@@ -307,6 +308,11 @@ RESTAURANT = IndustryTemplate(
          'details to your team.', 'planned'),
     ),
     action_words=r'table for|party of|reserve|reservation|book a table|tonight|birthday dinner|for \d+ (people|guests)',
+    intent_patterns={
+        'reservation_request': r'\bparty of \d+\b|\b(table|space) for (\d+|two|three|four|five|six)\b|\bbirthday dinner\b',
+        'purchase_intent': r'\b(private dining|set menu for|takeaway order for \d+)\b',
+        'complaint': r'\b(hair|bone|insect|bug) in (my|the) (food|dish|meal|soup)\b',
+    },
 )
 
 TEMPLATES = {t.id: t for t in (GENERAL, RESTAURANT)}
