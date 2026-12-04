@@ -722,6 +722,25 @@
 .lg-cu-pager{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
 .lg-cu-tl{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--border)}.lg-cu-tl>i{color:var(--text-muted);margin-top:3px;width:16px}
 @media (max-width:480px){.lg-cu-dupe{grid-template-columns:1fr}.lg-cu-row-meta{align-items:flex-start}}
+/* Phase 2: sales and follow-ups */
+.lg-sl-tabs{display:flex;gap:6px;flex-wrap:wrap}.lg-sl-tabs button[aria-pressed="true"]{background:var(--accent);color:#fff}
+.lg-sl-board{display:flex;gap:12px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x proximity}
+.lg-sl-col{flex:0 0 240px;background:var(--surface-2,rgba(255,255,255,.03));border:1px solid var(--border);border-radius:12px;padding:10px;min-height:120px;scroll-snap-align:start}
+.lg-sl-col.lg-sl-drop{outline:2px dashed var(--accent)}
+.lg-sl-col-head{display:flex;justify-content:space-between;gap:6px;align-items:center;margin-bottom:8px;font-weight:600;font-size:13px}
+.lg-sl-col-head i{font-size:9px}
+.lg-sl-card{display:block;width:100%;text-align:left;background:var(--surface,#0f172a);border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px;color:inherit;cursor:grab;overflow-wrap:anywhere}
+.lg-sl-card:hover,.lg-sl-card:focus-visible{border-color:var(--accent)}
+.lg-sl-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.lg-sl-kpi{border:1px solid var(--border);border-radius:12px;padding:12px}.lg-sl-kpi strong{display:block;font-size:22px}
+.lg-sl-kpi small{color:var(--text-muted)}
+.lg-sl-bar{height:8px;border-radius:99px;background:var(--accent);min-width:4px}
+.lg-sl-stage-row{display:grid;grid-template-columns:minmax(120px,2fr) 110px 80px 52px auto auto;gap:6px;align-items:center;padding:6px 0;border-top:1px solid var(--border)}
+.lg-sl-stage-row input[type=color]{width:44px;height:32px;padding:0;border:none;background:none}
+.lg-fu-row{display:flex;gap:10px;justify-content:space-between;padding:12px 0;border-top:1px solid var(--border);flex-wrap:wrap}
+.lg-fu-row>div:first-child{min-width:0;flex:1 1 240px;overflow-wrap:anywhere}
+.lg-fu-overdue{color:var(--danger);font-weight:600}
+@media (max-width:640px){.lg-sl-stage-row{grid-template-columns:1fr 1fr;}.lg-sl-col{flex-basis:78vw}}
 .lg-h3{font-size:14px;font-weight:700;color:var(--text);margin-bottom:6px}.lg-field-error{display:block;color:var(--danger);font-size:12px;margin-top:4px}
 .lg-btn-danger{background:rgba(239,68,68,.12);color:var(--danger);border-color:var(--danger)}.lg-btn-danger:hover:not(:disabled){background:rgba(239,68,68,.22)}
 .lg-rq-row{display:flex;justify-content:space-between;gap:12px;padding:12px 0;border-top:1px solid var(--border);flex-wrap:wrap}
@@ -825,6 +844,8 @@
         <button v-if="navShows('reports')" @click="page='performance'" class="lg-nav-link" :class="page==='performance' ? 'active' : ''"><i class="fas fa-chart-line"></i><span>Business performance</span></button>
         <button v-if="navShows('leads')" @click="page='pipeline'" class="lg-nav-link" :class="page==='pipeline' ? 'active' : ''"><i class="fas fa-diagram-project"></i> {{ navLabel('leads', 'Lead') === 'Leads' ? 'Lead Pipeline' : navLabel('leads', 'Leads') }}</button>
         <button v-if="ws && navShows('customers')" @click="page='customers'" class="lg-nav-link" :class="page==='customers' ? 'active' : ''"><i class="fas fa-users"></i> {{ navLabel('customers', 'Customers') }}</button>
+        <button v-if="ws && navShows('sales')" @click="page='sales'" class="lg-nav-link" :class="page==='sales' ? 'active' : ''"><i class="fas fa-chart-line"></i> {{ navLabel('sales', 'Sales') }}</button>
+        <button v-if="ws && navShows('follow_ups')" @click="page='follow_ups'" class="lg-nav-link" :class="page==='follow_ups' ? 'active' : ''"><i class="fas fa-list-check"></i> {{ navLabel('follow_ups', 'Follow-ups') }}<span v-if="fuNavOverdue" class="lg-badge lg-badge-danger" style="margin-left:auto" :aria-label="fuNavOverdue + ' overdue'">{{ fuNavOverdue }}</span></button>
         <button v-if="ws && navShows('requests')" @click="page='requests'" class="lg-nav-link" :class="page==='requests' ? 'active' : ''"><i class="fas fa-calendar-day"></i> {{ navLabel('requests', 'Requests') }}</button>
         <template v-if="navShows('outbound_leads')">
         <div class="lg-nav-divider" style="margin:6px 14px;padding-top:6px;border-top:1px solid var(--border);font-size:10px;font-weight:700;letter-spacing:0.06em;color:var(--text-faint);text-transform:uppercase">Outbound</div>
@@ -1361,6 +1382,7 @@
               </div>
               <p v-if="leadError" role="alert" class="text-sm">{{ leadError }}</p>
               <button @click="saveLeadDetail" :disabled="savingLead" class="lg-btn lg-btn-primary w-full">{{ savingLead ? 'Saving…' : 'Save Changes' }}</button>
+              <button v-if="ws && navShows('sales')" @click="convertLead(detailLead)" :disabled="savingLead" class="lg-btn lg-btn-secondary w-full"><i class="fas fa-arrow-right-to-bracket"></i> Turn into a deal</button>
             </div>
           </div>
         </div>
@@ -1483,6 +1505,343 @@
 
         <!-- BUSINESS SETUP (Milestone 5): industry template, profile, hours, location, checklist -->
         <!-- CUSTOMERS (LeadGenius 3.0 Phase 1): directory, profile, memory, consent, privacy -->
+        <!-- ==================== SALES (LeadGenius 3.0 Phase 2) ==================== -->
+        <div v-if="page === 'sales'" class="space-y-5 lg-page lg-page-sales">
+          <p v-if="!currentBusiness" class="lg-card text-sm">Add a business first.</p>
+          <template v-else>
+          <p v-if="slMessage" class="text-sm" role="status" :style="slError ? 'color:var(--danger)' : 'color:var(--success)'">{{ slMessage }}</p>
+          <section v-if="!slDeal" class="lg-card">
+            <div class="lg-section-toolbar">
+              <div><h3 class="lg-h2"><i class="fas fa-chart-line"></i> Sales</h3>
+                <p class="text-sm mt-2" style="color:var(--text-muted)">Deals are opportunities with a customer. Values are your estimates until a deal is won.</p></div>
+              <div class="lg-ag-toolbar">
+                <select v-if="slOverview && slActivePipelines.length > 1" v-model="slPipeline" class="lg-select" aria-label="Pipeline" @change="loadDeals()">
+                  <option v-for="p in slActivePipelines" :key="p.id" :value="p.id">{{ p.name }}</option>
+                </select>
+                <button class="lg-btn lg-btn-primary" @click="slStartNew()"><i class="fas fa-plus"></i> New deal</button>
+              </div>
+            </div>
+            <div class="lg-sl-tabs mt-3" role="group" aria-label="Sales views">
+              <button v-for="t in slTabs" :key="t.id" class="lg-btn lg-btn-secondary" :aria-pressed="slTab === t.id ? 'true' : 'false'" @click="slSwitch(t.id)">{{ t.label }}</button>
+            </div>
+
+            <!-- New deal -->
+            <form v-if="slShowNew" class="lg-cu-form mt-4" @submit.prevent="createDeal()">
+              <div><label class="lg-label" for="sl-new-title">Title</label><input id="sl-new-title" v-model="slNew.title" class="lg-input" placeholder="e.g. Wedding cake for 120 guests"><small v-if="slFieldErrors.title" class="lg-field-error">{{ slFieldErrors.title }}</small></div>
+              <div><label class="lg-label" for="sl-new-cust">Customer</label>
+                <div class="lg-cu-inline"><input id="sl-new-cust" v-model="slCustomerQuery" class="lg-input" placeholder="Search name, email, phone" @keyup.enter.prevent="slFindCustomers()"><button type="button" class="lg-btn lg-btn-secondary" @click="slFindCustomers()">Find</button></div>
+                <select v-if="slCustomerOptions.length" v-model="slNew.customer" class="lg-select mt-1" aria-label="Choose customer"><option value="">No customer yet</option><option v-for="c in slCustomerOptions" :key="c.id" :value="c.id">{{ c.name }}{{ c.email ? ' · ' + c.email : '' }}</option></select>
+                <small v-if="slNew.customerName && !slCustomerOptions.length" style="color:var(--text-muted)">{{ slNew.customerName }}</small>
+                <small v-if="slFieldErrors.customer" class="lg-field-error">{{ slFieldErrors.customer }}</small></div>
+              <div><label class="lg-label" for="sl-new-value">Estimated value</label><input id="sl-new-value" v-model="slNew.estimated_value" class="lg-input" inputmode="decimal" placeholder="0.00"><small v-if="slFieldErrors.estimated_value" class="lg-field-error">{{ slFieldErrors.estimated_value }}</small></div>
+              <div><label class="lg-label" for="sl-new-cur">Currency</label><input id="sl-new-cur" v-model="slNew.currency" class="lg-input" maxlength="3" placeholder="UGX"><small v-if="slFieldErrors.currency" class="lg-field-error">{{ slFieldErrors.currency }}</small></div>
+              <div><label class="lg-label" for="sl-new-close">Expected close</label><input id="sl-new-close" v-model="slNew.expected_close_date" type="date" class="lg-input"></div>
+              <div><label class="lg-label" for="sl-new-owner">Owner</label><select id="sl-new-owner" v-model="slNew.assigned_to" class="lg-select"><option value="">Me</option><option v-for="m in slTeam" :key="m.id" :value="m.id">{{ m.name }}</option></select><small v-if="slFieldErrors.assigned_to" class="lg-field-error">{{ slFieldErrors.assigned_to }}</small></div>
+              <div class="lg-cu-form-actions"><button type="submit" class="lg-btn lg-btn-primary" :disabled="slBusy">Create deal</button><button type="button" class="lg-btn lg-btn-secondary" @click="slShowNew = false">Cancel</button></div>
+            </form>
+
+            <!-- Board -->
+            <div v-if="slTab === 'board'" class="mt-4">
+              <p v-if="slLoading" class="text-sm" style="color:var(--text-muted)">Loading deals…</p>
+              <p v-else-if="slBoardTruncated" class="text-xs mb-2" style="color:var(--warning)">Showing the first 500 deals. Use the list to search the rest.</p>
+              <p class="text-xs mb-2" style="color:var(--text-muted)">Drag a deal to another column, or open it to change its stage. Dropping on Won or Lost asks for the details first.</p>
+              <div class="lg-sl-board" role="list" aria-label="Pipeline board">
+                <div v-for="st in slBoardStages" :key="st.id" class="lg-sl-col" role="listitem" :class="{'lg-sl-drop': slDropStage === st.id}"
+                     @dragover.prevent="slDropStage = st.id" @dragleave="slDropStage = null" @drop.prevent="slDrop(st)">
+                  <div class="lg-sl-col-head"><span><i class="fas fa-circle" :style="{color: st.color || 'var(--text-muted)'}"></i> {{ st.name }}</span><span class="lg-badge lg-badge-neutral">{{ slDealsIn(st.id).length }}</span></div>
+                  <p v-if="st.probability !== null && st.category === 'OPEN'" class="text-xs mb-2" style="color:var(--text-muted)">{{ st.probability }}% likely</p>
+                  <button v-for="d in slDealsIn(st.id)" :key="d.id" class="lg-sl-card" draggable="true" @dragstart="slDrag = d" @dragend="slDrag = null; slDropStage = null" @click="openDeal(d.id)">
+                    <span class="font-semibold">{{ d.title }}</span>
+                    <span class="block text-xs mt-1" style="color:var(--text-muted)">{{ d.customer_name || 'No customer' }}</span>
+                    <span class="block text-xs mt-1">{{ slValue(d.estimated_value, d.currency) }}<template v-if="d.assigned_to_name"> · {{ d.assigned_to_name }}</template></span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- List -->
+            <div v-if="slTab === 'list'" class="mt-4">
+              <div class="lg-cu-filters">
+                <input v-model="slQuery" class="lg-input" type="search" placeholder="Search deals or customers" aria-label="Search deals" @keyup.enter="slPage = 1; loadDealList()">
+                <select v-model="slStatus" class="lg-select" aria-label="Status" @change="slPage = 1; loadDealList()"><option value="OPEN">Open</option><option value="WON">Won</option><option value="LOST">Lost</option><option value="">All</option></select>
+                <select v-model="slAssigned" class="lg-select" aria-label="Owner" @change="slPage = 1; loadDealList()"><option value="">Everyone</option><option value="me">Mine</option><option value="unassigned">No owner</option><option v-for="m in slTeam" :key="m.id" :value="m.id">{{ m.name }}</option></select>
+              </div>
+              <p v-if="slList && !slList.results.length" class="text-sm mt-3" style="color:var(--text-muted)">No deals match.</p>
+              <button v-for="d in (slList ? slList.results : [])" :key="d.id" class="lg-cu-row" @click="openDeal(d.id)">
+                <span class="lg-cu-row-main"><span class="font-semibold">{{ d.title }}</span><span class="block text-xs" style="color:var(--text-muted)">{{ d.customer_name || 'No customer' }} · {{ d.pipeline_name }}</span></span>
+                <span class="lg-cu-row-meta text-xs"><span><span class="lg-badge" :class="slStatusBadge(d.status)">{{ d.status === 'OPEN' ? d.stage_name : d.status === 'WON' ? 'Won' : 'Lost' }}</span></span><span>{{ d.status === 'WON' ? slValue(d.won_value, d.currency) + ' recorded' : slValue(d.estimated_value, d.currency) }}</span></span>
+              </button>
+              <div v-if="slList && slList.count > slList.page_size" class="lg-cu-pager mt-3">
+                <button class="lg-btn lg-btn-secondary" :disabled="slPage <= 1" @click="slPage--; loadDealList()">Previous</button>
+                <span class="text-sm">Page {{ slPage }} of {{ Math.ceil(slList.count / slList.page_size) }}</span>
+                <button class="lg-btn lg-btn-secondary" :disabled="slPage * slList.page_size >= slList.count" @click="slPage++; loadDealList()">Next</button>
+              </div>
+            </div>
+
+            <!-- Reports -->
+            <div v-if="slTab === 'reports'" class="mt-4 space-y-4">
+              <div class="lg-cu-filters">
+                <label class="text-xs">From <input v-model="slRange.start" type="date" class="lg-input"></label>
+                <label class="text-xs">To <input v-model="slRange.end" type="date" class="lg-input"></label>
+                <select v-model="slRange.employee" class="lg-select" aria-label="Person"><option value="">Everyone</option><option v-for="m in slTeam" :key="m.id" :value="m.id">{{ m.name }}</option></select>
+                <select v-if="slActivePipelines.length > 1" v-model="slRange.pipeline" class="lg-select" aria-label="Pipeline"><option value="">All pipelines</option><option v-for="p in slActivePipelines" :key="p.id" :value="p.id">{{ p.name }}</option></select>
+                <select v-if="ws && ws.locations && ws.locations.length > 1" v-model="slRange.location" class="lg-select" aria-label="Location"><option value="">All locations</option><option v-for="l in ws.locations" :key="l.id" :value="l.id">{{ l.name }}</option></select>
+                <button class="lg-btn lg-btn-secondary" @click="loadSalesReport()">Update</button>
+              </div>
+              <p v-if="!slReport && slLoading" class="text-sm" style="color:var(--text-muted)">Calculating from your records…</p>
+              <template v-if="slReport">
+                <div class="lg-sl-kpis">
+                  <div class="lg-sl-kpi"><small>New leads</small><strong>{{ slReport.leads.new }}</strong><small>{{ slReport.leads.qualified }} qualified</small></div>
+                  <div class="lg-sl-kpi"><small>Lead → deal</small><strong>{{ slPct(slReport.leads.lead_to_deal_rate) }}</strong><small>{{ slReport.leads.converted_to_deals }} converted</small></div>
+                  <div class="lg-sl-kpi"><small>Open deals</small><strong>{{ slReport.deals.active }}</strong><small>right now</small></div>
+                  <div class="lg-sl-kpi"><small>Won · lost</small><strong>{{ slReport.deals.won }} · {{ slReport.deals.lost }}</strong><small>win rate {{ slPct(slReport.deals.win_rate) }}</small></div>
+                  <div class="lg-sl-kpi"><small>Average time to win</small><strong>{{ slReport.deals.average_sales_cycle_days === null ? '—' : slReport.deals.average_sales_cycle_days + ' days' }}</strong></div>
+                  <div class="lg-sl-kpi"><small>Follow-ups done</small><strong>{{ slPct(slReport.follow_ups.completion_rate) }}</strong><small>{{ slReport.follow_ups.overdue_now }} overdue now</small></div>
+                </div>
+                <section class="lg-card-flat" style="padding:14px">
+                  <h4 class="lg-h3">Values</h4>
+                  <div class="lg-cu-item"><div><strong>Estimated pipeline</strong><p class="text-xs" style="color:var(--text-muted)">Open deals' estimates added up. Not revenue.<template v-if="slReport.values.open_deals_without_value"> {{ slReport.values.open_deals_without_value }} open deal(s) have no value.</template></p></div><div>{{ slMoney(slReport.values.estimated_pipeline) }}</div></div>
+                  <div class="lg-cu-item"><div><strong>Weighted pipeline</strong><p class="text-xs" style="color:var(--text-muted)">Each estimate × its probability.<template v-if="slReport.values.open_deals_without_probability"> {{ slReport.values.open_deals_without_probability }} deal(s) without a probability are left out.</template></p></div><div>{{ slMoney(slReport.values.weighted_pipeline) }}</div></div>
+                  <div class="lg-cu-item"><div><strong>Won value</strong><p class="text-xs" style="color:var(--text-muted)">What your team recorded when marking deals won. Not verified payments.</p></div><div>{{ slMoney(slReport.values.won_value) }}</div></div>
+                  <div class="lg-cu-item"><div><strong>Verified revenue</strong><p class="text-xs" style="color:var(--text-muted)">{{ slReport.values.verified_revenue.reason }}</p></div><div style="color:var(--text-muted)">Not available</div></div>
+                </section>
+                <div class="lg-cu-grid">
+                  <section class="lg-card-flat" style="padding:14px"><h4 class="lg-h3">Why deals were lost</h4>
+                    <p v-if="!slReport.lost_reasons.length" class="text-sm" style="color:var(--text-muted)">No deals lost in this period.</p>
+                    <div v-for="r in slReport.lost_reasons" :key="r.reason" class="mt-2"><div class="flex justify-between text-sm"><span>{{ r.reason }}</span><span>{{ r.count }}</span></div><div class="lg-sl-bar" :style="{width: (100 * r.count / slReport.deals.lost) + '%'}"></div></div>
+                  </section>
+                  <section class="lg-card-flat" style="padding:14px"><h4 class="lg-h3">Open follow-ups by person</h4>
+                    <p v-if="!slReport.follow_ups.by_assignee.length" class="text-sm" style="color:var(--text-muted)">None open.</p>
+                    <div v-for="a in slReport.follow_ups.by_assignee" :key="a.user || 0" class="lg-cu-item text-sm"><span>{{ a.name }}</span><span>{{ a.open }} open<template v-if="a.overdue"> · <span class="lg-fu-overdue">{{ a.overdue }} overdue</span></template></span></div>
+                  </section>
+                  <section class="lg-card-flat" style="padding:14px"><h4 class="lg-h3">Leads by location</h4>
+                    <div v-for="l in slReport.by_location" :key="l.location || 0" class="lg-cu-item text-sm"><span>{{ l.name }}</span><span>{{ l.new_leads }} new · {{ l.qualified_leads }} qualified</span></div>
+                    <p v-if="!slReport.by_location.length" class="text-sm" style="color:var(--text-muted)">No leads in this period.</p>
+                  </section>
+                  <section class="lg-card-flat" style="padding:14px"><h4 class="lg-h3">Open deals by stage</h4>
+                    <div v-for="st in slReport.deals.by_stage" :key="st.stage" class="lg-cu-item text-sm"><span>{{ st.name }}</span><span>{{ st.deals }}</span></div>
+                    <p v-if="!slReport.deals.by_stage.length" class="text-sm" style="color:var(--text-muted)">No open deals.</p>
+                  </section>
+                </div>
+                <details class="text-xs" style="color:var(--text-muted)"><summary>How these are calculated</summary><ul class="mt-2 space-y-1"><li v-for="(text, key) in slReport.definitions" :key="key">{{ text }}</li></ul></details>
+              </template>
+            </div>
+
+            <!-- Setup (owners and admins) -->
+            <div v-if="slTab === 'setup' && slOverview && slOverview.can_manage" class="mt-4 space-y-4">
+              <section class="lg-card-flat" style="padding:14px">
+                <div class="lg-section-toolbar"><h4 class="lg-h3">Pipelines</h4>
+                  <form class="lg-cu-inline" @submit.prevent="createPipeline()">
+                    <input v-model="slNewPipeline.name" class="lg-input" placeholder="New pipeline name" aria-label="New pipeline name">
+                    <select v-model="slNewPipeline.template" class="lg-select" aria-label="Start from"><option v-for="t in slOverview.templates" :key="t.id" :value="t.id">{{ t.label }} stages</option></select>
+                    <button class="lg-btn lg-btn-secondary" :disabled="slBusy || !slNewPipeline.name.trim()">Add</button>
+                  </form>
+                </div>
+                <p v-if="!slOverview.capabilities.multiple_pipelines" class="text-xs" style="color:var(--text-muted)">Your plan includes one pipeline.</p>
+                <div v-for="p in slOverview.pipelines" :key="p.id" class="lg-cu-item">
+                  <div><strong>{{ p.name }}</strong> <span v-if="p.is_default" class="lg-badge lg-badge-success">Default</span> <span v-if="p.status === 'ARCHIVED'" class="lg-badge lg-badge-neutral">Archived</span>
+                    <p class="text-xs" style="color:var(--text-muted)">{{ p.stages.filter(x => x.is_active).map(x => x.name).join(' → ') }}</p></div>
+                  <div class="lg-cu-item-actions">
+                    <button class="lg-btn lg-btn-ghost" @click="slEditStages(p)">Edit stages</button>
+                    <button v-if="!p.is_default && p.status === 'ACTIVE'" class="lg-btn lg-btn-ghost" @click="slPatchPipeline(p, {is_default: true}, 'Default pipeline changed.')">Make default</button>
+                    <button v-if="!p.is_default" class="lg-btn lg-btn-ghost" @click="slPatchPipeline(p, {status: p.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE'}, p.status === 'ACTIVE' ? 'Archived.' : 'Restored.')">{{ p.status === 'ACTIVE' ? 'Archive' : 'Restore' }}</button>
+                  </div>
+                </div>
+                <div v-if="slStageEdit" class="mt-3">
+                  <h4 class="lg-h3">Stages of {{ slStageEdit.name }}</h4>
+                  <p class="text-xs" style="color:var(--text-muted)">Keep at least one in-progress, one won and one lost stage. Stages that deals have used are switched off rather than deleted.</p>
+                  <div v-for="(st, i) in slStageEdit.stages" :key="st.key" class="lg-sl-stage-row">
+                    <input v-model="st.name" class="lg-input" :aria-label="'Stage ' + (i + 1) + ' name'">
+                    <select v-model="st.category" class="lg-select" aria-label="Kind"><option value="OPEN">In progress</option><option value="WON">Won</option><option value="LOST">Lost</option></select>
+                    <input v-model="st.probability" class="lg-input" inputmode="numeric" placeholder="%" aria-label="Probability percent">
+                    <input v-model="st.color" type="color" aria-label="Colour">
+                    <label class="text-xs"><input type="checkbox" v-model="st.is_active"> On</label>
+                    <span class="lg-cu-item-actions"><button type="button" class="lg-btn lg-btn-ghost" :disabled="i === 0" aria-label="Move up" @click="slMoveStage(i, -1)"><i class="fas fa-arrow-up"></i></button><button type="button" class="lg-btn lg-btn-ghost" aria-label="Remove stage" @click="slStageEdit.stages.splice(i, 1)"><i class="fas fa-xmark"></i></button></span>
+                  </div>
+                  <div class="lg-cu-form-actions mt-2"><button class="lg-btn lg-btn-secondary" @click="slStageEdit.stages.push({key: Date.now(), name: '', category: 'OPEN', probability: '', color: '#64748b', is_active: true})">Add stage</button><button class="lg-btn lg-btn-primary" :disabled="slBusy" @click="saveStages()">Save stages</button><button class="lg-btn lg-btn-ghost" @click="slStageEdit = null">Cancel</button></div>
+                </div>
+              </section>
+              <section class="lg-card-flat" style="padding:14px">
+                <h4 class="lg-h3">Reasons for lost deals</h4>
+                <p class="text-xs" style="color:var(--text-muted)">Your team picks one whenever a deal is lost. "Needs a note" asks them to explain.</p>
+                <div v-for="(r, i) in slReasons" :key="r.key" class="lg-cu-item">
+                  <input v-model="r.label" class="lg-input" style="flex:1 1 200px" :aria-label="'Reason ' + (i + 1)">
+                  <span class="lg-cu-item-actions"><label class="text-xs"><input type="checkbox" v-model="r.requires_note"> Needs a note</label><label class="text-xs"><input type="checkbox" v-model="r.is_active"> On</label><button class="lg-btn lg-btn-ghost" aria-label="Remove reason" @click="slReasons.splice(i, 1)"><i class="fas fa-xmark"></i></button></span>
+                </div>
+                <div class="lg-cu-form-actions mt-2"><button class="lg-btn lg-btn-secondary" @click="slReasons.push({key: Date.now(), label: '', is_active: true, requires_note: false})">Add reason</button><button class="lg-btn lg-btn-primary" :disabled="slBusy" @click="saveReasons()">Save reasons</button></div>
+              </section>
+              <section class="lg-card-flat" style="padding:14px">
+                <h4 class="lg-h3">Follow-up alerts</h4>
+                <div class="space-y-2 text-sm">
+                  <label class="block"><input type="checkbox" v-model="slSettings.overdue_alerts"> Alert the person responsible when a follow-up is overdue</label>
+                  <label class="block">Tell owners, admins and the department's managers when a follow-up is still overdue after <input v-model="slSettings.escalate_after_hours" class="lg-input lg-input-sm" inputmode="numeric" placeholder="never" aria-label="Hours before escalation"> hours</label>
+                  <label class="block"><input type="checkbox" v-model="slSettings.daily_summary"> Send each person a daily summary at <select v-model="slSettings.daily_summary_hour" class="lg-select lg-input-sm" aria-label="Summary hour"><option v-for="h in 24" :key="h" :value="h - 1">{{ String(h - 1).padStart(2, '0') }}:00</option></select></label>
+                  <label class="block">Default currency for new deals <input v-model="slSettings.currency" class="lg-input lg-input-sm" maxlength="3" placeholder="e.g. UGX" aria-label="Default currency"></label>
+                  <p class="text-xs" style="color:var(--text-muted)">Alerts appear in the app and as browser notifications on devices where notifications are on. The mobile app shows them in Follow-ups.</p>
+                  <button class="lg-btn lg-btn-primary" :disabled="slBusy" @click="saveCrmSettings()">Save alert settings</button>
+                </div>
+              </section>
+            </div>
+          </section>
+
+          <!-- Deal detail -->
+          <template v-if="slDeal">
+            <button class="lg-link-btn" @click="slDeal = null; loadDeals()"><i class="fas fa-arrow-left"></i> All deals</button>
+            <section class="lg-card">
+              <div class="lg-section-toolbar">
+                <div><h3 class="lg-h2">{{ slDeal.title }}</h3>
+                  <p class="text-sm mt-1" style="color:var(--text-muted)">
+                    <span class="lg-badge" :class="slStatusBadge(slDeal.status)">{{ slDeal.status === 'OPEN' ? 'Open' : slDeal.status === 'WON' ? 'Won' : 'Lost' }}</span>
+                    {{ slDeal.pipeline_name }} · {{ slDeal.stage_name }}
+                    <template v-if="slDeal.customer"> · <button class="lg-link-btn" @click="page = 'customers'; $nextTick(() => openCustomer(slDeal.customer))">{{ slDeal.customer_name }}</button></template>
+                    <template v-if="slDeal.lead"> · from a website chat lead</template>
+                  </p>
+                  <p v-if="slDeal.status === 'LOST'" class="text-sm mt-1">Lost: <strong>{{ slDeal.lost_reason }}</strong><template v-if="slDeal.lost_note"> — {{ slDeal.lost_note }}</template> (was at {{ slDeal.closed_from_stage }})</p>
+                  <p v-if="slDeal.status === 'WON'" class="text-sm mt-1">Won {{ slValue(slDeal.won_value, slDeal.currency) }} <span class="text-xs" style="color:var(--text-muted)">(recorded by your team, not a verified payment)</span></p>
+                </div>
+                <div class="lg-ag-toolbar">
+                  <template v-if="slDeal.status === 'OPEN'">
+                    <select :value="slDeal.stage" class="lg-select" aria-label="Stage" @change="moveDeal(slDeal, Number($event.target.value))"><option v-for="st in slDealStages.filter(x => x.category === 'OPEN')" :key="st.id" :value="st.id">{{ st.name }}</option></select>
+                    <button class="lg-btn lg-btn-primary" @click="slClose = {mode: 'win', won_value: slDeal.estimated_value || '', note: ''}">Mark won</button>
+                    <button class="lg-btn lg-btn-secondary" @click="slClose = {mode: 'lose', reason: '', note: ''}">Mark lost</button>
+                  </template>
+                  <button v-else-if="slDeal.can_manage" class="lg-btn lg-btn-secondary" @click="dealAction('reopen', {}, 'Reopened.')">Reopen</button>
+                  <button v-if="slDeal.can_manage" class="lg-btn lg-btn-danger" @click="deleteDeal()">Delete</button>
+                </div>
+              </div>
+              <form v-if="slClose && slClose.mode === 'win'" class="lg-cu-form mt-3" @submit.prevent="dealAction('win', {won_value: slClose.won_value, note: slClose.note}, 'Marked as won.')">
+                <div><label class="lg-label" for="sl-won">Value it closed at ({{ slDeal.currency || 'no currency' }})</label><input id="sl-won" v-model="slClose.won_value" class="lg-input" inputmode="decimal"><small v-if="slFieldErrors.won_value" class="lg-field-error">{{ slFieldErrors.won_value }}</small></div>
+                <div><label class="lg-label" for="sl-won-note">Note (optional)</label><input id="sl-won-note" v-model="slClose.note" class="lg-input"></div>
+                <div class="lg-cu-form-actions"><button class="lg-btn lg-btn-primary" :disabled="slBusy">Confirm won</button><button type="button" class="lg-btn lg-btn-ghost" @click="slClose = null">Cancel</button></div>
+              </form>
+              <form v-if="slClose && slClose.mode === 'lose'" class="lg-cu-form mt-3" @submit.prevent="dealAction('lose', {reason: slClose.reason, note: slClose.note}, 'Marked as lost.')">
+                <div><label class="lg-label" for="sl-reason">Why was it lost?</label><select id="sl-reason" v-model="slClose.reason" class="lg-select" required><option value="" disabled>Choose a reason</option><option v-for="r in slActiveReasons" :key="r.id" :value="r.id">{{ r.label }}</option></select><small v-if="slFieldErrors.reason" class="lg-field-error">{{ slFieldErrors.reason }}</small></div>
+                <div><label class="lg-label" for="sl-lost-note">Explanation<span v-if="slReasonNeedsNote"> (required)</span></label><input id="sl-lost-note" v-model="slClose.note" class="lg-input" maxlength="500"><small v-if="slFieldErrors.note" class="lg-field-error">{{ slFieldErrors.note }}</small></div>
+                <div class="lg-cu-form-actions"><button class="lg-btn lg-btn-primary" :disabled="slBusy || !slClose.reason">Confirm lost</button><button type="button" class="lg-btn lg-btn-ghost" @click="slClose = null">Cancel</button></div>
+              </form>
+            </section>
+            <div class="lg-cu-grid">
+              <section class="lg-card">
+                <h4 class="lg-h3">Details</h4>
+                <form class="space-y-2 mt-2" @submit.prevent="saveDeal()">
+                  <div><label class="lg-label" for="sl-e-title">Title</label><input id="sl-e-title" v-model="slEdit.title" class="lg-input"></div>
+                  <div class="lg-cu-form">
+                    <div><label class="lg-label" for="sl-e-value">Estimated value</label><input id="sl-e-value" v-model="slEdit.estimated_value" class="lg-input" inputmode="decimal" :disabled="slDeal.status !== 'OPEN'"><small v-if="slFieldErrors.estimated_value" class="lg-field-error">{{ slFieldErrors.estimated_value }}</small></div>
+                    <div><label class="lg-label" for="sl-e-cur">Currency</label><input id="sl-e-cur" v-model="slEdit.currency" class="lg-input" maxlength="3" :disabled="slDeal.status !== 'OPEN'"></div>
+                    <div><label class="lg-label" for="sl-e-prob">Probability %</label><input id="sl-e-prob" v-model="slEdit.probability" class="lg-input" inputmode="numeric" :placeholder="'stage: ' + (slDeal.effective_probability ?? '—')" :disabled="slDeal.status !== 'OPEN'"></div>
+                    <div><label class="lg-label" for="sl-e-close">Expected close</label><input id="sl-e-close" v-model="slEdit.expected_close_date" type="date" class="lg-input" :disabled="slDeal.status !== 'OPEN'"></div>
+                    <div><label class="lg-label" for="sl-e-owner">Owner</label><select id="sl-e-owner" v-model="slEdit.assigned_to" class="lg-select"><option value="">No owner</option><option v-for="m in slTeam" :key="m.id" :value="m.id">{{ m.name }}</option></select><small v-if="slFieldErrors.assigned_to" class="lg-field-error">{{ slFieldErrors.assigned_to }}</small></div>
+                    <div><label class="lg-label" for="sl-e-prio">Priority</label><select id="sl-e-prio" v-model="slEdit.priority" class="lg-select"><option value="LOW">Low</option><option value="MEDIUM">Medium</option><option value="HIGH">High</option></select></div>
+                  </div>
+                  <div><label class="lg-label" for="sl-e-desc">Description</label><textarea id="sl-e-desc" v-model="slEdit.description" class="lg-textarea" rows="3"></textarea></div>
+                  <button class="lg-btn lg-btn-primary" :disabled="slBusy">Save</button>
+                </form>
+              </section>
+              <section class="lg-card">
+                <h4 class="lg-h3">Follow-ups</h4>
+                <div v-for="f in slDeal.follow_ups" :key="f.id" class="lg-cu-item text-sm">
+                  <div><span :class="{'lg-fu-overdue': f.overdue}">{{ f.title }}</span><small class="block" style="color:var(--text-muted)">{{ f.kind_label }} · {{ f.status === 'OPEN' ? 'due ' + fuWhen(f.due_at) : f.status === 'DONE' ? 'done' : 'cancelled' }}<template v-if="f.assigned_to_name"> · {{ f.assigned_to_name }}</template></small></div>
+                  <button v-if="f.status === 'OPEN'" class="lg-btn lg-btn-ghost" @click="fuComplete(f, '', null, true)">Done</button>
+                </div>
+                <p v-if="!slDeal.follow_ups.length" class="text-sm" style="color:var(--text-muted)">None yet.</p>
+                <form class="lg-cu-inline mt-2" @submit.prevent="addDealFollowUp()">
+                  <input v-model="slFollow.title" class="lg-input" placeholder="What needs doing?" aria-label="Follow-up">
+                  <input v-model="slFollow.due" type="datetime-local" class="lg-input" aria-label="Due">
+                  <button class="lg-btn lg-btn-secondary" :disabled="slBusy || !slFollow.title.trim() || !slFollow.due">Add</button>
+                </form>
+              </section>
+              <section class="lg-card">
+                <h4 class="lg-h3">Activity</h4>
+                <p class="text-xs" style="color:var(--text-muted)">Internal: only your team sees this.</p>
+                <form class="lg-cu-inline mt-2" @submit.prevent="addDealNote()">
+                  <select v-model="slNote.kind" class="lg-select" aria-label="Kind"><option value="NOTE">Note</option><option value="PROPOSAL">Proposal sent</option></select>
+                  <input v-model="slNote.text" class="lg-input" placeholder="Add a note" aria-label="Note" maxlength="2000">
+                  <button class="lg-btn lg-btn-secondary" :disabled="slBusy || !slNote.text.trim()">Add</button>
+                </form>
+                <div v-for="a in slDeal.activity" :key="a.id" class="lg-cu-tl text-sm">
+                  <i class="fas" :class="{STAGE_CHANGED: 'fa-arrow-right', WON: 'fa-trophy', LOST: 'fa-circle-xmark', NOTE: 'fa-note-sticky', PROPOSAL: 'fa-file-signature', REOPENED: 'fa-rotate-left'}[a.kind] || 'fa-circle'"></i>
+                  <div><strong>{{ a.title }}</strong><span v-if="a.from_stage || a.to_stage" style="margin-left:.35em">{{ a.from_stage }} → {{ a.to_stage }}</span>
+                    <span v-if="a.detail && a.detail.text" class="block">{{ a.detail.text }}</span>
+                    <span v-if="a.kind === 'LOST'" class="block">{{ a.detail.reason }}<template v-if="a.detail.note"> — {{ a.detail.note }}</template></span>
+                    <small class="block" style="color:var(--text-muted)">{{ a.by || 'System' }} · {{ fuWhen(a.at) }}</small></div>
+                </div>
+              </section>
+            </div>
+          </template>
+          </template>
+        </div>
+
+        <!-- ==================== FOLLOW-UPS (LeadGenius 3.0 Phase 2) ==================== -->
+        <div v-if="page === 'follow_ups'" class="space-y-5 lg-page lg-page-follow-ups">
+          <p v-if="!currentBusiness" class="lg-card text-sm">Add a business first.</p>
+          <template v-else>
+          <p v-if="fuMessage" class="text-sm" role="status" :style="fuError ? 'color:var(--danger)' : 'color:var(--success)'">{{ fuMessage }}</p>
+          <section class="lg-card">
+            <div class="lg-section-toolbar">
+              <div><h3 class="lg-h2"><i class="fas fa-list-check"></i> Follow-ups</h3>
+                <p class="text-sm mt-2" style="color:var(--text-muted)">Calls, emails and tasks your team owes customers. Completing one never closes a deal by itself.</p></div>
+              <div class="lg-ag-toolbar"><button class="lg-btn lg-btn-primary" @click="fuShowNew = !fuShowNew"><i class="fas fa-plus"></i> New follow-up</button></div>
+            </div>
+            <form v-if="fuShowNew" class="lg-cu-form mt-3" @submit.prevent="createFollowUp()">
+              <div><label class="lg-label" for="fu-title">What needs doing?</label><input id="fu-title" v-model="fuNew.title" class="lg-input"><small v-if="fuFieldErrors.title" class="lg-field-error">{{ fuFieldErrors.title }}</small></div>
+              <div><label class="lg-label" for="fu-kind">Type</label><select id="fu-kind" v-model="fuNew.kind" class="lg-select"><option v-for="k in FU_KINDS" :key="k[0]" :value="k[0]">{{ k[1] }}</option></select></div>
+              <div><label class="lg-label" for="fu-due">Due</label><input id="fu-due" v-model="fuNew.due" type="datetime-local" class="lg-input"><small v-if="fuFieldErrors.due_at" class="lg-field-error">{{ fuFieldErrors.due_at }}</small></div>
+              <div><label class="lg-label" for="fu-remind">Remind me at (optional)</label><input id="fu-remind" v-model="fuNew.remind" type="datetime-local" class="lg-input"><small v-if="fuFieldErrors.remind_at" class="lg-field-error">{{ fuFieldErrors.remind_at }}</small></div>
+              <div><label class="lg-label" for="fu-who">Who</label><select id="fu-who" v-model="fuNew.assigned_to" class="lg-select"><option value="">Me</option><option v-for="m in slTeam" :key="m.id" :value="m.id">{{ m.name }}</option></select><small v-if="fuFieldErrors.assigned_to" class="lg-field-error">{{ fuFieldErrors.assigned_to }}</small></div>
+              <div><label class="lg-label" for="fu-prio">Priority</label><select id="fu-prio" v-model="fuNew.priority" class="lg-select"><option value="LOW">Low</option><option value="MEDIUM">Medium</option><option value="HIGH">High</option></select></div>
+              <div class="lg-cu-form-actions"><button class="lg-btn lg-btn-primary" :disabled="fuBusy">Save</button><button type="button" class="lg-btn lg-btn-secondary" @click="fuShowNew = false">Cancel</button></div>
+            </form>
+            <div class="lg-sl-tabs mt-3" role="group" aria-label="Which follow-ups">
+              <button v-for="v in FU_VIEWS" :key="v[0]" class="lg-btn lg-btn-secondary" :aria-pressed="fuView === v[0] ? 'true' : 'false'" @click="fuView = v[0]; fuPage = 1; loadFollowUps()">{{ v[1] }}<template v-if="fuData && fuData.counts[v[0]] !== undefined"> ({{ fuData.counts[v[0]] }})</template></button>
+            </div>
+            <div class="lg-cu-filters mt-3">
+              <select v-model="fuAssigned" class="lg-select" aria-label="Assigned to" @change="fuPage = 1; loadFollowUps()"><option value="">Everyone</option><option value="me">Assigned to me</option><option value="my_departments">My departments</option><option value="unassigned">Unassigned</option><option v-for="m in slTeam" :key="m.id" :value="m.id">{{ m.name }}</option></select>
+              <select v-model="fuPriority" class="lg-select" aria-label="Priority" @change="fuPage = 1; loadFollowUps()"><option value="">Any priority</option><option value="HIGH">High</option><option value="MEDIUM">Medium</option><option value="LOW">Low</option></select>
+              <select v-if="ws && ws.locations && ws.locations.length > 1" v-model="fuLocation" class="lg-select" aria-label="Location" @change="fuPage = 1; loadFollowUps()"><option value="">All locations</option><option v-for="l in ws.locations" :key="l.id" :value="l.id">{{ l.name }}</option></select>
+            </div>
+            <p v-if="fuLoading && !fuData" class="text-sm mt-3" style="color:var(--text-muted)">Loading…</p>
+            <p v-if="fuData && !fuData.results.length" class="text-sm mt-3" style="color:var(--text-muted)">Nothing here.</p>
+            <div v-for="f in (fuData ? fuData.results : [])" :key="f.id" class="lg-fu-row">
+              <div>
+                <span class="font-semibold" :class="{'lg-fu-overdue': f.overdue}">{{ f.title }}</span>
+                <span v-if="f.priority === 'HIGH'" class="lg-badge lg-badge-danger" style="margin-left:6px">High</span>
+                <span v-if="f.source === 'AI'" class="lg-badge lg-badge-neutral" style="margin-left:6px">Suggested by AI</span>
+                <small class="block" style="color:var(--text-muted)">{{ f.kind_label }} · {{ f.status === 'DONE' ? 'done ' + fuWhen(f.completed_at) + (f.completed_by ? ' by ' + f.completed_by : '') : (f.overdue ? 'was due ' : 'due ') + fuWhen(f.due_at) }} · {{ f.assigned_to_name || 'Unassigned' }}</small>
+                <small class="block"><template v-if="f.customer_name"><button class="lg-link-btn" @click="page = 'customers'; $nextTick(() => openCustomer(f.customer))">{{ f.customer_name }}</button></template><template v-if="f.deal"> · <button class="lg-link-btn" @click="page = 'sales'; $nextTick(() => openDeal(f.deal))">{{ f.deal_title }}</button></template></small>
+                <small v-if="f.completion_notes" class="block">{{ f.completion_notes }}</small>
+                <form v-if="fuCompleting === f.id" class="lg-cu-form mt-2" @submit.prevent="fuComplete(f, fuDone.notes, fuDone.nextTitle ? {title: fuDone.nextTitle, due_at: fuIso(fuDone.nextDue)} : null)">
+                  <div><label class="lg-label" :for="'fu-n-' + f.id">What happened?</label><input :id="'fu-n-' + f.id" v-model="fuDone.notes" class="lg-input"></div>
+                  <div><label class="lg-label" :for="'fu-nt-' + f.id">Next follow-up (optional)</label><input :id="'fu-nt-' + f.id" v-model="fuDone.nextTitle" class="lg-input" placeholder="e.g. Send the quote"></div>
+                  <div v-if="fuDone.nextTitle"><label class="lg-label" :for="'fu-nd-' + f.id">Due</label><input :id="'fu-nd-' + f.id" v-model="fuDone.nextDue" type="datetime-local" class="lg-input" required></div>
+                  <div class="lg-cu-form-actions"><button class="lg-btn lg-btn-primary" :disabled="fuBusy">Mark done</button><button type="button" class="lg-btn lg-btn-ghost" @click="fuCompleting = null">Cancel</button></div>
+                </form>
+                <form v-if="fuRescheduling === f.id" class="lg-cu-inline mt-2" @submit.prevent="fuReschedule(f)">
+                  <input v-model="fuNewDue" type="datetime-local" class="lg-input" aria-label="New due time" required>
+                  <button class="lg-btn lg-btn-primary" :disabled="fuBusy">Save</button><button type="button" class="lg-btn lg-btn-ghost" @click="fuRescheduling = null">Cancel</button>
+                </form>
+              </div>
+              <div v-if="f.status === 'OPEN'" class="lg-cu-item-actions">
+                <button class="lg-btn lg-btn-secondary" @click="fuCompleting = f.id; fuRescheduling = null; fuDone = {notes: '', nextTitle: '', nextDue: ''}">Done…</button>
+                <button class="lg-btn lg-btn-ghost" @click="fuRescheduling = f.id; fuCompleting = null; fuNewDue = fuLocal(f.due_at)">Reschedule</button>
+                <button class="lg-btn lg-btn-ghost" @click="fuCancel(f)">Cancel</button>
+              </div>
+            </div>
+            <div v-if="fuData && fuData.count > fuData.page_size" class="lg-cu-pager mt-3">
+              <button class="lg-btn lg-btn-secondary" :disabled="fuPage <= 1" @click="fuPage--; loadFollowUps()">Previous</button>
+              <span class="text-sm">Page {{ fuPage }} of {{ Math.ceil(fuData.count / fuData.page_size) }}</span>
+              <button class="lg-btn lg-btn-secondary" :disabled="fuPage * fuData.page_size >= fuData.count" @click="fuPage++; loadFollowUps()">Next</button>
+            </div>
+          </section>
+          <section class="lg-card">
+            <div class="lg-section-toolbar"><h4 class="lg-h3">Your alerts</h4><button v-if="fuAlerts && fuAlerts.unread" class="lg-btn lg-btn-ghost" @click="fuReadAlerts()">Mark all read</button></div>
+            <p v-if="fuAlerts && !fuAlerts.results.length" class="text-sm" style="color:var(--text-muted)">No alerts. You'll see reminders and overdue follow-ups here.</p>
+            <div v-for="a in (fuAlerts ? fuAlerts.results.slice(0, 20) : [])" :key="a.id" class="lg-cu-item text-sm">
+              <div><strong :style="a.read ? 'font-weight:400' : ''">{{ a.title }}</strong><small class="block" style="color:var(--text-muted)">{{ a.body }} · {{ fuWhen(a.created_at) }}</small></div>
+            </div>
+          </section>
+          </template>
+        </div>
+
         <div v-if="page === 'customers'" class="space-y-5 lg-page lg-page-customers">
           <p v-if="!currentBusiness" class="lg-card text-sm">Add a business first.</p>
           <template v-else>
@@ -1575,6 +1934,15 @@
                   <input v-model="cuContact.value" class="lg-input" placeholder="Add email or phone" aria-label="New contact">
                   <button class="lg-btn lg-btn-secondary" :disabled="cuBusy || !cuContact.value.trim()">Add</button>
                 </form>
+              </section>
+
+              <section v-if="cuSelected.deals && navShows('sales')" class="lg-card">
+                <div class="lg-section-toolbar"><h4 class="lg-h3">Deals</h4><button class="lg-btn lg-btn-secondary" @click="slStartNew(cuSelected)"><i class="fas fa-plus"></i> New deal</button></div>
+                <p v-if="!cuSelected.deals.length" class="text-sm" style="color:var(--text-muted)">No deals yet.</p>
+                <div v-for="d in cuSelected.deals" :key="d.id" class="lg-cu-item text-sm">
+                  <div><button class="lg-link-btn" @click="page = 'sales'; $nextTick(() => openDeal(d.id))">{{ d.title }}</button><small class="block" style="color:var(--text-muted)">{{ d.status === 'OPEN' ? d.stage : d.status === 'WON' ? 'Won' : 'Lost' }} · {{ slValue(d.estimated_value, d.currency) }}</small></div>
+                </div>
+                <p v-if="cuSelected.open_follow_ups" class="text-xs mt-2" style="color:var(--text-muted)">{{ cuSelected.open_follow_ups }} open follow-up{{ cuSelected.open_follow_ups === 1 ? '' : 's' }}.</p>
               </section>
 
               <section class="lg-card">
@@ -3324,12 +3692,26 @@
     data() {
       return {
         page: 'home',
-        pageDescriptions: {customers:'Everyone who has contacted your business, in one place.',performance:'Compare your businesses and find customers who need attention.',pipeline:'Manage enquiries and keep the next follow-up in view.',knowledge:'Manage the website information your bots use automatically.',chatbot:'Set up your bots and test how they answer customers.',install:'Connect your website and manage your receptionist’s availability.',settings:'Manage account security, team access and notifications.',billing:'Your current subscription and available plans.'},
+        pageDescriptions: {customers:'Everyone who has contacted your business, in one place.',sales:'Your deals, pipeline and sales figures from your own records.',follow_ups:'What your team needs to do next, and what is overdue.',performance:'Compare your businesses and find customers who need attention.',pipeline:'Manage enquiries and keep the next follow-up in view.',knowledge:'Manage the website information your bots use automatically.',chatbot:'Set up your bots and test how they answer customers.',install:'Connect your website and manage your receptionist’s availability.',settings:'Manage account security, team access and notifications.',billing:'Your current subscription and available plans.'},
         // Milestone 5: agents and business setup
         // Milestone 6: workspace (navigation, plan, capabilities), dashboard, requests, organisation, onboarding
         ws: null, dbWidgets: [], dbLoading: false,
         cuList: null, cuLoading: false, cuQuery: '', cuStatus: 'ACTIVE', cuTag: '', cuLocation: '', cuPage: 1,
         cuSelected: null, cuTimeline: [], cuEdit: {}, cuDupes: null, cuShowDupes: false, cuShowAdd: false, cuBusy: false,
+        // Phase 2: sales and follow-ups
+        slOverview: null, slTab: 'board', slPipeline: null, slBoard: [], slBoardTruncated: false, slLoading: false,
+        slList: null, slQuery: '', slStatus: 'OPEN', slAssigned: '', slPage: 1, slDeal: null, slEdit: {}, slClose: null,
+        slMessage: '', slError: false, slFieldErrors: {}, slBusy: false, slDrag: null, slDropStage: null,
+        slShowNew: false, slNew: {}, slCustomerQuery: '', slCustomerOptions: [], slFollow: {title: '', due: ''},
+        slNote: {kind: 'NOTE', text: ''}, slReport: null, slRange: {start: '', end: '', employee: '', pipeline: '', location: ''},
+        slNewPipeline: {name: '', template: 'general'}, slStageEdit: null, slReasons: [], slSettings: {},
+        fuData: null, fuView: 'overdue', fuAssigned: '', fuPriority: '', fuLocation: '', fuPage: 1, fuLoading: false,
+        fuMessage: '', fuError: false, fuFieldErrors: {}, fuBusy: false, fuShowNew: false,
+        fuNew: {title: '', kind: 'CALL', due: '', remind: '', assigned_to: '', priority: 'MEDIUM'},
+        fuCompleting: null, fuDone: {notes: '', nextTitle: '', nextDue: ''}, fuRescheduling: null, fuNewDue: '',
+        fuAlerts: null, fuNavOverdue: 0,
+        FU_KINDS: [['CALL', 'Phone call'], ['EMAIL', 'Email'], ['MEETING', 'Meeting'], ['APPOINTMENT', 'Appointment'], ['CHECK_IN', 'Customer check-in'], ['PROPOSAL', 'Proposal follow-up'], ['TASK', 'General task']],
+        FU_VIEWS: [['overdue', 'Overdue'], ['today', 'Due today'], ['upcoming', 'Upcoming'], ['open', 'All open'], ['completed', 'Completed']],
         cuMessage: '', cuError: false, cuFieldErrors: {}, cuNew: {name: '', email: '', phone: ''},
         cuContact: {kind: 'EMAIL', value: ''}, cuVerifyMethod: {}, cuMemory: {key: '', fact: '', kind: 'STATED'},
         cuConsent: {purpose: 'MARKETING', channel: 'ANY', status: 'GRANTED', evidence: ''}, cuNote: '', cuEraseConfirm: '',
@@ -3346,7 +3728,7 @@
         pageTitles: {
           home: 'Home', performance: 'Business performance', pipeline: 'Lead Pipeline', knowledge: 'Knowledge Bases',
           chatbot: 'Chatbot Manager', install: 'Connect Website', settings: 'Settings',
-          billing: 'Billing', leads: 'Leads', campaigns: 'Campaigns', meetings: 'Meetings', agents: 'AI Agents', setup: 'Business setup', requests: 'Requests', customers: 'Customers',
+          billing: 'Billing', leads: 'Leads', campaigns: 'Campaigns', meetings: 'Meetings', agents: 'AI Agents', setup: 'Business setup', requests: 'Requests', customers: 'Customers', sales: 'Sales', follow_ups: 'Follow-ups',
         },
         pipelineColumns: ['NEW', 'CONTACTED', 'QUALIFIED', 'BOOKED', 'WON', 'LOST'],
         leads: [],
@@ -3636,6 +4018,22 @@
         return guide.quickReplies || [];
       },
       isKnowledgeOrBots() {return ['knowledge','chatbot'].includes(this.page);},
+      slTabs() {
+        const tabs = [{id: 'board', label: 'Board'}, {id: 'list', label: 'List'}];
+        if (this.slOverview?.capabilities?.sales_reports) tabs.push({id: 'reports', label: 'Reports'});
+        if (this.slOverview?.can_manage) tabs.push({id: 'setup', label: 'Set up'});
+        return tabs;
+      },
+      slActivePipelines() { return (this.slOverview?.pipelines || []).filter(p => p.status === 'ACTIVE'); },
+      slCurrentPipeline() { return this.slActivePipelines.find(p => p.id === this.slPipeline) || this.slActivePipelines[0] || null; },
+      slBoardStages() { return (this.slCurrentPipeline?.stages || []).filter(s => s.is_active); },
+      slDealStages() {
+        const p = (this.slOverview?.pipelines || []).find(x => x.id === this.slDeal?.pipeline);
+        return (p?.stages || []).filter(s => s.is_active || s.id === this.slDeal?.stage);
+      },
+      slTeam() { return this.slOverview?.team || []; },
+      slActiveReasons() { return (this.slOverview?.lost_reasons || []).filter(r => r.is_active); },
+      slReasonNeedsNote() { return !!this.slActiveReasons.find(r => r.id === this.slClose?.reason)?.requires_note; },
       isBusinessLibrary() {return (this.page === 'knowledge' && this.kbViewMode === 'grid') || (this.page === 'chatbot' && this.chatbotViewMode === 'grid');},
       filteredOverviewBusinesses() { const q=this.overviewSearch.trim().toLowerCase(); return (this.overview.businesses || []).filter(b=>!q || b.name.toLowerCase().includes(q)); },
       filteredOutboundLeads() {
@@ -3902,6 +4300,8 @@
         if (p === 'home') this.loadDashboard();
         if (p === 'requests') this.loadRequests();
         if (p === 'customers') { this.cuSelected = null; this.cuMessage = ''; this.loadCustomers(); }
+        if (p === 'sales') { this.slMessage = ''; this.loadSales(); }
+        if (p === 'follow_ups') { this.fuMessage = ''; this.loadFollowUps(); this.loadAlerts(); }
         if (p === 'setup') this.loadOnboarding();
         if (['home','performance'].includes(p)) this.loadOverview();
         if (p === 'home') this.loadQuickActions();
@@ -4284,6 +4684,8 @@
         if (this.page === 'requests') this.$nextTick(() => this.loadRequests());
         this.cuList = null; this.cuSelected = null; this.cuDupes = null; this.cuShowDupes = false; this.cuMessage = ''; this.cuLocation = ''; this.cuTag = ''; this.cuPage = 1;
         if (this.page === 'customers') this.$nextTick(() => this.loadCustomers());
+        if (this.page === 'sales') this.$nextTick(() => { this.slDeal = null; this.slOverview = null; this.loadSales(); });
+        if (this.page === 'follow_ups') this.$nextTick(() => { this.loadFollowUps(); this.loadAlerts(); });
         if (this.page === 'setup') this.$nextTick(() => this.loadOnboarding());
         if (this.page === 'settings' && ['locations', 'departments', 'access'].includes(this.settingsCategory)) this.$nextTick(() => this.loadOrganisation(this.settingsCategory));
         if (this.page === 'agents') this.$nextTick(() => this.loadAgents());
@@ -5455,7 +5857,7 @@
           if (businessId !== this.businessId) return;
           this.ws = res.data;
           this.pageTitles.requests = this.navLabel('requests', 'Requests');
-          const pageNav = {performance: 'reports', pipeline: 'leads', requests: 'requests', customers: 'customers', leads: 'outbound_leads', campaigns: 'campaigns', meetings: 'meetings', knowledge: 'knowledge', chatbot: 'chatbots', agents: 'ai_agents', setup: 'business_setup', install: 'install'};
+          const pageNav = {performance: 'reports', pipeline: 'leads', requests: 'requests', customers: 'customers', sales: 'sales', follow_ups: 'follow_ups', leads: 'outbound_leads', campaigns: 'campaigns', meetings: 'meetings', knowledge: 'knowledge', chatbot: 'chatbots', agents: 'ai_agents', setup: 'business_setup', install: 'install'};
           if (pageNav[this.page] && !this.navShows(pageNav[this.page])) this.page = 'home';
           if (['locations', 'departments', 'access'].includes(this.settingsCategory) && !this.settingsTabs.some(t => t.id === this.settingsCategory)) this.settingsCategory = 'security';
         } catch (err) {
@@ -5484,10 +5886,283 @@
         }
       },
       openWidget(w) {
-        const pages = {leads: 'pipeline', inbox: 'pipeline', reports: 'performance', knowledge: 'knowledge', requests: 'requests'};
+        const pages = {leads: 'pipeline', inbox: 'pipeline', reports: 'performance', knowledge: 'knowledge', requests: 'requests', sales: 'sales', follow_ups: 'follow_ups'};
         if (w.link === 'approvals') return this.openActionsSettings();
         if (w.link === 'inbox') return this.openNotifications();
         if (pages[w.link]) this.page = pages[w.link];
+      },
+      // ── Sales and follow-ups (LeadGenius 3.0 Phase 2) ──
+      slFail(err, fallback) {
+        this.slError = true;
+        this.slFieldErrors = err.response?.data?.fields || {};
+        this.slMessage = this.extractApiError(err.response?.data, fallback);
+      },
+      slDone(message) { this.slError = false; this.slFieldErrors = {}; this.slMessage = message; },
+      slValue(amount, currency) { return amount === null || amount === undefined || amount === '' ? 'No value' : `${currency ? currency + ' ' : ''}${Number(amount).toLocaleString(undefined, {minimumFractionDigits: 0, maximumFractionDigits: 2})}`; },
+      slMoney(rows) { return rows && rows.length ? rows.map(r => this.slValue(r.amount, r.currency)).join(' · ') : 'None'; },
+      slPct(v) { return v === null || v === undefined ? '—' : v + '%'; },
+      slStatusBadge(s) { return {OPEN: 'lg-badge-neutral', WON: 'lg-badge-success', LOST: 'lg-badge-danger'}[s]; },
+      slDealsIn(stageId) { return this.slBoard.filter(d => d.stage === stageId); },
+      async loadCrmOverview() {
+        const res = await axios.get(this.wsUrl('crm/overview/'));
+        this.slOverview = res.data;
+        this.fuNavOverdue = res.data.follow_up_counts?.overdue || 0;
+        if (!this.slActivePipelines.find(p => p.id === this.slPipeline)) this.slPipeline = (this.slActivePipelines.find(p => p.is_default) || this.slActivePipelines[0] || {}).id || null;
+        this.slReasons = res.data.lost_reasons.map(r => ({...r, key: r.id}));
+        this.slSettings = {...res.data.settings, escalate_after_hours: res.data.settings.escalate_after_hours ?? ''};
+      },
+      async loadSales() {
+        const businessId = this.businessId;
+        if (!businessId) return;
+        this.slLoading = true;
+        try {
+          await this.loadCrmOverview();
+          if (businessId !== this.businessId) return;
+          if (!this.slTabs.find(t => t.id === this.slTab)) this.slTab = 'board';
+          await this.slSwitch(this.slTab);
+        } catch (err) {
+          this.slFail(err, 'Could not load sales.');
+        } finally {
+          this.slLoading = false;
+        }
+      },
+      async slSwitch(tab) {
+        this.slTab = tab;
+        if (tab === 'board') return this.loadDeals();
+        if (tab === 'list') return this.loadDealList();
+        if (tab === 'reports') return this.loadSalesReport();
+      },
+      async loadDeals() {
+        if (!this.slPipeline) return;
+        this.slLoading = true;
+        try {
+          const res = await axios.get(this.wsUrl('deals/'), {params: {view: 'board', pipeline: this.slPipeline}});
+          this.slBoard = res.data.results; this.slBoardTruncated = res.data.truncated;
+        } catch (err) { this.slFail(err, 'Could not load deals.'); }
+        finally { this.slLoading = false; }
+      },
+      async loadDealList() {
+        try {
+          const params = {page: this.slPage, page_size: 25};
+          if (this.slStatus) params.status = this.slStatus;
+          if (this.slAssigned) params.assigned = this.slAssigned;
+          if (this.slQuery.trim()) params.q = this.slQuery.trim();
+          this.slList = (await axios.get(this.wsUrl('deals/'), {params})).data;
+        } catch (err) { this.slFail(err, 'Could not load deals.'); }
+      },
+      async loadSalesReport() {
+        this.slLoading = true;
+        try {
+          const params = {};
+          for (const k of ['start', 'end', 'employee', 'pipeline', 'location']) if (this.slRange[k]) params[k] = this.slRange[k];
+          this.slReport = (await axios.get(this.wsUrl('reports/sales/'), {params})).data;
+          if (!this.slRange.start) { this.slRange.start = this.slReport.period.start; this.slRange.end = this.slReport.period.end; }
+        } catch (err) { this.slFail(err, 'Could not calculate the report.'); }
+        finally { this.slLoading = false; }
+      },
+      slStartNew(customer = null) {
+        if (this.page !== 'sales') this.page = 'sales';
+        this.slDeal = null; this.slShowNew = true; this.slFieldErrors = {};
+        this.slCustomerOptions = []; this.slCustomerQuery = '';
+        this.slNew = {title: '', customer: customer ? customer.id : '', customerName: customer ? customer.name : '', estimated_value: '', currency: this.slSettings.currency || '', expected_close_date: '', assigned_to: ''};
+        if (customer) this.slCustomerOptions = [{id: customer.id, name: customer.name, email: customer.email}];
+      },
+      async slFindCustomers() {
+        try {
+          const res = await axios.get(this.wsUrl('customers/'), {params: {q: this.slCustomerQuery.trim(), page_size: 20}});
+          this.slCustomerOptions = res.data.results;
+          if (!this.slCustomerOptions.length) this.slDone('No customers match. You can still create the deal without one.');
+        } catch (err) { this.slFail(err, 'Could not search customers.'); }
+      },
+      async createDeal() {
+        this.slBusy = true;
+        try {
+          const body = {title: this.slNew.title};
+          for (const k of ['customer', 'estimated_value', 'currency', 'expected_close_date', 'assigned_to']) if (this.slNew[k] !== '' && this.slNew[k] !== null) body[k] = this.slNew[k];
+          if (this.slPipeline) body.pipeline = this.slPipeline;
+          const res = await axios.post(this.wsUrl('deals/'), body);
+          this.slShowNew = false;
+          this.openDeal(res.data.id, 'Deal created.');
+        } catch (err) { this.slFail(err, 'Could not create the deal.'); }
+        finally { this.slBusy = false; }
+      },
+      slSetDeal(data) {
+        this.slDeal = data;
+        this.slEdit = {title: data.title, estimated_value: data.estimated_value || '', currency: data.currency, probability: data.probability ?? '', expected_close_date: data.expected_close_date || '', assigned_to: data.assigned_to || '', priority: data.priority, description: data.description || ''};
+      },
+      async openDeal(id, message = '') {
+        this.slBusy = true;
+        try {
+          if (!this.slOverview) await this.loadCrmOverview();
+          this.slSetDeal((await axios.get(this.wsUrl(`deals/${id}/`))).data);
+          this.slClose = null; this.slFieldErrors = {}; this.slError = false; this.slMessage = message;
+        } catch (err) { this.slFail(err, 'Could not open that deal.'); }
+        finally { this.slBusy = false; }
+      },
+      async slRun(fn, done, fallback) {
+        this.slBusy = true;
+        try {
+          const res = await fn();
+          this.slDone(done);
+          return res;
+        } catch (err) {
+          this.slFail(err, fallback);
+          if (err.response?.status === 409 && this.slDeal) this.openDeal(this.slDeal.id).then(() => this.slFail(err, fallback));
+        } finally { this.slBusy = false; }
+      },
+      async saveDeal() {
+        const body = {...this.slEdit, version: this.slDeal.version};
+        if (this.slDeal.status !== 'OPEN') for (const k of ['estimated_value', 'currency', 'probability', 'expected_close_date']) delete body[k];
+        const res = await this.slRun(() => axios.patch(this.wsUrl(`deals/${this.slDeal.id}/`), body), 'Saved.', 'Could not save the deal.');
+        if (res) this.slSetDeal(res.data);
+      },
+      async moveDeal(deal, stageId) {
+        const res = await this.slRun(() => axios.post(this.wsUrl(`deals/${deal.id}/move/`), {stage: stageId, from_stage: deal.stage}), 'Stage changed.', 'Could not move the deal.');
+        if (res && this.slDeal && this.slDeal.id === deal.id) this.openDeal(deal.id, 'Stage changed.');
+        if (!this.slDeal) this.loadDeals();
+      },
+      async slDrop(stage) {
+        const deal = this.slDrag; this.slDrag = null; this.slDropStage = null;
+        if (!deal || deal.stage === stage.id) return;
+        if (stage.category === 'OPEN') {
+          if (deal.status !== 'OPEN') return this.slFail({}, 'Reopen a closed deal before moving it.');
+          return this.moveDeal(deal, stage.id);
+        }
+        await this.openDeal(deal.id);
+        this.slClose = stage.category === 'WON' ? {mode: 'win', won_value: deal.estimated_value || '', note: '', stage: stage.id} : {mode: 'lose', reason: '', note: '', stage: stage.id};
+      },
+      async dealAction(action, body, done) {
+        if (this.slClose?.stage) body.stage = this.slClose.stage;
+        const res = await this.slRun(() => axios.post(this.wsUrl(`deals/${this.slDeal.id}/${action}/`), body), done, 'That did not work.');
+        if (res) { this.slClose = null; this.openDeal(this.slDeal.id, done); }
+      },
+      async deleteDeal() {
+        if (!confirm(`Delete "${this.slDeal.title}" and its history? This cannot be undone.`)) return;
+        const res = await this.slRun(() => axios.delete(this.wsUrl(`deals/${this.slDeal.id}/`)), 'Deal deleted.', 'Could not delete the deal.');
+        if (res) { this.slDeal = null; this.loadDeals(); }
+      },
+      async addDealNote() {
+        const res = await this.slRun(() => axios.post(this.wsUrl(`deals/${this.slDeal.id}/notes/`), this.slNote), 'Added.', 'Could not add that.');
+        if (res) { this.slNote.text = ''; this.openDeal(this.slDeal.id, 'Added.'); }
+      },
+      async addDealFollowUp() {
+        const res = await this.slRun(() => axios.post(this.wsUrl('follow-ups/'), {title: this.slFollow.title, due_at: this.fuIso(this.slFollow.due), deal: this.slDeal.id}), 'Follow-up added.', 'Could not add the follow-up.');
+        if (res) { this.slFollow = {title: '', due: ''}; this.openDeal(this.slDeal.id, 'Follow-up added.'); }
+      },
+      async convertLead(lead) {
+        try {
+          const res = await axios.post(this.wsUrl(`leads/${lead.id}/convert/`), {});
+          this.detailLead = null;
+          this.page = 'sales';
+          this.$nextTick(() => this.openDeal(res.data.id, 'Deal created from the lead. The lead and its conversation are unchanged.'));
+        } catch (err) {
+          if (err.response?.data?.code === 'already_converted' && err.response.data.deal_id) {
+            this.detailLead = null; this.page = 'sales';
+            this.$nextTick(() => this.openDeal(err.response.data.deal_id, 'This lead is already a deal.'));
+          } else {
+            this.leadError = this.extractApiError(err.response?.data, 'Could not turn this lead into a deal.');
+          }
+        }
+      },
+      async createPipeline() {
+        const res = await this.slRun(() => axios.post(this.wsUrl('crm/pipelines/'), this.slNewPipeline), 'Pipeline added.', 'Could not add the pipeline.');
+        if (res) { this.slNewPipeline = {name: '', template: 'general'}; await this.loadCrmOverview(); }
+      },
+      async slPatchPipeline(p, body, done) {
+        const res = await this.slRun(() => axios.patch(this.wsUrl(`crm/pipelines/${p.id}/`), body), done, 'Could not change the pipeline.');
+        if (res) await this.loadCrmOverview();
+      },
+      slEditStages(p) {
+        this.slStageEdit = {id: p.id, name: p.name, stages: p.stages.map(s => ({...s, key: s.id, probability: s.probability ?? '', color: s.color || '#64748b'}))};
+      },
+      slMoveStage(i, delta) {
+        const list = this.slStageEdit.stages; const [item] = list.splice(i, 1); list.splice(i + delta, 0, item);
+      },
+      async saveStages() {
+        const stages = this.slStageEdit.stages.map(s => ({...(typeof s.key === 'number' && s.id ? {id: s.id} : {}), name: s.name, category: s.category, probability: s.probability === '' ? null : s.probability, color: s.color, is_active: s.is_active}));
+        const res = await this.slRun(() => axios.put(this.wsUrl(`crm/pipelines/${this.slStageEdit.id}/stages/`), {stages}), 'Stages saved.', 'Could not save the stages.');
+        if (res) { this.slStageEdit = null; await this.loadCrmOverview(); }
+      },
+      async saveReasons() {
+        const reasons = this.slReasons.map(r => ({...(r.id ? {id: r.id} : {}), label: r.label, is_active: r.is_active, requires_note: r.requires_note}));
+        const res = await this.slRun(() => axios.put(this.wsUrl('crm/lost-reasons/'), {reasons}), 'Reasons saved.', 'Could not save the reasons.');
+        if (res) await this.loadCrmOverview();
+      },
+      async saveCrmSettings() {
+        const body = {...this.slSettings, escalate_after_hours: this.slSettings.escalate_after_hours === '' ? null : this.slSettings.escalate_after_hours};
+        const res = await this.slRun(() => axios.patch(this.wsUrl('crm/settings/'), body), 'Alert settings saved.', 'Could not save the settings.');
+        if (res) await this.loadCrmOverview();
+      },
+      fuWhen(iso) { return iso ? new Date(iso).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}) : ''; },
+      fuIso(local) { return local ? new Date(local).toISOString() : ''; },
+      fuLocal(iso) { const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); },
+      fuFail(err, fallback) {
+        this.fuError = true;
+        this.fuFieldErrors = err.response?.data?.fields || {};
+        this.fuMessage = this.extractApiError(err.response?.data, fallback);
+      },
+      fuOk(message) { this.fuError = false; this.fuFieldErrors = {}; this.fuMessage = message; },
+      async loadFollowUps() {
+        const businessId = this.businessId;
+        if (!businessId) return;
+        this.fuLoading = true;
+        try {
+          if (!this.slOverview) await this.loadCrmOverview().catch(() => {});
+          const params = {view: this.fuView, page: this.fuPage, page_size: 25};
+          if (this.fuAssigned) params.assigned = this.fuAssigned;
+          if (this.fuPriority) params.priority = this.fuPriority;
+          if (this.fuLocation) params.location = this.fuLocation;
+          const res = await axios.get(this.wsUrl('follow-ups/'), {params});
+          if (businessId !== this.businessId) return;
+          this.fuData = res.data; this.fuNavOverdue = res.data.counts.overdue;
+        } catch (err) { this.fuFail(err, 'Could not load follow-ups.'); }
+        finally { this.fuLoading = false; }
+      },
+      async loadAlerts() {
+        try { this.fuAlerts = (await axios.get(this.wsUrl('crm/alerts/'))).data; } catch (err) { this.fuAlerts = null; }
+      },
+      async fuReadAlerts() {
+        try { this.fuAlerts = (await axios.post(this.wsUrl('crm/alerts/'), {all: true})).data; } catch (err) { this.fuFail(err, 'Could not update alerts.'); }
+      },
+      async createFollowUp() {
+        this.fuBusy = true;
+        try {
+          const body = {title: this.fuNew.title, kind: this.fuNew.kind, priority: this.fuNew.priority, due_at: this.fuIso(this.fuNew.due)};
+          if (this.fuNew.remind) body.remind_at = this.fuIso(this.fuNew.remind);
+          if (this.fuNew.assigned_to) body.assigned_to = this.fuNew.assigned_to;
+          await axios.post(this.wsUrl('follow-ups/'), body);
+          this.fuNew = {title: '', kind: 'CALL', due: '', remind: '', assigned_to: '', priority: 'MEDIUM'}; this.fuShowNew = false;
+          this.fuOk('Follow-up added.');
+          this.loadFollowUps();
+        } catch (err) { this.fuFail(err, 'Could not add the follow-up.'); }
+        finally { this.fuBusy = false; }
+      },
+      async fuComplete(f, notes, next, fromDeal = false) {
+        this.fuBusy = true;
+        try {
+          const body = {notes};
+          if (next) body.next = next;
+          await axios.post(this.wsUrl(`follow-ups/${f.id}/complete/`), body);
+          this.fuCompleting = null;
+          const done = next ? 'Done, and the next follow-up is scheduled.' : 'Marked as done.';
+          if (fromDeal && this.slDeal) this.openDeal(this.slDeal.id, done); else { this.fuOk(done); this.loadFollowUps(); }
+        } catch (err) { fromDeal ? this.slFail(err, 'Could not complete it.') : this.fuFail(err, 'Could not complete it.'); }
+        finally { this.fuBusy = false; }
+      },
+      async fuReschedule(f) {
+        this.fuBusy = true;
+        try {
+          await axios.patch(this.wsUrl(`follow-ups/${f.id}/`), {due_at: this.fuIso(this.fuNewDue)});
+          this.fuRescheduling = null; this.fuOk('Rescheduled.'); this.loadFollowUps();
+        } catch (err) { this.fuFail(err, 'Could not reschedule it.'); }
+        finally { this.fuBusy = false; }
+      },
+      async fuCancel(f) {
+        if (!confirm(`Cancel "${f.title}"?`)) return;
+        this.fuBusy = true;
+        try { await axios.post(this.wsUrl(`follow-ups/${f.id}/cancel/`), {}); this.fuOk('Cancelled.'); this.loadFollowUps(); }
+        catch (err) { this.fuFail(err, 'Could not cancel it.'); }
+        finally { this.fuBusy = false; }
       },
       // ── Customers (LeadGenius 3.0 Phase 1) ──
       cuUrl(path = '') { return this.wsUrl(`customers/${path}`); },
@@ -6333,7 +7008,7 @@
       // WordPress connect, a shared conversation link) intentionally still
       // override this when present, since those reflect where the user
       // should land right now, not where they happened to leave off.
-      const validPages = ['home','performance','pipeline','knowledge','chatbot','install','settings','billing','leads','campaigns','meetings','agents','setup','requests','customers'];
+      const validPages = ['home','performance','pipeline','knowledge','chatbot','install','settings','billing','leads','campaigns','meetings','agents','setup','requests','customers','sales','follow_ups'];
       if (validPages.includes(params.get('page'))) this.page = params.get('page');
       // Approval notifications link to ?business=…&page=settings&settings=actions.
       if (this.page === 'settings' && ['actions', 'ai'].includes(params.get('settings'))) {
