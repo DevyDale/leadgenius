@@ -252,7 +252,22 @@ def create_follow_up_task(context, args):
         due = now + timedelta(hours=args.get('due_in_hours', 24))
     if due < now - timedelta(minutes=5):
         raise ToolFailure('in_the_past', 'The follow-up time is in the past.')
-    lead.recommended_action = args['task'][:200]
+    from ..models import Deal, FollowUp
+    deal = None
+    if args.get('deal_id'):
+        if context.role != 'STAFF':
+            raise ToolFailure('not_permitted', 'Only a team member can link a follow-up to a deal.')
+        deal = Deal.objects.filter(context.scope.records_q(), business=context.business, pk=args['deal_id']).first()
+        if deal is None or not (deal.lead_id == lead.pk or (lead.customer_id and deal.customer_id == lead.customer_id)):
+            raise ToolFailure('not_found', 'That deal does not exist for this lead, or you cannot see it.')
+    # Phase 3 (gap G2): asking twice must not create the same task twice.
+    title = ' '.join(args['task'].split())[:200]
+    existing = (FollowUp.objects.filter(lead=lead, status='OPEN', title__iexact=title).order_by('due_at').first())
+    if existing is not None:
+        return {'summary': f'That follow-up already exists (due {existing.due_at:%Y-%m-%d %H:%M}); nothing added.',
+                'data': {'lead_id': lead.pk, 'follow_up_id': existing.pk, 'follow_up_at': existing.due_at.isoformat(),
+                         'task': existing.title, 'already_existed': True}, 'lead': lead}
+    lead.recommended_action = title
     fields = ['recommended_action']
     if args.get('assign_to'):
         lead.assigned_to = _team_member(context, args['assign_to'])
@@ -261,17 +276,16 @@ def create_follow_up_task(context, args):
     # Phase 2: a real FollowUp record (the one task system); it keeps
     # lead.follow_up_at in step for older screens.
     from ..crm import followups
-    from ..models import FollowUp
-    FollowUp.objects.create(
-        business=context.business, lead=lead, customer_id=lead.customer_id, deal=lead.deals.first(),
+    follow_up = FollowUp.objects.create(
+        business=context.business, lead=lead, customer_id=lead.customer_id, deal=deal or lead.deals.first(),
         title=lead.recommended_action, kind='TASK', due_at=due, assigned_to_id=lead.assigned_to_id,
         business_location_id=lead.business_location_id, department_id=lead.department_id,
         created_by=context.user, source='AI')
     followups.sync_lead_mirror(lead.pk)
     lead.refresh_from_db(fields=['follow_up_at'])
     return {'summary': f'Follow-up added: {lead.recommended_action}.', 'data': {
-        'lead_id': lead.pk, 'follow_up_at': due.isoformat(), 'task': lead.recommended_action,
-        'assigned_to': _person(lead.assigned_to)}, 'lead': lead}
+        'lead_id': lead.pk, 'follow_up_id': follow_up.pk, 'follow_up_at': due.isoformat(),
+        'task': lead.recommended_action, 'assigned_to': _person(lead.assigned_to)}, 'lead': lead}
 
 
 # ── Notifications ────────────────────────────────────────────────────────
@@ -368,8 +382,9 @@ register(ToolSpec(
     {'task': {'type': 'string', 'max_length': 200, 'description': 'What the team should do.'},
      'due_at': {'type': 'string', 'format': 'datetime', 'max_length': 40, 'description': 'When, ISO 8601.'},
      'due_in_hours': {'type': 'integer', 'min': 1, 'max': 720, 'description': 'Or: how many hours from now.'},
-     'assign_to': {'type': 'string', 'max_length': 150, 'description': 'Optional team member.'}, 'lead_id': LEAD_ID},
-    ('task',), 'LOW', create_follow_up_task, 'The follow-up time and task.'))
+     'assign_to': {'type': 'string', 'max_length': 150, 'description': 'Optional team member.'}, 'lead_id': LEAD_ID,
+     'deal_id': {'type': 'integer', 'min': 1, 'max': 2**31, 'description': 'Staff only: the deal it is about.'}},
+    ('task',), 'LOW', create_follow_up_task, 'The follow-up time and task (an identical open one is not repeated).'))
 register(ToolSpec(
     'notify_team_member', 'Notify a team member', 'Send a push notification to one team member.', 'Notifications',
     {'team_member': {'type': 'string', 'max_length': 150, 'description': 'Username, email or full name.'},

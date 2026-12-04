@@ -91,9 +91,13 @@ register(AgentSpec(
     'attention and neglected deals (list_deals with inactive_days) before suggesting anything, and suggest what to '
     'do first: overdue and high-priority items, then deals closing soon. You can create internal follow-up tasks and '
     'notes, notify a team member, and propose turning a lead into a deal or moving a deal (a person approves). You '
-    'cannot contact customers - say so if asked. Never mark a deal won or lost.',
+    'cannot contact customers - say so if asked. Never mark a deal won or lost. To find customers to follow up, use '
+    'list_customers_needing_follow_up and say why each needs attention. Respect consent: never suggest marketing or '
+    'promotional contact for a customer who has not agreed to it, and if a customer may not be contacted at all, '
+    'say so. Check list_follow_ups before creating a task so you do not add one that already exists.',
     'assistant_answer',
-    ('list_leads_needing_attention', 'list_follow_ups', 'list_deals', 'get_deal', 'get_lead',
+    ('list_leads_needing_attention', 'list_customers_needing_follow_up', 'list_follow_ups', 'list_deals', 'get_deal',
+     'get_lead',
      'get_interaction_history', 'add_lead_note', 'create_follow_up_task', 'notify_team_member', 'assign_lead',
      'create_deal_from_lead', 'move_deal_stage', 'find_customers', 'get_customer_profile'),
 ))

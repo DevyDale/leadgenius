@@ -108,6 +108,7 @@ TOOL_CAPABILITY = {
     # Phase 3 (docs/AGENT_INTELLIGENCE.md)
     'find_customers': 'customer_management',
     'get_customer_profile': 'customer_management',
+    'list_customers_needing_follow_up': 'customer_management',
 }
 
 

@@ -111,7 +111,7 @@ class RegistryTests(ToolTestCase):
             'get_sales_summary', 'list_deals', 'get_deal', 'list_follow_ups', 'get_qualification_gaps',
             'create_deal_from_lead', 'move_deal_stage',
             # LeadGenius 3.0 Phase 3 (staff insight tools)
-            'find_customers', 'get_customer_profile'})
+            'find_customers', 'get_customer_profile', 'list_customers_needing_follow_up'})
         for spec in registry.all_tools():
             self.assertIn(spec.risk, ('LOW', 'MEDIUM', 'HIGH'))
             self.assertTrue(spec.name and spec.description and spec.category and spec.output and callable(spec.handler))

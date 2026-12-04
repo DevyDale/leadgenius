@@ -578,3 +578,63 @@ class SupportHistoryTests(AgentTestCase):
 def AgentSettingModel():
     from .models import AgentSetting
     return AgentSetting
+
+
+# ── follow-up agent ───────────────────────────────────────────────────────
+
+class FollowUpAgentToolTests(IntelTestCase):
+
+    def run_tool(self, tool, args, user=None):
+        return engine.request(ExecutionContext.for_user(user or self.owner, self.business), tool, args).execution
+
+    def test_asking_twice_does_not_create_a_duplicate_task(self):
+        from .models import FollowUp
+        lead, _ = self.capture()
+        context = ExecutionContext.for_staff_agent(self.owner, self.business, 'follow_up', ['create_follow_up_task'])
+        first = engine.request(context, 'create_follow_up_task', {'lead_id': lead.pk, 'task': 'Call about the cake'})
+        second = engine.request(context, 'create_follow_up_task', {'lead_id': lead.pk, 'task': 'call  about the CAKE'})
+        self.assertEqual(FollowUp.objects.filter(lead=lead).count(), 1)
+        self.assertTrue(second.execution.result['data']['already_existed'])
+        self.assertEqual(second.execution.result['data']['follow_up_id'], first.execution.result['data']['follow_up_id'])
+
+    def test_a_task_can_be_tied_to_the_leads_deal_but_not_to_someone_elses(self):
+        from .crm import deals
+        from .models import FollowUp
+        from .platform import access as platform_access
+        lead, _ = self.capture()
+        other, _ = self.capture(name='Other Person', email='o@example.com', phone='0700 111 222', visitor='v-9')
+        scope = platform_access.scope_for(self.owner, self.business)
+        deal = deals.convert_lead(self.business, self.owner, scope, lead.pk, {})
+        foreign = deals.convert_lead(self.business, self.owner, scope, other.pk, {})
+        ok_out = self.run_tool('create_follow_up_task', {'lead_id': lead.pk, 'task': 'Send menu', 'deal_id': deal.pk})
+        self.assertEqual(FollowUp.objects.get(pk=ok_out.result['data']['follow_up_id']).deal_id, deal.pk)
+        bad = self.run_tool('create_follow_up_task', {'lead_id': lead.pk, 'task': 'x', 'deal_id': foreign.pk})
+        self.assertEqual(bad.error_code, 'not_found')
+
+    def test_customers_needing_follow_up_carry_reasons_and_consent(self):
+        from .models import FollowUp
+        sarah, _ = self.capture()
+        planned, _ = self.capture(name='Pat Planned', email='pat@example.com', phone='0700 222 333', visitor='v-3')
+        FollowUp.objects.create(business=self.business, lead=planned, customer=planned.customer, title='Call',
+                                due_at=planned.created_at)
+        privacy.record_consent(sarah.customer, 'ANY', 'SERVICE', 'WITHDRAWN', self.owner, evidence='Asked by phone')
+        out = self.run_tool('list_customers_needing_follow_up', {})
+        self.assertEqual(out.status, 'COMPLETED', out.error_message)
+        rows = {r['customer_id']: r for r in out.result['data']['customers']}
+        self.assertNotIn(planned.customer_id, rows)                       # something is already planned
+        row = rows[sarah.customer_id]
+        self.assertIn('open_enquiry', row['reason_codes'])
+        self.assertFalse(row['may_contact_for_service'])
+        self.assertFalse(row['may_contact_for_marketing'])
+        self.assertIn('withdrawn consent', row['suggested_action'])
+        self.assertIn('Marketing messages need', out.result['data']['limitations'])
+
+    def test_follow_up_list_respects_location_scope(self):
+        north = BusinessLocation.objects.create(business=self.business, name='North', is_primary=True)
+        south = BusinessLocation.objects.create(business=self.business, name='South')
+        self.restrict(self.member, north)
+        self.capture(location=south)
+        visible, _ = self.capture(name='Nora North', email='nora@example.com', phone='0700 333 444', visitor='v-2',
+                                  location=north)
+        out = self.run_tool('list_customers_needing_follow_up', {}, user=self.member)
+        self.assertEqual([r['customer_id'] for r in out.result['data']['customers']], [visible.customer_id])
