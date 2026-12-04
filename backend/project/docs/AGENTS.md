@@ -63,8 +63,8 @@ Effective grants before any business narrowing (printed from `config.allowed_too
 | receptionist | create_lead, get_lead, update_lead, add_lead_note, create_follow_up_task, request_human_handoff, escalate_conversation, create_appointment_request, assign_lead | create_lead, get_lead, update_lead, add_lead_note, create_follow_up_task, request_human_handoff, escalate_conversation, **create_reservation_request** |
 | sales | create_lead, get_lead, update_lead, add_lead_note, record_qualification, get_qualification_gaps, update_lead_status, assign_lead, create_follow_up_task, request_human_handoff, create_appointment_request | create_lead, get_lead, update_lead, add_lead_note, record_qualification, get_qualification_gaps, create_follow_up_task, request_human_handoff, **create_reservation_request** |
 | support | get_lead, update_lead, add_lead_note, record_support_issue, create_follow_up_task, request_human_handoff, escalate_conversation | same |
-| follow_up (team) | list_leads_needing_attention, get_lead, get_interaction_history, add_lead_note, create_follow_up_task, assign_lead, notify_team_member (approval by default), list_follow_ups, list_deals, get_deal, create_deal_from_lead and move_deal_stage (approval by default) | same |
-| assistant (team) | get_business_summary, list_leads_needing_attention, list_recent_requests, list_pending_approvals (owner/admin only), list_unanswered_questions, get_lead, get_interaction_history, create_follow_up_task, get_sales_summary, list_deals, get_deal, list_follow_ups | same |
+| follow_up (team) | list_leads_needing_attention, list_customers_needing_follow_up, get_lead, get_interaction_history, add_lead_note, create_follow_up_task, assign_lead, notify_team_member (approval by default), list_follow_ups, list_deals, get_deal, create_deal_from_lead and move_deal_stage (approval by default), find_customers, get_customer_profile | same |
+| assistant (team) | get_business_summary, get_day_summary, list_leads_needing_attention, list_conversations_needing_attention, list_customers_needing_follow_up, list_recent_requests, list_pending_approvals (owner/admin only), list_unanswered_questions, get_lead, get_interaction_history, create_follow_up_task, get_sales_summary, list_deals, get_deal, list_follow_ups, find_customers, get_customer_profile | same |
 
 Support has no `create_lead`: it records issues on the conversation's lead.
 
@@ -80,9 +80,10 @@ Support has no `create_lead`: it records issues on the conversation's lead.
 **Selection**
 
 - The receptionist starts every conversation; `ChatConversation.active_agent` stays with whoever has it.
-- Deterministic intent rules (`_PROBLEM`, `_PURCHASE`) move the conversation to `support` or `sales`. This happens only if that agent is enabled for the business.
+- Phase 3: the intent comes from `agents/intents.py` (labelled intents with confidence, negation, typo tolerance, short-reply context, industry patterns; optional capped model fallback, off by default). Problem labels move the conversation to `support` and buying labels to `sales` at `ROUTE_THRESHOLD` or above, only if that agent is enabled. See `docs/AGENT_INTELLIGENCE.md` §3.
 - The rules are deliberately conservative. A missed hand-over leaves the receptionist answering, which is safe. False positives found in testing ("are you open late?", "is the fish served cold?") are covered by tests.
-- The support rule `complaints_to_human` sends complaints straight to a person (reason `escalation_rule`).
+- Phase 3 support escalation policy (`agents/support_policy.py`), before any model call: safety (always), money disputes, repeated complaints, problems still open after 4 support messages. The support rule `complaints_to_human` still sends every complaint to a person. The problem is recorded first; the handover reason is `escalation:<reason>`.
+- Every turn records why its agent answered (`AgentActivity.selection`).
 
 **Limits and loop prevention**
 
@@ -101,6 +102,7 @@ Support has no `create_lead`: it records issues on the conversation's lead.
 
 - `route_and_respond` (phase 3) stores `active_agent` and `ChatMessage.agent`.
 - It writes an `AgentHandover` row for agent changes and for every hand-over to a person (`to_agent='human'`, with the reason).
+- Phase 3: one `AgentActivity` row per turn (intent, selection reason, outcome, tools run by the agent or by rules, customer context ids, flags, duration). Decisions only, never messages or reasoning.
 
 **Human takeover** still stops every agent: an escalated or human-handled conversation gets no AI reply.
 
@@ -167,11 +169,14 @@ The ids are kept in `profile._entries`, so saving again updates the same entries
 
 | Method & path | Who | Notes |
 |---|---|---|
-| `GET agents/` | members | Agents with responsibilities, industry guidance, enabled, tools (granted / needs approval), escalation rules, `can_manage`, `actions_enabled`. |
+| `GET agents/` | members | Agents with responsibilities, industry guidance, enabled, tools (granted / needs approval), escalation rules, `can_manage`, `actions_enabled`, `customer_context`; the sales agent adds `qualification` (profile, fields with points and questions, catalogue). |
 | `PATCH agents/{agent}/` | owner/admin | `enabled`, `instructions` (≤1500 chars; cannot override the rules), `tools` (subset of allowed), `escalation` (locked rules refused). Audited as `AGENT_UPDATED`. |
-| `GET agents/performance/?days=30` | members | Per-agent metrics (below). |
-| `GET agents/activity/?agent=` | owner/admin | Recent handovers and agent actions. |
-| `POST agents/{agent}/ask/` | members | `{message, history}` → `{agent, reply, facts[], actions_waiting_for_approval}`. Staff agents only; 20 per minute per user; 403 when turned off; 503 when no provider answered. |
+| `PATCH agents/sales/` with `qualification` | owner/admin | `{fields: [...], questions: {...}}` (1–8 catalogue details) or `{}` to reset to the industry list. |
+| `PUT agents/customer-context/` | owner/admin | `{customer_context: PREFERENCES|OFF}`. Audited. |
+| `GET agents/performance/?days=30` | members | Per-agent metrics (below). Scoped to a restricted member's locations and departments; `ai_usage` is `null` for non-managers. |
+| `GET agents/activity/` | owner/admin | Turns, recent handovers and agent actions. Filters: `agent`, `kind`, `location`, `department`, `outcome`, `days` or `date_from`/`date_to` (default 7 days). |
+| `GET agents/observability/` | owner/admin | Summary: turns and outcomes per agent, intents, selection reasons, flags, tool outcomes, handovers, AI usage (estimated cost only; `verified_charges` always null). Same filters. |
+| `POST agents/{agent}/ask/` | members | `{message, history}` → `{agent, reply, facts[] (with meta: period, scope, as_of, source, limitations), unverified_numbers, actions_waiting_for_approval}`. Staff agents only; 20 per minute per user; 403 when turned off; 503 when no provider answered. |
 | `GET industry/` | members | Templates, planned industries, the template (fields, categories with done/count, modules, terminology, widgets, customer experience, workflows, recommended agents), profile, hours, location, setup steps. |
 | `PUT industry/` | owner/admin | `industry`, `profile`, optional `hours` (`{mon: [{open, close}], sun: []}`) and `location`. 400 with `fields` on errors (nothing saved). The response adds `indexing`: `queued`, `not_queued` or `unchanged`. Audited as `PROFILE_UPDATED`. |
 | `POST/PATCH businesses/` | | `industry` accepted (known templates only; changing it later needs owner/admin). |
@@ -217,8 +222,8 @@ Everything is computed from real rows. AI usage and cost reuse the M3 `AIUsageRe
 
 ## Limitations (implemented vs. future)
 
-- **Intent detection is keyword rules.** Phrasings the rules don't cover stay with the receptionist. This is safe but means fewer hand-overs. An AI classifier could be added later behind the same `select()` interface.
-- **The Sales agent on the 20B model** sometimes hands over to a person without first calling `record_qualification`, even though its instructions say to. The team still gets the lead (the existing extraction tags it REQUEST_QUOTE). A stronger model or a code-level fallback is future work.
+- **Intent detection is rules first** (Phase 3, `agents/intents.py`). Phrasings the rules don't cover stay with the receptionist unless the optional model fallback (`AI_INTENT_MODEL_FALLBACK`, off by default) is switched on.
+- **The Sales agent on the 20B model** sometimes hands over to a person without first calling `record_qualification`. Phase 3 adds a code safety net: details with an unmistakable form (amount with currency, "40 guests", a date) are recorded through the tool engine from the customer's own message. Details stated in free form ("we're a big family") are still lost if the model skips the tool.
 - **Reservations are requests only.** There is no table inventory, availability engine or confirmation flow. Ordering, POS, kitchen display, payments, delivery fleet, inventory, WhatsApp/Instagram and marketing automation are out of scope.
 - **Deterministic refusal replies are in English.** Other customer-facing text follows the persona's languages.
 - **Only two templates exist** (General, Restaurant). Terminology, dashboard widgets and quick replies are defined in the template, but the dashboards do not yet render template-specific widgets.

@@ -68,6 +68,13 @@ endpoints below.
 
 Phase 2 adds the CRM tools in `tools/crm_tools.py` (`docs/CRM.md` §10): `get_sales_summary`, `list_deals`, `get_deal` and `list_follow_ups` (staff, LOW, read-only); `get_qualification_gaps` (LOW); `create_deal_from_lead` and `move_deal_stage` (staff, MEDIUM, approval by default). None can mark a deal won or lost. Since Phase 2, staff tools apply the acting person's location and department scope.
 
+Phase 3 (`docs/AGENT_INTELLIGENCE.md`) adds and extends tools. All of them still run through the engine above.
+- **New:** `get_day_summary` and `list_conversations_needing_attention` (staff, LOW, read-only, scoped; business time zone) and `list_customers_needing_follow_up` (staff, LOW, read-only; capability `customer_management`; shows whether service or marketing contact is allowed).
+- **`record_qualification`:** stores a transparent `qualification_score`. A call made by the code safety net (model `rules`) only fills gaps and is marked as coming from rules.
+- **`record_support_issue`:** stores status, the escalation reason, the conversation, customer, department and location, and who recorded it. It does not duplicate an open issue. It has a new `SAFETY` category.
+- **`create_follow_up_task`:** returns `already_existed` when the lead has an open follow-up with the same title. It accepts a `deal_id` for staff only, and that deal must be in scope and belong to the lead or its customer.
+- **Staff reports:** `meta` gives the period, scope, as-of time, source and limitations.
+
 No HIGH-risk tool is registered. `register()` refuses a HIGH-risk tool that
 could run without approval, and the API refuses `AUTO` approval for one.
 
