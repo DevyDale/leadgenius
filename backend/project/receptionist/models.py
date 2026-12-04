@@ -1333,8 +1333,10 @@ class Deal(models.Model):
     business_location = models.ForeignKey(BusinessLocation, null=True, blank=True, on_delete=models.SET_NULL,
                                           related_name='deals')
     department = models.ForeignKey(Department, null=True, blank=True, on_delete=models.SET_NULL, related_name='deals')
-    pipeline = models.ForeignKey(Pipeline, on_delete=models.PROTECT, related_name='deals')
-    stage = models.ForeignKey(PipelineStage, on_delete=models.PROTECT, related_name='deals')
+    # RESTRICT, not PROTECT: a stage/pipeline/reason in use cannot be deleted on
+    # its own, but deleting the whole business (or account) still works.
+    pipeline = models.ForeignKey(Pipeline, on_delete=models.RESTRICT, related_name='deals')
+    stage = models.ForeignKey(PipelineStage, on_delete=models.RESTRICT, related_name='deals')
     assigned_to = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                                     related_name='crm_deals')
     estimated_value = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
@@ -1350,7 +1352,7 @@ class Deal(models.Model):
     closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
                                   related_name='+')
     won_value = models.DecimalField(max_digits=14, decimal_places=2, null=True, blank=True)
-    lost_reason = models.ForeignKey(LostReason, null=True, blank=True, on_delete=models.PROTECT, related_name='deals')
+    lost_reason = models.ForeignKey(LostReason, null=True, blank=True, on_delete=models.RESTRICT, related_name='deals')
     lost_note = models.CharField(max_length=500, blank=True)
     closed_from_stage = models.ForeignKey(PipelineStage, null=True, blank=True, on_delete=models.SET_NULL,
                                           related_name='+')

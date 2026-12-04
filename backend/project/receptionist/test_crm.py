@@ -240,11 +240,12 @@ class DealTests(CrmTestCase):
         self.assertEqual([d['title'] for d in page['results']], ['Alpha'])
 
 
+@skipUnlessDBFeature('has_select_for_update')
 class ConcurrentStageMoveTests(TransactionTestCase):
     """Two people move the same deal at once from the same starting stage:
-    exactly one wins, the other gets 'stale' (needs a real database lock)."""
+    exactly one wins, the other gets 'stale' (needs a real database lock).
+    Skipped as a class on SQLite so its per-test flush is not run there."""
 
-    @skipUnlessDBFeature('has_select_for_update')
     def test_only_one_of_two_simultaneous_moves_succeeds(self):
         from django.contrib.auth import get_user_model
         from accounts.models import Tenant
@@ -661,6 +662,16 @@ class CrmSecurityTests(CrmTestCase):
         deal.refresh_from_db()
         self.assertEqual(deal.title, f'Deal {deal.pk}')
         self.assertFalse(FollowUp.objects.filter(customer=customer).exclude(title='Follow-up').exists())
+
+    def test_a_business_with_deals_can_still_be_deleted_but_a_used_stage_cannot(self):
+        deal = self.deal()
+        deals.lose(deal, self.owner, self.reason().pk)
+        self.deal(title='Open one')
+        with self.assertRaises(Exception), transaction.atomic():
+            self.stages['New enquiry'].delete()
+        business_id = self.business.pk
+        self.business.delete()
+        self.assertFalse(Deal.objects.filter(business_id=business_id).exists())
 
     def test_planned_forecasting_is_not_offered(self):
         nav = navigation._ITEMS
