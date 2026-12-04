@@ -1,12 +1,13 @@
 # LeadGenius 3.0 — Master Roadmap
 
-**Status as of 2026-12-03 (branch `leadgenius-3`)**
+**Status as of 2026-12-04 (branch `leadgenius-3`)**
 
 | Phase | State |
 |---|---|
 | Phase 0, baseline | Done |
 | Phase 1, customer intelligence | ✅ Done (Milestone 7); see `docs/CUSTOMER_INTELLIGENCE.md` |
-| Phases 2–12 | Not started |
+| Phase 2, CRM and sales | ✅ Done (Milestone 8); see `docs/CRM.md` |
+| Phases 3–12 | Not started |
 
 The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `docs/M6_ARCHITECTURE_AUDIT.md`) describe the plan before this roadmap; where they disagree, this file wins.
 
@@ -42,6 +43,17 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 | Flutter `analyze` | The same 3 known infos (now `dashboard_api.dart:1781` and `:1876`) |
 | Builds | The Android release APK builds (62.5 MB) |
 
+**After Phase 2 (M8):**
+
+| Suite | Result |
+|---|---|
+| Backend | 836 tests, 2 skipped (the Postgres-only concurrency test skips on SQLite). The only failures are the known ones: the health check and the two chat concurrency tests, including the SameConversationRace cascade. The CRM suite passes on Postgres too (48 tests) |
+| Flutter `test` | 89 pass (11 new CRM tests) |
+| Flutter `analyze` | The same 3 known infos (now `dashboard_api.dart:1783` and `:1878`) |
+| Web smoke test (Puppeteer) | Sales and Follow-ups flows pass, with no horizontal overflow at 820, 390 or 320 px. Members get no setup, delete or reopen |
+| Builds | The Android release APK builds (63.1 MB) |
+| Alerts on the dev stack | Beat dispatches both CRM tasks. One overdue follow-up gave exactly one alert, a second run gave none, and a member who wasn't assigned saw nothing |
+
 ## 1. What exists
 
 | Area | Implementation | State |
@@ -68,8 +80,8 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 | Capability | Today | Missing |
 |---|---|---|
 | Customer identity and memory | Phase 1 done: profiles, verified contacts, stated, inferred and verified memory, consent, reversible merge, export and erasure | Automated contact verification (needs a Phase 4 messaging provider); non-chat channels (Phase 4); AI read access (Phase 3) |
-| CRM pipelines | One fixed status list on `CapturedLead` | Configurable pipelines and stages, deals, loss reasons, forecasting, sales analytics |
-| Follow-up | `follow_up_at` and the Follow-up agent's tasks | Reminders, overdue alerts, owner queues, completion history |
+| CRM pipelines | Phase 2 done: pipelines, stages, deals, lost reasons, conversion, sales reports | Forecasting; verified revenue (needs payments/POS, Phase 6) |
+| Follow-up | Phase 2 done: one `FollowUp` queue, completion history, reminders, overdue/escalation alerts, daily summaries (in-app and Web Push) | Native mobile push (owner decision, §5); email/SMS reminders (Phase 4) |
 | Omnichannel | Web widget only | Email inbox channel, WhatsApp, Instagram, Messenger, SMS (none built) |
 | Customer experience | Widget only | Public business pages, booking, ordering, customer portal, customer access tokens |
 | Restaurant operations | Reservation requests | Menu models, tables, availability engine, orders, kitchen workflow, payments |
@@ -83,7 +95,7 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 ## 3. Architectural weaknesses and technical debt
 
 1. **No customer entity.** A `CapturedLead` is fixed 1:1 to a conversation, so a returning customer becomes a new lead each time. Phase 1 addresses this.
-2. **Two lead models.** `lead.Lead` (outbound, account-level) and `receptionist.CapturedLead` (inbound, business-level). They stay separate for now and will be reconciled through `Customer` in Phase 2.
+2. **Two lead models.** `lead.Lead` (outbound, account-level) and `receptionist.CapturedLead` (inbound, business-level). They are still separate: Phase 2's CRM builds on `CapturedLead` and `Customer` only, and outbound `lead.Lead` records are not part of it. Reconciling them is open for a later phase.
 3. **Single-file clients.** The website is one 6,000-line Vue page, and `dashboard_api.dart` is 3,000 lines. New modules go in separate sections and files; splitting the page needs a build step and is deferred until a module requires it.
 4. **Large view modules.** `receptionist/views.py` and `platform_views.py` are big. New domains get their own modules (`customers/`, later `crm/` and `restaurant/`), plugged into `BusinessViewSet` the way `PlatformActions` is.
 5. **Embeddings.** Stored as JSON and searched with in-process faiss. This is fine at current scale; evaluate pgvector before any separate vector database (Phase 11).
@@ -98,6 +110,7 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 | Member privilege escalation | Fixed in M6.1 |
 | Notification data leaks | Fixed in M6.1 |
 | Customer PII growth (Phase 1 adds contact and memory records) | Mitigated in M7: business-scoped, scope-filtered, internal notes never exposed to customers or customer-facing AI, consent and erasure workflows, audit events |
+| Staff AI tools ignoring location/department scope | Fixed in M8: `get_lead`, `list_leads_needing_attention` and `get_business_summary` (and all new CRM tools) apply the acting person's scope; tested |
 | Identity merges joining two people | Planned mitigations: no automatic merge on unverified data; merges are manual, curator-only, audited and reversible |
 | Future channel webhooks | Each integration must verify signatures and be idempotent (Phase 4) |
 | Customer-facing tokens | Phase 5 must use signed, scoped, expiring tokens and never expose staff APIs |
@@ -131,7 +144,7 @@ P11 Security/perf         continuous; full audit before P12
 |---|---|---|---|
 | 0 | Baseline | Clean committed baseline; roadmap; test baseline recorded | ✅ |
 | 1 | Customer intelligence (M7) | Customer profiles per business. Contacts with verification. Memory that separates stated, inferred and verified facts. Consent history. Duplicate detection plus manual, reversible, audited merge. Export and erasure. Scope-filtered directory, profile and timeline on web and Flutter. Existing leads backfilled without data loss. Isolation, scope and role tests. | ✅ done (M7) |
-| 2 | CRM | Configurable pipelines and stages, deals linked to customers, loss reasons, follow-up queue with overdue alerts, actual vs estimated values, sales analytics from records | ⏳ |
+| 2 | CRM (M8) | Configurable pipelines and stages, deals linked to customers, loss reasons, follow-up queue with overdue alerts, actual vs estimated values, sales analytics from records | ✅ done (M8). Verified revenue awaits a payment/POS integration; forecasting is planned |
 | 3 | Agents | Better Sales qualification and intent detection; justified new agents (Booking, Analytics); agents read customer context only through permitted tools; observability | ⏳ |
 | 4 | Omnichannel | Unified inbox with a channel field. Email first, then WhatsApp, Instagram, Messenger and SMS adapters with signature verification, idempotency, delivery status and retries. Honest "awaiting credentials" states. | ⏳ |
 | 5 | Customer experience | Public business pages, customer tokens, self-service portal (bookings, preferences, consent), widget recognition with consent | ⏳ |
