@@ -862,3 +862,20 @@ class ObservabilityApiTests(IntelTestCase):
         self.assertEqual(receptionist['conversations'], 1)
         self.assertIsNone(receptionist['ai_usage'])
         self.assertTrue(mine['scoped'])
+
+
+class CustomerContextSettingApiTests(AgentTestCase):
+
+    def test_only_managers_switch_it_and_it_is_audited(self):
+        from .models import AISettingsChange, Business
+        url = self.url('agents/customer-context/')
+        self.assertEqual(self.api(self.owner).get(self.url('agents/')).json()['customer_context'], 'PREFERENCES')
+        self.assertEqual(self.api(self.member).put(url, {'customer_context': 'OFF'}, format='json').status_code, 403)
+        self.assertEqual(self.api(self.owner).put(url, {'customer_context': 'EVERYTHING'}, format='json').status_code,
+                         400)
+        response = self.api(self.admin).put(url, {'customer_context': 'OFF'}, format='json')
+        self.assertEqual(response.json()['customer_context'], 'OFF')
+        self.assertEqual(Business.objects.get(pk=self.business.pk).ai_customer_context, 'OFF')
+        change = AISettingsChange.objects.get(action='AGENT_UPDATED')
+        self.assertEqual(change.detail, {'setting': 'ai_customer_context', 'before': 'PREFERENCES', 'after': 'OFF'})
+        self.assertEqual(self.api(self.stranger).put(url, {'customer_context': 'OFF'}, format='json').status_code, 404)

@@ -93,6 +93,7 @@ class AgentActions:
         return {
             'industry': business.industry, 'can_manage': self._manager(business),
             'actions_enabled': business.ai_actions_enabled,
+            'customer_context': business.ai_customer_context,
             'agents': [self._agent_payload(business, agent_config.effective(business, spec.id))
                        for spec in agent_registry.all_agents()],
         }
@@ -186,6 +187,28 @@ class AgentActions:
                 'agent': spec.id, 'before': before,
                 'after': {'enabled': setting.enabled, 'tools': setting.tools, 'escalation': setting.escalation,
                           'options': setting.options}})
+        return Response(self._agents_payload(business))
+
+    @action(detail=True, methods=['put'], url_path='agents/customer-context')
+    def agent_customer_context(self, request, pk=None):
+        """Phase 3: may the customer-facing agents use what a returning
+        customer told the business before (customers/ai_context.py)?
+        OFF | PREFERENCES. Owners and admins only; audited."""
+        business = self.get_object()
+        if not self._manager(business):
+            return _forbidden()
+        value = request.data.get('customer_context')
+        allowed = [c[0] for c in type(business)._meta.get_field('ai_customer_context').choices]
+        if value not in allowed:
+            return _bad(f'"customer_context" must be one of: {", ".join(allowed)}.')
+        if value != business.ai_customer_context:
+            with transaction.atomic():
+                before = business.ai_customer_context
+                business.ai_customer_context = value
+                business.save(update_fields=['ai_customer_context'])
+                AISettingsChange.objects.create(business=business, user=request.user, action='AGENT_UPDATED',
+                                                detail={'setting': 'ai_customer_context', 'before': before,
+                                                        'after': value})
         return Response(self._agents_payload(business))
 
     @action(detail=True, methods=['get'], url_path='agents/performance')

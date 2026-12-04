@@ -697,6 +697,9 @@
 .lg-ag-facts{display:flex;flex-direction:column;gap:2px;margin-top:4px;font-size:12px;color:var(--text-muted)}
 .lg-ag-ask{display:flex;gap:8px;margin-top:12px}.lg-ag-ask input{flex:1;min-width:0}
 .lg-ag-activity{margin-top:8px}
+.lg-ag-obs{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:4px 24px;margin-top:12px}
+.lg-ag-warn{font-size:12px;color:var(--warning,#b45309);margin-top:4px}
+.lg-ag-qrow{display:flex;flex-direction:column;gap:2px;padding:2px 0}.lg-ag-qrow .lg-input{margin-left:24px;max-width:520px}
 .lg-su-progress{height:8px;border-radius:99px;background:var(--border);overflow:hidden}.lg-su-progress div{height:100%;background:var(--cyan)}
 .lg-su-steps{margin-top:10px;display:flex;flex-direction:column;gap:6px;font-size:14px}.lg-su-steps li.done{color:var(--text-muted)}.lg-su-steps li.done i{color:var(--success)}.lg-su-steps li i{color:var(--text-faint);margin-right:6px}
 .lg-su-wide{grid-column:1/-1}.lg-su-choices{display:flex;gap:4px 16px;flex-wrap:wrap}
@@ -1405,6 +1408,12 @@
             <template v-if="agData">
               <p v-if="!agData.can_manage" class="lg-ai-note mt-3"><i class="fas fa-lock"></i> Only the business owner or an admin can change agents. You can still ask the team agents questions below.</p>
               <p v-if="!agData.actions_enabled" class="lg-ai-note mt-3"><i class="fas fa-circle-info"></i> AI actions are off, so agents answer questions and pass conversations to your team but don’t save details or take requests. <button class="lg-link-btn" @click="openActionsSettings()">Turn on AI actions</button></p>
+              <div class="lg-ag-section">
+                <h4 class="lg-ai-title">Returning customers</h4>
+                <p class="text-xs" style="color:var(--text-muted)">When a customer chats again from the same browser or their own profile, the customer-facing agents can use what they told you before, such as preferences they stated or ones your team confirmed. Guesses, contact details, internal notes and deal values are never used, and a typed email is not treated as proof of who someone is.</p>
+                <label class="lg-ag-check"><input type="radio" value="PREFERENCES" v-model="agCustomerContext" :disabled="!agData.can_manage || agBusy" @change="agSaveCustomerContext()"> <span>Use stated and confirmed preferences</span></label>
+                <label class="lg-ag-check"><input type="radio" value="OFF" v-model="agCustomerContext" :disabled="!agData.can_manage || agBusy" @change="agSaveCustomerContext()"> <span>Off: treat every conversation as new</span></label>
+              </div>
             </template>
           </section>
 
@@ -1434,7 +1443,7 @@
                 </template>
                 <div><strong>{{ agPerfFor(a.id).tool_executions.completed }}</strong><span>actions done</span></div>
                 <div v-if="agPerfFor(a.id).tool_executions.awaiting_approval"><strong>{{ agPerfFor(a.id).tool_executions.awaiting_approval }}</strong><span>awaiting approval</span></div>
-                <div><strong>{{ agPerfFor(a.id).ai_usage.requests || 0 }}</strong><span>AI requests</span></div>
+                <div v-if="agPerfFor(a.id).ai_usage"><strong>{{ agPerfFor(a.id).ai_usage.requests || 0 }}</strong><span>AI requests</span></div>
               </div>
 
               <details class="lg-ag-details" @toggle="agDraftFor(a)">
@@ -1462,6 +1471,21 @@
                 </div>
                 <div v-if="agData.can_manage && agDrafts[a.id]" class="lg-ag-section"><button class="lg-btn lg-btn-primary" :disabled="agBusy" @click="agSave(a)">Save {{ a.name }}</button></div>
               </details>
+              <details v-if="a.qualification" class="lg-ag-details" @toggle="agQualDraftFor(a)">
+                <summary>What it asks buyers</summary>
+                <p class="text-xs mt-2" style="color:var(--text-muted)">{{ a.qualification.customised ? 'Your own list' : 'The ' + a.qualification.name + ' list' }}, most important first. The agent records only what the customer actually says. Each enquiry gets a completeness score out of 100 with the reason for every point. {{ a.qualification.note }}</p>
+                <div v-if="agQual[a.id]" class="lg-ag-section">
+                  <div v-for="c in a.qualification.catalogue" :key="c.id" class="lg-ag-qrow">
+                    <label class="lg-ag-check"><input type="checkbox" :value="c.id" v-model="agQual[a.id].fields" :disabled="!agData.can_manage"> <span>{{ c.label }}</span><span v-if="agQualWeight(a, c.id) !== null" class="lg-badge lg-badge-neutral">{{ agQualWeight(a, c.id) }} points</span></label>
+                    <input v-if="agQual[a.id].fields.includes(c.id)" v-model="agQual[a.id].questions[c.id]" class="lg-input lg-input-sm" maxlength="160" :disabled="!agData.can_manage" :placeholder="agQualQuestion(a, c.id)" :aria-label="'Question for ' + c.label">
+                  </div>
+                  <p class="text-xs mt-1" style="color:var(--text-muted)">Choose 1 to {{ a.qualification.max_fields }}. A phone number or email adds 15 points and a name adds 5. Points are shared out across the details you choose.</p>
+                  <div v-if="agData.can_manage" class="lg-ag-toolbar mt-2">
+                    <button class="lg-btn lg-btn-primary" :disabled="agBusy || !agQual[a.id].fields.length" @click="agSaveQualification(a)">Save questions</button>
+                    <button v-if="a.qualification.customised" class="lg-btn lg-btn-ghost" :disabled="agBusy" @click="agResetQualification(a)">Back to the {{ a.qualification.name }} list</button>
+                  </div>
+                </div>
+              </details>
             </section>
 
             <section class="lg-card" v-if="agStaffAgents.length">
@@ -1474,7 +1498,8 @@
               <div class="lg-ag-chat" aria-live="polite">
                 <div v-for="(m, i) in agChat" :key="i" class="lg-ag-msg" :class="m.role">
                   <div class="lg-ag-bubble">{{ agPlain(m.content) }}</div>
-                  <div v-if="m.facts && m.facts.length" class="lg-ag-facts"><span v-for="(f, j) in m.facts" :key="j"><i class="fas" :class="f.status === 'COMPLETED' ? 'fa-check' : f.status === 'AWAITING_APPROVAL' ? 'fa-hourglass-half' : 'fa-xmark'"></i> {{ f.summary || f.tool }}</span></div>
+                  <div v-if="m.facts && m.facts.length" class="lg-ag-facts"><span v-for="(f, j) in m.facts" :key="j" :title="agMetaTitle(f.meta)"><i class="fas" :class="f.status === 'COMPLETED' ? 'fa-check' : f.status === 'AWAITING_APPROVAL' ? 'fa-hourglass-half' : 'fa-xmark'"></i> {{ f.summary || f.tool }}<template v-if="f.meta && f.meta.scope && f.meta.scope !== 'the whole business'"> ({{ f.meta.scope }})</template></span></div>
+                  <p v-if="m.unverified && m.unverified.length" class="lg-ag-warn"><i class="fas fa-triangle-exclamation"></i> {{ m.unverified.join(', ') }} {{ m.unverified.length === 1 ? 'was' : 'were' }} not found in the records the agent looked at. Check before relying on {{ m.unverified.length === 1 ? 'it' : 'them' }}.</p>
                 </div>
                 <p v-if="agAsking" class="text-sm" style="color:var(--text-muted)">Looking it up…</p>
               </div>
@@ -1486,16 +1511,55 @@
             </section>
 
             <section class="lg-card" v-if="agData.can_manage">
-              <h3 class="lg-h2"><i class="fas fa-clock-rotate-left"></i> Recent agent activity</h3>
-              <p v-if="agActivity && !agActivity.handovers.length && !agActivity.actions.length" class="text-sm mt-2" style="color:var(--text-muted)">Nothing yet. Handovers between agents and actions they take will appear here.</p>
-              <div v-if="agActivity" class="lg-ag-activity">
-                <div v-for="h in agActivity.handovers" :key="'h' + h.conversation_id + h.created_at" class="lg-ai-brow">
-                  <span><i class="fas fa-right-left"></i> {{ agName(h.from_agent) }} → {{ agName(h.to_agent) }} · {{ agReason(h.reason) }}</span>
-                  <span>{{ timeAgo(h.created_at) }} <button v-if="h.conversation_id" class="lg-link-btn" @click="openConversation(h.conversation_id)">View chat</button></span>
+              <div class="lg-section-toolbar">
+                <div><h3 class="lg-h2"><i class="fas fa-clock-rotate-left"></i> Agent activity</h3>
+                  <p class="text-sm mt-2" style="color:var(--text-muted)">What each agent did, why it was chosen and how it went. Only decisions are recorded, never the messages or the AI’s reasoning.</p></div>
+                <div class="lg-ag-toolbar">
+                  <select v-model="agFilter.agent" class="lg-select" aria-label="Agent" @change="loadAgentActivity()"><option value="">All agents</option><option v-for="a in agData.agents" :key="a.id" :value="a.id">{{ a.name }}</option></select>
+                  <select v-model="agFilter.kind" class="lg-select" aria-label="Who the agent talked to" @change="loadAgentActivity()"><option value="">Customers and team</option><option value="customer">Customer chats</option><option value="staff">Team questions</option></select>
+                  <select v-if="ws && ws.locations && ws.locations.length > 1" v-model="agFilter.location" class="lg-select" aria-label="Location" @change="loadAgentActivity()"><option value="">All locations</option><option v-for="l in ws.locations" :key="l.id" :value="l.id">{{ l.name }}</option></select>
+                  <select v-if="ws && ws.departments && ws.departments.length" v-model="agFilter.department" class="lg-select" aria-label="Department" @change="loadAgentActivity()"><option value="">All departments</option><option v-for="d in ws.departments" :key="d.id" :value="d.id">{{ d.name }}</option></select>
+                  <select v-model="agFilter.days" class="lg-select" aria-label="Period" @change="loadAgentActivity()"><option :value="1">Last 24 hours</option><option :value="7">Last 7 days</option><option :value="30">Last 30 days</option><option :value="90">Last 90 days</option></select>
                 </div>
-                <div v-for="e in agActivity.actions" :key="e.id" class="lg-ai-brow">
-                  <span><i class="fas fa-bolt"></i> {{ agName(e.agent) }}: {{ e.tool_name }} <span class="lg-badge" :class="actStatusBadge(e.status)">{{ actStatusLabel(e.status) }}</span></span>
-                  <span>{{ timeAgo(e.created_at) }}</span>
+              </div>
+              <p v-if="agObsError" class="text-sm mt-2" style="color:var(--danger)">{{ agObsError }}</p>
+              <template v-if="agObs">
+                <div class="lg-ag-stats">
+                  <div><strong>{{ agObs.turns }}</strong><span>turns</span></div>
+                  <div v-for="r in agObs.agents" :key="r.agent" :title="agOutcomeText(r.outcomes)"><strong>{{ r.turns }}</strong><span>{{ r.name }}<template v-if="r.avg_duration_ms !== null"> · {{ (r.avg_duration_ms / 1000).toFixed(1) }}s avg</template></span></div>
+                  <div :title="'Turns where a returning customer\'s stated or confirmed preferences were used'"><strong>{{ agObs.customer_context_turns }}</strong><span>used customer context</span></div>
+                </div>
+                <div class="lg-ag-obs">
+                  <div v-if="agObs.intents.length"><h4 class="lg-ai-title">What customers wanted</h4><div v-for="i in agObs.intents" :key="i.intent" class="lg-ai-brow"><span>{{ agIntent(i.intent) }}</span><span>{{ i.count }}</span></div></div>
+                  <div v-if="agObs.selection_reasons.length"><h4 class="lg-ai-title">Why an agent answered</h4><div v-for="r in agObs.selection_reasons" :key="r.reason" class="lg-ai-brow"><span>{{ agSelection(r.reason) }}</span><span>{{ r.count }}</span></div></div>
+                  <div v-if="agObs.tools.length"><h4 class="lg-ai-title">Actions</h4><div v-for="t in agObs.tools" :key="t.tool + t.status" class="lg-ai-brow"><span>{{ agToolName(t.tool) }} <span class="lg-badge" :class="actStatusBadge(t.status)">{{ actStatusLabel(t.status) }}</span></span><span>{{ t.count }}</span></div></div>
+                  <div v-if="agObs.handovers.length"><h4 class="lg-ai-title">Handovers</h4><div v-for="h in agObs.handovers" :key="h.from_agent + h.to_agent + h.reason" class="lg-ai-brow"><span>{{ agName(h.from_agent) }} → {{ agName(h.to_agent) }} · {{ agReason(h.reason) }}</span><span>{{ h.count }}</span></div></div>
+                  <div v-if="agObs.flags.length"><h4 class="lg-ai-title">Worth checking</h4><div v-for="f in agObs.flags" :key="f.flag" class="lg-ai-brow"><span>{{ agFlag(f.flag) }}</span><span>{{ f.count }}</span></div></div>
+                  <div v-if="agObs.usage"><h4 class="lg-ai-title">AI usage</h4>
+                    <div class="lg-ai-brow"><span>Requests</span><span>{{ agObs.usage.requests }}<template v-if="agObs.usage.failed_attempts"> ({{ agObs.usage.failed_attempts }} failed attempts)</template></span></div>
+                    <div class="lg-ai-brow"><span>Tokens</span><span>{{ agObs.usage.total_tokens.toLocaleString() }}</span></div>
+                    <div class="lg-ai-brow"><span>Estimated cost</span><span><template v-if="agObs.usage.estimated_cost.length">{{ agObs.usage.estimated_cost.map(c => c.currency + ' ' + c.amount).join(' + ') }}</template><template v-else>Not available</template></span></div>
+                    <div v-if="agObs.usage.unpriced_calls || agObs.usage.calls_without_usage_data" class="lg-ai-brow"><span>Not included in the estimate</span><span>{{ agObs.usage.unpriced_calls + agObs.usage.calls_without_usage_data }} call{{ agObs.usage.unpriced_calls + agObs.usage.calls_without_usage_data === 1 ? '' : 's' }} with no known price or usage</span></div>
+                    <p class="text-xs mt-1" style="color:var(--text-muted)">{{ agObs.usage.note }}</p>
+                  </div>
+                </div>
+                <p v-for="l in agObs.limitations" :key="l" class="text-xs mt-1" style="color:var(--text-muted)">{{ l }}</p>
+                <p class="text-xs" style="color:var(--text-muted)">{{ agObs.period.label }} · as of {{ new Date(agObs.as_of).toLocaleTimeString() }}</p>
+              </template>
+              <h4 class="lg-ai-title mt-3">Turn by turn</h4>
+              <p v-if="agActivity && !agActivity.turns.length && !agActivity.handovers.length && !agActivity.actions.length" class="text-sm mt-2" style="color:var(--text-muted)">Nothing in this period. Agent turns, handovers and actions will appear here.</p>
+              <div v-if="agActivity" class="lg-ag-activity">
+                <div v-for="t in agActivity.turns" :key="'t' + t.id" class="lg-ai-brow">
+                  <span><i class="fas" :class="t.kind === 'STAFF' ? 'fa-user-tie' : 'fa-comment'"></i> <strong>{{ t.agent_name }}</strong>
+                    <template v-if="t.kind === 'STAFF'"> answered {{ t.asked_by || 'a team member' }}</template>
+                    <template v-else-if="t.intent"> · {{ agIntent(t.intent) }}<template v-if="t.intent_confidence !== null"> ({{ Math.round(t.intent_confidence * 100) }}% sure)</template></template>
+                    · {{ agSelection(t.selection) }} · {{ agReason(t.outcome) }}
+                    <span v-for="x in t.tools" :key="x.tool + x.status" class="lg-badge" :class="actStatusBadge(x.status)" :title="x.by === 'rules' ? 'Recorded by LeadGenius rules, not the AI' : ''">{{ agToolName(x.tool) }}<template v-if="x.by === 'rules'"> · rules</template></span>
+                    <span v-if="t.customer_context_used" class="lg-badge lg-badge-neutral" title="A returning customer's stated or confirmed preferences were used">returning customer</span>
+                    <span v-for="f in t.flags" :key="f" class="lg-badge lg-badge-warning">{{ agFlag(f) }}</span>
+                    <template v-if="t.location"> · {{ t.location }}</template>
+                  </span>
+                  <span>{{ timeAgo(t.created_at) }} <button v-if="t.conversation_id" class="lg-link-btn" @click="openConversation(t.conversation_id)">View chat</button></span>
                 </div>
               </div>
             </section>
@@ -3723,6 +3787,8 @@
         obData: null, obAnswers: {team_size: '', premises: '', operations: []}, obBusy: false, obMessage: '', obError: false, obFieldErrors: {},
         agData: null, agPerf: null, agActivity: null, agLoading: false, agBusy: false, agMessage: '', agError: false,
         agDays: 30, agDrafts: {}, agChatAgent: 'assistant', agChat: [], agAsk: '', agAsking: false, agChatError: '',
+        agObs: null, agObsError: '', agFilter: {agent: '', kind: '', location: '', department: '', days: 7}, agQual: {},
+        agCustomerContext: 'PREFERENCES',
         suData: null, suLoading: false, suBusy: false, suMessage: '', suError: false, suFieldErrors: {}, suIndustry: 'general',
         suProfile: {}, suHours: [], suLocation: {},
         pageTitles: {
@@ -4676,6 +4742,7 @@
         this.actMessage = '';
         if (this.page === 'settings' && this.settingsCategory === 'actions') this.$nextTick(() => this.loadActions());
         this.agData = null; this.agPerf = null; this.agActivity = null; this.agDrafts = {}; this.agChat = []; this.agMessage = ''; this.agChatError = '';
+        this.agObs = null; this.agObsError = ''; this.agQual = {}; this.agFilter = {agent: '', kind: '', location: '', department: '', days: 7};
         this.suData = null; this.suMessage = ''; this.suFieldErrors = {};
         this.ws = null; this.dbWidgets = []; this.rqData = null; this.rqMessage = ''; this.rqLocation = ''; this.obData = null; this.obMessage = '';
         this.orgLocations = []; this.orgDepartments = []; this.orgAccess = []; this.orgMessage = ''; this.orgPriceQuote = null;
@@ -6501,6 +6568,8 @@
           if (businessId !== this.businessId) return;
           this.agData = res.data;
           this.agDrafts = {};
+          this.agQual = {};
+          this.agCustomerContext = res.data.customer_context || 'PREFERENCES';
           if (!this.agStaffAgents.some(a => a.id === this.agChatAgent) && this.agStaffAgents.length) this.agChatAgent = this.agStaffAgents[0].id;
           await Promise.all([this.loadAgentPerformance(), res.data.can_manage ? this.loadAgentActivity() : null]);
         } catch (err) {
@@ -6519,14 +6588,119 @@
           this.agPerf = null;
         }
       },
+      agFilterParams() {
+        const f = this.agFilter;
+        return Object.fromEntries(Object.entries({agent: f.agent, kind: f.kind, location: f.location, department: f.department, days: f.days}).filter(([, v]) => v !== '' && v !== null));
+      },
       async loadAgentActivity() {
         const businessId = this.businessId;
+        const params = this.agFilterParams();
+        this.agObsError = '';
         try {
-          const res = await axios.get(this.agUrl('activity/'));
-          if (businessId === this.businessId) this.agActivity = res.data;
+          const [activity, summary] = await Promise.all([axios.get(this.agUrl('activity/'), {params}), axios.get(this.agUrl('observability/'), {params})]);
+          if (businessId !== this.businessId) return;
+          this.agActivity = activity.data;
+          this.agObs = summary.data;
         } catch (err) {
+          if (businessId !== this.businessId) return;
           this.agActivity = null;
+          this.agObs = null;
+          this.agObsError = this.extractApiError(err.response?.data, 'Could not load agent activity.');
         }
+      },
+      agIntent(label) {
+        return {human_request: 'asked for a person', complaint: 'complaint', support_request: 'needs help', cancellation: 'cancellation',
+          reservation_change: 'change a booking', quote_request: 'wants a quote', purchase_intent: 'wants to buy', reservation_request: 'wants to book',
+          follow_up_request: 'asked to be contacted', service_request: 'needs a service', comparison: 'comparing options', pricing_question: 'asked about prices',
+          product_question: 'asked about products', contact_details: 'left contact details', information: 'question', affirmation: 'said yes',
+          negation: 'said no', greeting: 'greeting', thanks: 'thanks'}[label] || (label || '').replace(/_/g, ' ');
+      },
+      agSelection(reason) {
+        if (!reason) return '';
+        if (reason === 'asked') return 'asked directly';
+        if (reason === 'kept') return 'stayed with the same agent';
+        if (reason === 'low_confidence') return 'unsure, so no change';
+        if (reason === 'agent_disabled') return 'better agent is off';
+        if (reason === 'blocked:limit') return 'handover limit reached';
+        if (reason === 'blocked:no_reversal') return 'no hand-back';
+        if (reason.startsWith('handover:')) return 'handed over: ' + this.agReason(reason.slice(9));
+        if (reason.startsWith('to_human:')) return 'to your team: ' + this.agEscalation(reason.slice(9));
+        return reason.replace(/_/g, ' ');
+      },
+      agEscalation(code) {
+        return {safety: 'safety concern', financial: 'money dispute', repeated_dissatisfaction: 'repeated complaint', unresolved: 'not resolved',
+          complaint: 'your complaints rule'}[code] || (code || '').replace(/_/g, ' ');
+      },
+      agFlag(flag) {
+        if (flag === 'recorded_by_rules') return 'details recorded by rules';
+        if (flag === 'unverified_numbers') return 'number not found in records';
+        if ((flag || '').startsWith('handover_blocked:')) return 'handover blocked';
+        return (flag || '').replace(/_/g, ' ');
+      },
+      agOutcomeText(outcomes) {
+        return Object.entries(outcomes || {}).map(([k, v]) => `${this.agReason(k)}: ${v}`).join(', ');
+      },
+      agToolName(id) {
+        for (const a of this.agData?.agents || []) { const t = a.tools.find(x => x.id === id); if (t) return t.name; }
+        return (id || '').replace(/_/g, ' ');
+      },
+      agMetaTitle(meta) {
+        if (!meta) return '';
+        const parts = [];
+        if (meta.source) parts.push('Source: ' + meta.source);
+        if (meta.period && meta.period.from) parts.push('Period: ' + new Date(meta.period.from).toLocaleString() + ' to ' + new Date(meta.period.to).toLocaleString());
+        if (meta.scope) parts.push('Covers: ' + meta.scope);
+        if (meta.as_of) parts.push('As of ' + new Date(meta.as_of).toLocaleString());
+        if (meta.limitations) parts.push(meta.limitations);
+        return parts.join('\n');
+      },
+      async agSaveCustomerContext() {
+        this.agBusy = true;
+        try {
+          const res = await axios.put(this.agUrl('customer-context/'), {customer_context: this.agCustomerContext});
+          this.agData = res.data;
+          this.agCustomerContext = res.data.customer_context;
+          this.agError = false;
+          this.agMessage = res.data.customer_context === 'OFF' ? 'Agents will treat every conversation as new.' : 'Agents can use what returning customers told you before.';
+        } catch (err) {
+          this.agCustomerContext = this.agData?.customer_context || 'PREFERENCES';
+          this.agError = true;
+          this.agMessage = this.extractApiError(err.response?.data, 'Could not save.');
+        } finally {
+          this.agBusy = false;
+        }
+      },
+      agQualDraftFor(a) {
+        if (this.agQual[a.id] || !a.qualification) return;
+        const fields = a.qualification.fields.map(f => f.id);
+        const questions = {};
+        for (const f of a.qualification.fields) questions[f.id] = a.qualification.customised ? f.question : '';
+        this.agQual[a.id] = {fields, questions};
+      },
+      agQualRefresh(id) {
+        if (this.agError) return;          // keep the person's edits when saving failed
+        delete this.agQual[id];
+        const updated = this.agData?.agents?.find(x => x.id === id);
+        if (updated) this.agQualDraftFor(updated);
+      },
+      agQualWeight(a, id) {
+        const f = a.qualification.fields.find(x => x.id === id);
+        return f ? f.weight : null;
+      },
+      agQualQuestion(a, id) {
+        return a.qualification.fields.find(x => x.id === id)?.question || 'Your question (optional)';
+      },
+      async agSaveQualification(a) {
+        const d = this.agQual[a.id];
+        const order = a.qualification.catalogue.map(c => c.id);
+        const fields = [...d.fields].sort((x, y) => order.indexOf(x) - order.indexOf(y));
+        const questions = Object.fromEntries(fields.filter(f => (d.questions[f] || '').trim()).map(f => [f, d.questions[f].trim()]));
+        await this.agPatch(a, {qualification: {fields, questions}}, 'Questions saved.');
+        this.agQualRefresh(a.id);
+      },
+      async agResetQualification(a) {
+        await this.agPatch(a, {qualification: {}}, `Back to the ${a.qualification.name} list.`);
+        this.agQualRefresh(a.id);
       },
       agPlain(text) {
         // Answers are shown as plain text: drop markdown emphasis the model may add.
@@ -6540,6 +6714,10 @@
       agReason(reason) {
         return {purchase_intent: 'customer ready to buy', problem_reported: 'customer reported a problem', escalation_rule: 'your hand-over rule',
           customer_requested: 'customer asked for a person', no_matching_knowledge: 'no verified answer', insufficient_knowledge: 'no verified answer',
+          answered: 'answered', human_requested: 'customer asked for a person', ai_handoff: 'agent handed over', request_refused: 'request refused',
+          smalltalk: 'small talk', api_error: 'AI unavailable', knowledge_error: 'knowledge unavailable', unavailable: 'could not answer',
+          'escalation:safety': 'safety concern', 'escalation:financial': 'money dispute', 'escalation:repeated_dissatisfaction': 'repeated complaint',
+          'escalation:unresolved': 'not resolved', 'escalation:complaint': 'your complaints rule',
           contact_info_received: 'customer left contact details', handoff: 'needed a person'}[reason] || (reason || '').replace(/_/g, ' ');
       },
       agDraftFor(a) {
@@ -6585,7 +6763,7 @@
         try {
           const res = await axios.post(this.agUrl(`${this.agChatAgent}/ask/`), {message: text, history});
           if (businessId !== this.businessId) return;
-          this.agChat.push({role: 'assistant', content: res.data.reply, facts: res.data.facts || []});
+          this.agChat.push({role: 'assistant', content: res.data.reply, facts: res.data.facts || [], unverified: res.data.unverified_numbers || []});
           if (res.data.actions_waiting_for_approval) this.agChat.push({role: 'assistant', content: `${res.data.actions_waiting_for_approval} action(s) are waiting for approval in Settings → AI actions. Nothing has changed yet.`});
         } catch (err) {
           this.agChatError = this.extractApiError(err.response?.data, 'The assistant could not answer right now.');
