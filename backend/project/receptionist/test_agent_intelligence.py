@@ -464,3 +464,117 @@ class SalesSafetyNetTests(AgentTestCase):
                            ('move_deal_stage', {'deal_id': 1, 'stage_id': 1})):
             out = engine.request(context, tool, args).execution
             self.assertEqual(out.error_code, 'not_permitted', tool)
+
+
+# ── support escalation policy ─────────────────────────────────────────────
+
+class SupportPolicyTests(AgentTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.enable('support')
+
+    def say(self, *texts):
+        from .models import ChatMessage
+        for t in texts:
+            ChatMessage.objects.create(conversation=self.conversation, role='VISITOR', text=t)
+
+    def select(self, message):
+        return orchestrator.select(self.business, self.conversation, message)
+
+    def test_safety_goes_to_a_person_even_without_the_support_agent(self):
+        AgentSettingModel().objects.filter(business=self.business, agent='support').update(enabled=False)
+        agent_config_invalidate(self.business)
+        for message in ('My son got sick after eating your chicken', 'I think I am having an allergic reaction',
+                        'There was glass in my salad', 'The waiter spilled soup and my daughter was burnt'):
+            self.assertEqual(self.select(message).to_human, 'safety', message)
+        for message in ('Is the curry safe for people with nut allergies?', 'Nobody got sick, it was lovely',
+                        'I did not get sick, but the food was cold'):
+            self.assertNotEqual(self.select(message).to_human, 'safety', message)
+
+    def test_money_disputes_go_to_a_person_but_policy_questions_do_not(self):
+        for message in ('You charged me twice for one meal', 'I want a full refund', 'I paid but never got my order'):
+            self.assertEqual(self.select(message).to_human, 'financial', message)
+        for message in ('What is your refund policy?', 'Do you offer refunds on cakes?'):
+            self.assertEqual(self.select(message).to_human, '', message)
+
+    def test_owner_can_turn_off_money_rule_but_not_safety(self):
+        self.enable('support', escalation={'money_to_human': False, 'safety_to_human': False})
+        self.assertEqual(self.select('You charged me twice').to_human, '')
+        response = self.api(self.owner).patch(self.url('agents/support/'), {'escalation': {'safety_to_human': False}},
+                                              format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.select('My husband got sick after the fish').to_human, 'safety')
+
+    def test_a_second_complaint_goes_to_a_person(self):
+        self.say('The delivery was an hour late')
+        self.assertEqual(self.select('And now the order is missing a drink, this is terrible').to_human,
+                         'repeated_dissatisfaction')
+        self.enable('support', escalation={'repeated_problems_to_human': False})
+        self.assertEqual(self.select('And now the order is missing a drink, this is terrible').to_human, '')
+
+    def test_a_problem_still_open_after_four_support_turns_goes_to_a_person(self):
+        from .models import AgentHandover
+        self.conversation.active_agent = 'support'
+        self.conversation.save()
+        AgentHandover.objects.create(business=self.business, conversation=self.conversation, from_agent='receptionist',
+                                     to_agent='support', reason='problem_reported')
+        self.say('My order is missing', 'It was order 55', 'Still missing', 'Hello?')
+        self.assertEqual(self.select('The order issue is still not sorted').to_human, 'unresolved')
+
+
+@patch('receptionist.services.query_business_knowledge', return_value=CONFIDENT_KB)
+@patch('receptionist.ai_client._session')
+class SupportHistoryTests(AgentTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.enable('support')
+
+    def test_escalated_problem_is_recorded_once_with_its_reason_then_handed_over(self, session, _kb):
+        _, _, reply = chatbot.route_and_respond(self.conversation, 'You charged me twice for one meal')
+        session.return_value.post.assert_not_called()                 # decided in code, no model call
+        from .models import AgentHandover, FollowUp
+        lead = CapturedLead.objects.get(conversation=self.conversation)
+        issue = lead.details['support_issues'][0]
+        self.assertEqual((issue['status'], issue['escalation_reason'], issue['category'], issue['severity']),
+                         ('ESCALATED', 'financial', 'BILLING', 'HIGH'))
+        self.assertEqual(issue['conversation_id'], self.conversation.pk)
+        self.assertEqual(issue['recorded_by'], 'rules')
+        self.assertEqual(issue['follow_up_id'], FollowUp.objects.get(lead=lead, status='OPEN').pk)
+        self.assertEqual(AgentHandover.objects.get(to_agent='human').reason, 'escalation:financial')
+        self.conversation.refresh_from_db()
+        self.assertEqual(self.conversation.status, 'ESCALATED')
+        # The same problem recorded again (by the agent) updates, never duplicates.
+        context = ExecutionContext.for_agent(self.conversation, 'support', ['record_support_issue'])
+        out = engine.request(context, 'record_support_issue', {'issue': 'You charged me twice for one meal'}).execution
+        self.assertEqual(out.status, 'COMPLETED', out.error_message)
+        lead.refresh_from_db()
+        self.assertEqual(len(lead.details['support_issues']), 1)
+        self.assertEqual(FollowUp.objects.filter(lead=lead).count(), 1)
+
+    def test_resolution_follows_the_teams_follow_up(self, session, _kb):
+        from .crm import followups
+        from .models import FollowUp
+        from .tools.agent_tools import support_history
+        chatbot.route_and_respond(self.conversation, 'You charged me twice for one meal')
+        lead = CapturedLead.objects.get(conversation=self.conversation)
+        self.assertEqual(support_history([lead])[0]['status'], 'ESCALATED')
+        FollowUp.objects.filter(lead=lead).update(status='DONE')
+        self.assertEqual(support_history([lead])[0]['status'], 'RESOLVED')
+        self.assertTrue(followups)
+
+    def test_when_actions_are_off_nothing_is_recorded_but_a_person_still_takes_over(self, session, _kb):
+        self.business.ai_actions_enabled = False
+        self.business.save()
+        self.conversation.refresh_from_db()
+        _, _, reply = chatbot.route_and_respond(self.conversation, 'My daughter got sick after your prawns')
+        from .models import ToolExecution as TE
+        self.assertFalse(TE.objects.exists())
+        self.conversation.refresh_from_db()
+        self.assertEqual(self.conversation.status, 'ESCALATED')
+
+
+def AgentSettingModel():
+    from .models import AgentSetting
+    return AgentSetting

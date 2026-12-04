@@ -368,8 +368,16 @@ def _answer(business, persona, message, history, include_unapproved, conversatio
     if classify_urgency(message) == 'CRITICAL' or _wants_human(message):
         return {'reply': tone.text('handoff', persona, business), 'tier_used': 'TIER3_HUMAN', 'sources': [], 'handoff': True, 'reason': 'human_requested'}
     if selection.to_human:
-        # An escalation rule the business chose (e.g. complaints straight to a person).
-        return {'reply': tone.text('handoff', persona, business), 'tier_used': 'TIER3_HUMAN', 'sources': [], 'handoff': True, 'reason': 'escalation_rule'}
+        # An escalation rule (Phase 3: agents/support_policy.py, or the business's
+        # complaints rule). The problem is recorded for the team first, through
+        # the tool engine, so the person taking over sees it.
+        if conversation is not None and business.ai_actions_enabled:
+            try:
+                from .agents import support_policy
+                support_policy.record_escalated_issue(conversation, message, selection.to_human)
+            except Exception:
+                logger.exception('Recording the escalated issue failed for conversation %s', conversation.pk)
+        return {'reply': tone.text('handoff', persona, business), 'tier_used': 'TIER3_HUMAN', 'sources': [], 'handoff': True, 'reason': 'escalation_rule', 'escalation_reason': selection.to_human}
     actions_on = conversation is not None and business.ai_actions_enabled
     # A request that happens to contain a phone number or a date ("table for 30
     # on 2026-12-05, phone 0772…") is a request, not someone leaving details:
@@ -654,5 +662,7 @@ def _record_agent_turn(conversation, business, result):
         conversation.active_agent = agent
         conversation.save(update_fields=['active_agent'])
     if result.get('handoff') and agent:
+        reason = (f"escalation:{result['escalation_reason']}" if result.get('escalation_reason')
+                  else result.get('reason') or 'handoff')
         AgentHandover.objects.create(business=business, conversation=conversation, from_agent=agent,
-                                     to_agent='human', reason=(result.get('reason') or 'handoff')[:40])
+                                     to_agent='human', reason=reason[:40])

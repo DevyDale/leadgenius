@@ -66,7 +66,17 @@ register(AgentSpec(
     escalation=(HUMAN_REQUESTED, NO_VERIFIED_ANSWER,
                 EscalationRule('complaints_to_human', 'Send complaints straight to a person',
                                'Hand every reported problem to your team instead of the support agent.',
-                               default=False)),
+                               default=False),
+                # Phase 3 (agents/support_policy.py): decided in code before the model runs.
+                EscalationRule('safety_to_human', 'Safety concerns go to a person',
+                               'Illness, an allergic reaction, an injury, fire or gas: always handed to your team.',
+                               locked=True),
+                EscalationRule('money_to_human', 'Money disputes go to a person',
+                               'A disputed charge or a refund demand is handed to your team (questions about your '
+                               'refund policy are still answered).'),
+                EscalationRule('repeated_problems_to_human', 'Repeated or unresolved problems go to a person',
+                               'A second complaint in the same conversation, or a problem still open after four '
+                               'messages with the support agent.')),
     default_enabled=False,
 ))
 

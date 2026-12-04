@@ -100,6 +100,12 @@ def select(business, conversation, message, history=None):
     def keep(reason, **extra):
         return Selection(current, intent=result, reason=reason, **extra)
 
+    # Phase 3: the support escalation policy (safety, money disputes,
+    # repeated or unresolved problems) - in code, before any model runs.
+    from . import support_policy
+    escalation = support_policy.assess(business, conversation, message, result, current_id)
+    if escalation:
+        return keep(f'to_human:{escalation}', to_human=escalation)
     kind = _kind(result)
     if kind == 'problem':
         support = config.effective(business, 'support')

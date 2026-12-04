@@ -83,28 +83,80 @@ def record_qualification(context, args):
 
 # ── Support ──────────────────────────────────────────────────────────────
 
+ESCALATION_REASONS = ('safety', 'financial', 'human_request', 'repeated_dissatisfaction', 'unresolved', 'complaint',
+                      'no_verified_answer', 'urgent')
+
+
 def record_support_issue(context, args):
+    """Support history lives on the enquiry (CapturedLead.details
+    ['support_issues']) and the team's to-do is the lead's FollowUp - no
+    separate ticket system. Each issue records category, severity, the
+    conversation, customer, team (department/location), its follow-up and,
+    when a person must take over, the escalation reason."""
     lead = _lead(context, args, create=context.conversation is not None)
     severity = args.get('severity', 'MEDIUM')
-    issue = {'issue': args['issue'], 'category': args.get('category', 'OTHER'), 'severity': severity,
-             'reported_at': timezone.now().isoformat()}
+    reason = args.get('escalation_reason') or ''
+    lead.refresh_from_db(fields=['customer', 'department', 'business_location'])
+    recent = [i for i in (lead.details or {}).get('support_issues') or []
+              if i.get('issue') == args['issue'] and i.get('status') != 'RESOLVED']
+    if recent:
+        # The same problem again (e.g. the agent and the escalation policy both
+        # recorded it): update the existing issue instead of adding a duplicate.
+        issue = recent[-1]
+        if reason and not issue.get('escalation_reason'):
+            issue.update(status='ESCALATED', escalation_reason=reason)
+        duplicate = True
+    else:
+        issue = {'issue': args['issue'], 'category': args.get('category', 'OTHER'), 'severity': severity,
+                 'reported_at': timezone.now().isoformat(), 'status': 'ESCALATED' if reason else 'OPEN',
+                 'escalation_reason': reason, 'conversation_id': lead.conversation_id,
+                 'customer_id': lead.customer_id, 'department_id': lead.department_id,
+                 'location_id': lead.business_location_id,
+                 'recorded_by': 'rules' if context.model == RULES_SOURCE else (context.agent or context.actor.lower())}
+        duplicate = False
     details = dict(lead.details or {})
-    details['support_issues'] = (list(details.get('support_issues') or []) + [issue])[-10:]
+    issues = [i for i in (details.get('support_issues') or []) if i is not issue]
+    details['support_issues'] = (issues + [issue])[-10:]
     lead.details = details
     lead.recommended_action = f"Resolve: {args['issue']}"[:200]
     fields = ['details', 'recommended_action']
     if severity == 'HIGH' and URGENCY_RANK[lead.urgency] < URGENCY_RANK['HIGH']:
         lead.urgency = 'HIGH'
         fields.append('urgency')
-    lead.save(update_fields=fields + ['updated_at'])
     # Phase 2: the team's to-do is a FollowUp (it also sets lead.follow_up_at).
     from ..crm import followups
+    from ..models import FollowUp
     followups.ensure_for_lead(lead, lead.recommended_action, user=context.user, source='AI', kind='TASK')
-    LeadNote.objects.create(business=context.business, lead=lead, author=context.user, kind='SUPPORT_ISSUE',
-                            text=f"Support issue ({issue['category'].lower()}, {severity.lower()}): {args['issue']}"[:2000],
-                            execution_id=context._lead_cache.get('execution_id'))
-    return {'summary': 'Recorded the problem for the team to resolve.',
-            'data': {'lead_id': lead.pk, 'category': issue['category'], 'severity': severity}, 'lead': lead}
+    issue['follow_up_id'] = (FollowUp.objects.filter(lead=lead, status='OPEN').order_by('-created_at')
+                             .values_list('pk', flat=True).first())
+    lead.save(update_fields=fields + ['updated_at'])
+    if not duplicate:
+        LeadNote.objects.create(business=context.business, lead=lead, author=context.user, kind='SUPPORT_ISSUE',
+                                text=(f"Support issue ({issue['category'].lower()}, {severity.lower()}"
+                                      f"{', escalated: ' + reason.replace('_', ' ') if reason else ''}): "
+                                      f"{args['issue']}")[:2000],
+                                execution_id=context._lead_cache.get('execution_id'))
+    return {'summary': 'Recorded the problem for the team to resolve.' if not duplicate else
+            'That problem was already recorded; it is up to date.',
+            'data': {'lead_id': lead.pk, 'category': issue['category'], 'severity': issue['severity'],
+                     'status': issue['status'], 'escalation_reason': issue.get('escalation_reason', '')}, 'lead': lead}
+
+
+def support_history(leads):
+    """Support issues across enquiries, newest first, with the resolution
+    status the team's follow-up shows (done = resolved)."""
+    from ..models import FollowUp
+    rows = []
+    for lead in leads:
+        for issue in (lead.details or {}).get('support_issues') or []:
+            rows.append({**issue, 'lead_id': lead.pk})
+    ids = {r['follow_up_id'] for r in rows if r.get('follow_up_id')}
+    done = dict(FollowUp.objects.filter(pk__in=ids).values_list('pk', 'status'))
+    for r in rows:
+        r.setdefault('status', 'OPEN')
+        if done.get(r.get('follow_up_id')) == 'DONE' and r['status'] != 'RESOLVED':
+            r['status'] = 'RESOLVED'
+    return sorted(rows, key=lambda r: r.get('reported_at', ''), reverse=True)
 
 
 # ── Restaurants ──────────────────────────────────────────────────────────
@@ -289,8 +341,10 @@ register(ToolSpec(
     'record_support_issue', 'Record a support issue', 'Record a problem the customer reports (an order, a product, a '
     'service) so the team can resolve it.', 'Support',
     {'issue': {'type': 'string', 'max_length': 500, 'description': 'The problem, in a sentence.'},
-     'category': {'type': 'string', 'enum': ['ORDER', 'BILLING', 'PRODUCT', 'SERVICE', 'DELIVERY', 'OTHER'], 'description': 'Kind of problem.'},
+     'category': {'type': 'string', 'enum': ['ORDER', 'BILLING', 'PRODUCT', 'SERVICE', 'DELIVERY', 'SAFETY', 'OTHER'], 'description': 'Kind of problem.'},
      'severity': {'type': 'string', 'enum': ['LOW', 'MEDIUM', 'HIGH'], 'description': 'How serious it is for the customer.'},
+     'escalation_reason': {'type': 'string', 'enum': list(ESCALATION_REASONS), 'description': 'Only if a person must '
+                           'take over, why (then also hand over).'},
      'lead_id': LEAD_ID}, ('issue',), 'LOW', record_support_issue, 'The recorded issue.',
     customer_message_hint='Say the team has the details and will follow up. Do not promise a refund or a fix.'))
 register(ToolSpec(

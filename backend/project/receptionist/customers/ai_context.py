@@ -128,6 +128,7 @@ def staff_profile(business, scope, customer):
     """A customer profile for a staff-facing agent, limited to what the
     asking member may see through the API. None when they may not see it."""
     from ..models import Deal, FollowUp
+    from ..tools.agent_tools import support_history
     from .access import visible_customers
 
     if not visible_customers(business, scope).filter(pk=customer.pk).exists():
@@ -154,6 +155,9 @@ def staff_profile(business, scope, customer):
                        'date': l.created_at.date().isoformat()} for l in leads[:5]],
         'deals': [{'deal_id': d.pk, 'title': d.title, 'status': d.status, 'stage': d.stage.name} for d in deals[:5]],
         'open_follow_ups': [{'title': f.title, 'due_at': f.due_at.isoformat()} for f in follow_ups[:5]],
+        'support_issues': [{k: i.get(k) for k in ('issue', 'category', 'severity', 'status', 'escalation_reason',
+                                                    'reported_at', 'lead_id')}
+                           for i in support_history(leads[:20])[:5]],
         'internal_notes': [{'text': n.text[:300], 'date': n.created_at.date().isoformat()}
                            for n in customer.notes.order_by('-created_at')[:5]],
         'notes': ('Facts marked inferred are guesses, not confirmed. Internal notes are for the team only and must '
