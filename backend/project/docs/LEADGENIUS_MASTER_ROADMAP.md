@@ -47,7 +47,7 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 
 | Suite | Result |
 |---|---|
-| Backend | 836 tests, 2 skipped (the Postgres-only concurrency test skips on SQLite). The only failures are the known ones: the health check and the two chat concurrency tests, including the SameConversationRace cascade. The CRM suite passes on Postgres too (48 tests) |
+| Backend | 837 tests, 2 skipped (the Postgres-only concurrency test skips on SQLite). The only failures are the known ones: the health check and the chat concurrency timing test; the SameConversationRace cascade appears in some runs (timing). The CRM suite passes on Postgres too (48 tests) |
 | Flutter `test` | 89 pass (11 new CRM tests) |
 | Flutter `analyze` | The same 3 known infos (now `dashboard_api.dart:1783` and `:1878`) |
 | Web smoke test (Puppeteer) | Sales and Follow-ups flows pass, with no horizontal overflow at 820, 390 or 320 px. Members get no setup, delete or reopen |

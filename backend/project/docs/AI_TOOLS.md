@@ -62,9 +62,11 @@ endpoints below.
 | `get_interaction_history` | LOW | n/a | Staff role only, never offered to the receptionist. |
 | `request_human_handoff` | LOW | no | Escalates the conversation and sends a priority push to the team. Once per conversation. |
 | `escalate_conversation` | LOW | no | Escalates with HIGH or CRITICAL urgency. Once per conversation. |
-| `create_follow_up_task` | LOW | no | Sets the lead's `follow_up_at` and `recommended_action`, so it shows in the dashboard's follow-ups. |
+| `create_follow_up_task` | LOW | no | Creates a `FollowUp` (source AI) on the lead and sets `recommended_action`. Since Phase 2 the lead's `follow_up_at` is a mirror of its earliest open follow-up (`docs/CRM.md`). |
 | `notify_team_member` | MEDIUM | yes | Queues a push notification to that member's devices. Fails `no_devices` if they have none. |
 | `create_appointment_request` | MEDIUM | yes | Records the request on the lead and adds a "not confirmed" note. `confirmed` is always `false`. **It is not a booking**: LeadGenius has no calendar or availability. |
+
+Phase 2 adds the CRM tools in `tools/crm_tools.py` (`docs/CRM.md` §10): `get_sales_summary`, `list_deals`, `get_deal` and `list_follow_ups` (staff, LOW, read-only); `get_qualification_gaps` (LOW); `create_deal_from_lead` and `move_deal_stage` (staff, MEDIUM, approval by default). None can mark a deal won or lost. Since Phase 2, staff tools apply the acting person's location and department scope.
 
 No HIGH-risk tool is registered. `register()` refuses a HIGH-risk tool that
 could run without approval, and the API refuses `AUTO` approval for one.

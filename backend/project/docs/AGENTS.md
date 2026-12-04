@@ -34,7 +34,7 @@ No agent has its own model client, tool runner or database access.
 | `receptionist` | customers | always on (cannot be turned off; pause the bot instead) | `action_answer` | The existing M1–M4 receptionist, adapted rather than reimplemented. It starts every conversation. |
 | `sales` | customers | off | `sales_answer` | Takes over on purchase intent. Qualifies the customer (`record_qualification`), recommends from verified products and prices only, and saves contact details. |
 | `support` | customers | off (on by recommendation for restaurants) | `support_answer` | Takes over when a problem is reported. Records the issue (`record_support_issue`), explains policies and escalates. Optional rule: complaints go straight to a person. |
-| `follow_up` | team | on | `assistant_answer` | Finds overdue and forgotten leads and creates follow-up tasks. Never messages customers. |
+| `follow_up` | team | on | `assistant_answer` | Finds overdue and forgotten leads, overdue follow-ups and idle deals; creates follow-ups and proposes deal conversions and stage moves (with approval). Never messages customers and never marks deals won or lost. |
 | `assistant` | team | on | `assistant_answer` | The Business Assistant. Answers questions about the business from tool results only, and says so when it cannot see something. |
 
 The Business Assistant replaces the older `daleai` "ask" endpoint. Milestone 6 removed that endpoint's canned answers and marked it deprecated (see docs/PLATFORM.md, "DaleAI ask deprecation").
@@ -61,10 +61,10 @@ Effective grants before any business narrowing (printed from `config.allowed_too
 | Agent | General template | Restaurant template |
 |---|---|---|
 | receptionist | create_lead, get_lead, update_lead, add_lead_note, create_follow_up_task, request_human_handoff, escalate_conversation, create_appointment_request, assign_lead | create_lead, get_lead, update_lead, add_lead_note, create_follow_up_task, request_human_handoff, escalate_conversation, **create_reservation_request** |
-| sales | create_lead, get_lead, update_lead, add_lead_note, record_qualification, update_lead_status, assign_lead, create_follow_up_task, request_human_handoff, create_appointment_request | create_lead, get_lead, update_lead, add_lead_note, record_qualification, create_follow_up_task, request_human_handoff, **create_reservation_request** |
+| sales | create_lead, get_lead, update_lead, add_lead_note, record_qualification, get_qualification_gaps, update_lead_status, assign_lead, create_follow_up_task, request_human_handoff, create_appointment_request | create_lead, get_lead, update_lead, add_lead_note, record_qualification, get_qualification_gaps, create_follow_up_task, request_human_handoff, **create_reservation_request** |
 | support | get_lead, update_lead, add_lead_note, record_support_issue, create_follow_up_task, request_human_handoff, escalate_conversation | same |
-| follow_up (team) | list_leads_needing_attention, get_lead, get_interaction_history, add_lead_note, create_follow_up_task, assign_lead, notify_team_member (approval by default) | same |
-| assistant (team) | get_business_summary, list_leads_needing_attention, list_recent_requests, list_pending_approvals (owner/admin only), list_unanswered_questions, get_lead, get_interaction_history, create_follow_up_task | same |
+| follow_up (team) | list_leads_needing_attention, get_lead, get_interaction_history, add_lead_note, create_follow_up_task, assign_lead, notify_team_member (approval by default), list_follow_ups, list_deals, get_deal, create_deal_from_lead and move_deal_stage (approval by default) | same |
+| assistant (team) | get_business_summary, list_leads_needing_attention, list_recent_requests, list_pending_approvals (owner/admin only), list_unanswered_questions, get_lead, get_interaction_history, create_follow_up_task, get_sales_summary, list_deals, get_deal, list_follow_ups | same |
 
 Support has no `create_lead`: it records issues on the conversation's lead.
 

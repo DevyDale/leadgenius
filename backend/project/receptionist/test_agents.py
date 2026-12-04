@@ -634,3 +634,22 @@ class AgentAPITests(AgentTestCase):
         self.api(self.member).patch(self.url(), {'industry': 'restaurant'}, format='json')
         self.business.refresh_from_db()
         self.assertEqual(self.business.industry, 'general')
+
+
+class InstructionToolConsistencyTests(ToolTestCase):
+    """Every tool an agent's instructions tell it to use must be one it is
+    granted in that industry; otherwise the model is told to call a tool the
+    engine will refuse (found in Phase 2: restaurant Sales lacked
+    get_qualification_gaps)."""
+
+    def test_instructions_only_name_granted_tools(self):
+        import re
+        from .tools import registry as tool_registry
+        tool_ids = {t.id for t in tool_registry.all_tools()}
+        for template in industries.TEMPLATES.values():
+            for spec in agent_registry.all_agents():
+                text = ' '.join([spec.instructions, template.agent_instructions.get(spec.id, '')])
+                named = {w for w in re.findall(r'[a-z_]+', text) if w in tool_ids}
+                granted = set(agent_config.allowed_tools(spec, template))
+                with self.subTest(industry=template.id, agent=spec.id):
+                    self.assertEqual(named - granted, set())
