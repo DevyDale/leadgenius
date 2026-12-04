@@ -270,6 +270,34 @@ def _actions_reply(business, persona, conversation, message, history, context, a
         return None
 
 
+def _qualification_safety_net(conversation, selection, message, outcome):
+    """Phase 3: the sales agent sometimes hands over (or answers) without
+    calling record_qualification although the customer just stated details.
+    Record what rules can read unambiguously from the customer's own message
+    (agents/qualification.extract) - through the tool engine, so permissions,
+    approval and the audit trail are the same as for the agent's own call.
+    Never overwrites what the agent recorded; never fails the reply."""
+    if selection.agent.id != 'sales' or 'record_qualification' not in selection.agent.tools:
+        return None
+    if any(e.tool == 'record_qualification' and e.status in ('COMPLETED', 'AWAITING_APPROVAL')
+           for e in outcome.executions):
+        return None
+    try:
+        from .agents import qualification
+        from .tools import engine
+        from .tools.agent_tools import RULES_SOURCE
+        from .tools.context import ExecutionContext
+        found = qualification.extract(message)
+        if not found:
+            return None
+        context = ExecutionContext.for_agent(conversation, 'sales', selection.agent.tools)
+        context.model = RULES_SOURCE
+        return engine.request(context, 'record_qualification', found).execution
+    except Exception:
+        logger.exception('Qualification safety net failed for conversation %s', conversation.pk)
+        return None
+
+
 def _refused_request_reply(execution, persona, business, evidence):
     """The customer's request was not recorded: say so plainly, in code, never in
     the model's words. Fixable refusals ask for another time; the rest go to the
@@ -291,8 +319,8 @@ def _refused_request_reply(execution, persona, business, evidence):
 def _agent_instructions(selection):
     if selection is None:
         return ''
-    return ' '.join(filter(None, [selection.agent.instructions(), selection.handover_instruction(),
-                                  selection.customer_instructions]))
+    return ' '.join(filter(None, [selection.agent.instructions(), selection.agent_context,
+                                  selection.handover_instruction(), selection.customer_instructions]))
 
 
 def answer_question(business, persona, message, history=None, include_unapproved=False, conversation=None):
@@ -307,6 +335,9 @@ def answer_question(business, persona, message, history=None, include_unapproved
     from .agents import orchestrator
 
     selection = orchestrator.select(business, conversation, message, history=history)
+    if selection.agent.id == 'sales':
+        from .agents import qualification
+        selection.agent_context = qualification.instructions(business)
     customer_context = None
     if conversation is not None:
         # Phase 3: what this returning customer told the business before
@@ -370,6 +401,7 @@ def _answer(business, persona, message, history, include_unapproved, conversatio
         outcome = _actions_reply(business, persona, conversation, message, history, context, assessment, TIER1_MODEL,
                                  selection)
         if outcome is not None:
+            _qualification_safety_net(conversation, selection, message, outcome)
             refused = outcome.refused_request
             if refused is not None:
                 return _refused_request_reply(refused, persona, business, evidence)

@@ -38,25 +38,47 @@ def _merge_details(lead, key, values):
 
 # ── Sales ────────────────────────────────────────────────────────────────
 
-QUALIFICATION_FIELDS = ('budget', 'timeline', 'requirements', 'preferences', 'decision_maker', 'purchase_intent')
+from ..agents.qualification import CATALOGUE as QUALIFICATION_CATALOGUE  # noqa: E402
+
+QUALIFICATION_FIELDS = tuple(QUALIFICATION_CATALOGUE)
+RULES_SOURCE = 'rules'   # ExecutionContext.model of the code safety net (chatbot._qualification_safety_net)
 
 
 def record_qualification(context, args):
-    values = {k: args[k] for k in QUALIFICATION_FIELDS if k in args}
+    from ..agents import qualification
+    values = {k: args[k] for k in QUALIFICATION_FIELDS if k in args and args[k] not in ('', None)}
     if not values:
         raise ToolFailure('nothing_to_record', 'Give at least one detail the customer stated.')
     lead = _lead(context, args, create=context.conversation is not None)
-    _merge_details(lead, 'qualification', {**values, 'updated_at': timezone.now().isoformat()})
+    by_rules = context.model == RULES_SOURCE
+    current = dict((lead.details or {}).get('qualification') or {})
+    if by_rules:
+        # The safety net only fills gaps: it never overwrites what the agent recorded.
+        values = {k: v for k, v in values.items() if not current.get(k)}
+        if not values:
+            raise ToolFailure('nothing_to_record', 'Those details were already recorded.')
+    sources = dict(current.get('_sources') or {})
+    sources.update({k: 'message_rules' if by_rules else 'agent' for k in values})
+    _merge_details(lead, 'qualification', {**values, '_sources': sources, 'updated_at': timezone.now().isoformat()})
+    profile = qualification.profile_for(context.business)
+    details = dict(lead.details)
+    details['qualification_score'] = qualification.score(lead, profile)
+    lead.details = details
     fields = ['details']
     if 'requirements' in values and not lead.interest:
         lead.interest = values['requirements'][:200]
         fields.append('interest')
     lead.save(update_fields=fields + ['updated_at'])
     summary = '; '.join(f"{k.replace('_', ' ')}: {v}" for k, v in values.items())
+    origin = 'Qualification (picked up from the customer\'s message by rules)' if by_rules else 'Qualification'
     LeadNote.objects.create(business=context.business, lead=lead, author=context.user, kind='QUALIFICATION',
-                            text=f'Qualification: {summary}'[:2000], execution_id=context._lead_cache.get('execution_id'))
-    return {'summary': 'Recorded what the customer is looking for.',
-            'data': {'lead_id': lead.pk, 'qualification': lead.details['qualification']}, 'lead': lead}
+                            text=f'{origin}: {summary}'[:2000], execution_id=context._lead_cache.get('execution_id'))
+    scored = details['qualification_score']
+    return {'summary': f"Recorded what the customer is looking for (completeness {scored['score']}/100).",
+            'data': {'lead_id': lead.pk, 'qualification': {k: v for k, v in lead.details['qualification'].items()
+                                                           if not k.startswith('_')},
+                     'completeness': {k: scored[k] for k in ('score', 'band', 'missing', 'next_step', 'note')}},
+            'lead': lead}
 
 
 # ── Support ──────────────────────────────────────────────────────────────
@@ -249,16 +271,20 @@ def list_recent_requests(context, args):
 
 # ── Registration ─────────────────────────────────────────────────────────
 
+_QUALIFICATION_HELP = {
+    'budget': 'Budget in their words, e.g. "around 2 million UGX".', 'timeline': 'When they want it.',
+    'requirements': 'What they need.', 'quantity': 'How many (guests, units...), e.g. "40 guests".',
+    'decision_maker': 'Are they the one deciding?', 'purchase_intent': 'Your impression of how ready they are '
+    '(kept as an impression, never as something they said).',
+}
 register(ToolSpec(
-    'record_qualification', 'Record what the customer needs', 'Save what the customer said about their budget, timing, '
-    'needs and preferences, to qualify a sales opportunity. Only record what they actually said.', 'Sales',
-    {'budget': {'type': 'string', 'max_length': 100, 'description': 'Budget in their words, e.g. "around 2 million UGX".'},
-     'timeline': {'type': 'string', 'max_length': 100, 'description': 'When they want it.'},
-     'requirements': {'type': 'string', 'max_length': 500, 'description': 'What they need.'},
-     'preferences': {'type': 'string', 'max_length': 300, 'description': 'Stated preferences.'},
-     'decision_maker': {'type': 'string', 'enum': ['YES', 'NO', 'UNKNOWN'], 'description': 'Are they the one deciding?'},
-     'purchase_intent': {'type': 'string', 'enum': ['LOW', 'MEDIUM', 'HIGH'], 'description': 'How ready they seem to buy.'},
-     'lead_id': LEAD_ID}, (), 'LOW', record_qualification, 'The qualification saved on the lead.'))
+    'record_qualification', 'Record what the customer needs', 'Save details the customer stated about what they want '
+    "to buy (the business's qualification details), to qualify a sales opportunity. Only record what they actually "
+    'said. Returns a completeness score and what is still missing.', 'Sales',
+    {**{k: {k2: v2 for k2, v2 in {'type': spec['type'], 'max_length': spec.get('max_length'), 'enum': spec.get('enum'),
+                                  'description': _QUALIFICATION_HELP.get(k, spec['label'] + '.')}.items()
+            if v2 is not None} for k, spec in QUALIFICATION_CATALOGUE.items()},
+     'lead_id': LEAD_ID}, (), 'LOW', record_qualification, 'The qualification and completeness saved on the lead.'))
 register(ToolSpec(
     'record_support_issue', 'Record a support issue', 'Record a problem the customer reports (an order, a product, a '
     'service) so the team can resolve it.', 'Support',

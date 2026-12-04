@@ -10,13 +10,13 @@ from . import chatbot
 from .agents import intents, orchestrator
 from .customers import ai_context, memory as memory_service, privacy
 from .models import (
-    BusinessLocation, CapturedLead, ChatConversation, Customer, CustomerMemory, CustomerNote, MemberAccess,
+    BusinessLocation, LeadNote, ToolExecution, CapturedLead, ChatConversation, Customer, CustomerMemory, CustomerNote, MemberAccess,
 )
 from .platform import access
 from .test_agents import AgentTestCase
 from .test_ai_intelligence import ok
 from .test_customers import CustomerTestCase
-from .test_tools import CONFIDENT_KB, payloads
+from .test_tools import CONFIDENT_KB, payloads, tool_call
 from .tools import engine
 from .tools.context import ExecutionContext
 
@@ -336,3 +336,131 @@ class IntentRoutingTests(AgentTestCase):
 def agent_config_invalidate(business):
     from .agents import config
     config.invalidate(business)
+
+
+# ── sales qualification ───────────────────────────────────────────────────
+
+class SalesQualificationTests(AgentTestCase):
+
+    def lead(self, **fields):
+        return CapturedLead.objects.create(business=self.business, conversation=self.conversation, **fields)
+
+    def record(self, **args):
+        context = ExecutionContext.for_agent(self.conversation, 'sales', ['record_qualification'])
+        return engine.request(context, 'record_qualification', args).execution
+
+    def test_each_industry_has_its_own_profile(self):
+        from .agents import qualification
+        ids = lambda: [f['id'] for f in qualification.profile_for(self.business)['fields']]  # noqa: E731
+        self.assertIn('decision_maker', ids())
+        for industry, expected, absent in (('restaurant', 'quantity', 'bedrooms'),
+                                           ('real_estate', 'bedrooms', 'occasion'),
+                                           ('professional_services', 'service_type', 'quantity')):
+            self.business.industry = industry
+            profile = qualification.profile_for(self.business)
+            self.assertEqual(profile['profile'], industry)
+            self.assertIn(expected, ids())
+            self.assertNotIn(absent, ids())
+            self.assertEqual(sum(f['weight'] for f in profile['fields']), qualification.FIELD_POINTS_TOTAL)
+
+    def test_score_is_explained_point_by_point_and_never_called_a_probability(self):
+        self.business.industry = 'restaurant'
+        self.business.save()
+        self.lead(phone='0772000000')
+        out = self.record(requirements='Catering', quantity='40 guests', purchase_intent='HIGH')
+        self.assertEqual(out.status, 'COMPLETED', out.error_message)
+        lead = CapturedLead.objects.get(conversation=self.conversation)
+        scored = lead.details['qualification_score']
+        self.assertEqual(scored['score'], sum(r['points'] for r in scored['reasons']))
+        self.assertEqual({r['reason'] for r in scored['reasons']},
+                         {'What they need: Catering', 'How many: 40 guests', 'Phone or email given'})
+        self.assertIn('not a probability', scored['note'])
+        self.assertNotIn('AI impression', ' '.join(r['reason'] for r in scored['reasons']))  # an impression earns 0
+        self.assertEqual(scored['missing'][0]['id'], 'timeline')
+        self.assertEqual(lead.details['qualification']['_sources']['quantity'], 'agent')
+
+    def test_business_chooses_its_own_details_and_questions(self):
+        owner = self.api(self.owner)
+        body = {'qualification': {'fields': ['service_type', 'budget', 'timeline'],
+                                  'questions': {'budget': 'Roughly what would you like to spend?'}}}
+        self.assertEqual(self.api(self.member).patch(self.url('agents/sales/'), body, format='json').status_code, 403)
+        response = owner.patch(self.url('agents/sales/'), body, format='json')
+        self.assertEqual(response.status_code, 200, response.content)
+        sales = next(a for a in response.json()['agents'] if a['id'] == 'sales')
+        self.assertEqual([f['id'] for f in sales['qualification']['fields']], ['service_type', 'budget', 'timeline'])
+        self.assertTrue(sales['qualification']['customised'])
+        from .agents import qualification
+        self.assertIn('Roughly what would you like to spend?', qualification.instructions(self.business))
+        for bad in ({'fields': ['shoe_size']}, {'fields': []}, {'questions': {'budget': 'x' * 300}}, {'other': 1}):
+            self.assertEqual(owner.patch(self.url('agents/sales/'), {'qualification': bad}, format='json').status_code,
+                             400, bad)
+        self.assertEqual(owner.patch(self.url('agents/support/'), body, format='json').status_code, 400)
+        response = owner.patch(self.url('agents/sales/'), {'qualification': {}}, format='json')
+        sales = next(a for a in response.json()['agents'] if a['id'] == 'sales')
+        self.assertFalse(sales['qualification']['customised'])
+
+    def test_gaps_follow_the_profile(self):
+        self.business.industry = 'real_estate'
+        self.business.save()
+        self.lead()
+        self.record(property_type='Apartment', budget='USD 200k')
+        context = ExecutionContext.for_agent(self.conversation, 'sales', ['get_qualification_gaps'])
+        out = engine.request(context, 'get_qualification_gaps', {}).execution
+        data = out.result['data']
+        self.assertEqual(data['ask_next'][0]['id'], 'location')
+        self.assertNotIn('property_type', data['missing'])
+        self.assertIn('contact_details_missing', data)
+
+    def test_extraction_reads_only_unmistakable_details(self):
+        from .agents import qualification
+        self.assertEqual(qualification.extract('We are 40 guests on the 12th of December, budget around UGX 2,000,000'),
+                         {'budget': 'around UGX 2,000,000', 'quantity': '40 guests', 'timeline': 'on the 12th of December'})
+        self.assertEqual(qualification.extract('I do not have a budget yet'), {})
+        self.assertEqual(qualification.extract('about 40'), {})
+        self.assertEqual(qualification.extract('Not this week, maybe next Friday')['timeline'], 'next Friday')
+
+
+@patch('receptionist.services.query_business_knowledge', return_value=CONFIDENT_KB)
+@patch('receptionist.ai_client._session')
+class SalesSafetyNetTests(AgentTestCase):
+
+    def setUp(self):
+        super().setUp()
+        self.enable('sales')
+
+    def test_handover_without_recording_still_keeps_what_the_customer_said(self, session, _kb):
+        session.return_value.post.return_value = ok('HANDOFF')
+        _, _, reply = chatbot.route_and_respond(
+            self.conversation, 'We want to buy catering for 40 guests next Friday, budget UGX 3,000,000')
+        self.assertEqual(reply.agent, 'sales')
+        lead = CapturedLead.objects.get(conversation=self.conversation)
+        q = lead.details['qualification']
+        self.assertEqual((q['quantity'], q['timeline'], q['budget']), ('40 guests', 'next Friday', 'UGX 3,000,000'))
+        self.assertEqual(set(q['_sources'].values()), {'message_rules'})
+        execution = ToolExecution.objects.get(tool='record_qualification')
+        self.assertEqual((execution.agent, execution.model, execution.status), ('sales', 'rules', 'COMPLETED'))
+        self.assertIn('picked up from the customer', LeadNote.objects.get(lead=lead, kind='QUALIFICATION').text)
+        # The prompt carried this business's questions.
+        self.assertIn('Details this business needs from a buyer', payloads(session)[0]['messages'][0]['content'])
+
+    def test_it_never_overrides_the_agent_or_runs_when_the_agent_recorded(self, session, _kb):
+        session.return_value.post.side_effect = [
+            tool_call(('record_qualification', {'budget': 'about 2.5m'})), ok('Noted - what date?')]
+        chatbot.route_and_respond(self.conversation, 'We want to buy catering, budget UGX 3,000,000')
+        self.assertEqual(ToolExecution.objects.filter(tool='record_qualification').count(), 1)
+        lead = CapturedLead.objects.get(conversation=self.conversation)
+        self.assertEqual(lead.details['qualification']['budget'], 'about 2.5m')
+
+    def test_it_respects_a_business_that_removed_the_tool(self, session, _kb):
+        self.enable('sales', tools=['create_lead', 'request_human_handoff'])
+        session.return_value.post.return_value = ok('HANDOFF')
+        chatbot.route_and_respond(self.conversation, 'We want to buy catering for 40 guests')
+        self.assertFalse(ToolExecution.objects.filter(tool='record_qualification').exists())
+
+    def test_customer_facing_ai_never_creates_or_closes_deals(self, session, _kb):
+        lead = CapturedLead.objects.create(business=self.business, conversation=self.conversation)
+        context = ExecutionContext.for_agent(self.conversation, 'sales', ['create_deal_from_lead', 'move_deal_stage'])
+        for tool, args in (('create_deal_from_lead', {'lead_id': lead.pk}),
+                           ('move_deal_stage', {'deal_id': 1, 'stage_id': 1})):
+            out = engine.request(context, tool, args).execution
+            self.assertEqual(out.error_code, 'not_permitted', tool)

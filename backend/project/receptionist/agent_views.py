@@ -76,7 +76,17 @@ class AgentActions:
                        'granted': t in effective.tools} for t in allowed],
             'escalation': [{'id': r.id, 'label': r.label, 'description': r.description,
                             'enabled': effective.escalation[r.id], 'locked': r.locked} for r in spec.escalation],
+            **self._agent_options(business, spec.id),
         }
+
+    @staticmethod
+    def _agent_options(business, agent_id):
+        """Phase 3: agent-specific settings (AgentSetting.options)."""
+        if agent_id != 'sales':
+            return {}
+        from .agents import qualification
+        return {'qualification': {**qualification.profile_for(business), 'catalogue': qualification.catalogue(),
+                                  'max_fields': qualification.MAX_FIELDS, 'note': qualification.NOTE}}
 
     def _agents_payload(self, business):
         agent_config.invalidate(business)
@@ -102,7 +112,8 @@ class AgentActions:
         data = request.data
         enabled, instructions, tools, escalation = (data.get('enabled'), data.get('instructions'), data.get('tools'),
                                                      data.get('escalation'))
-        unknown = set(data) - {'enabled', 'instructions', 'tools', 'escalation'}
+        qualification_options = data.get('qualification')
+        unknown = set(data) - {'enabled', 'instructions', 'tools', 'escalation', 'qualification'}
         if unknown:
             return _bad(f'Unknown fields: {", ".join(sorted(unknown))}.')
         if enabled is not None and not isinstance(enabled, bool):
@@ -134,6 +145,17 @@ class AgentActions:
                     return _bad(f'Unknown escalation rule {rule_id}.')
                 if rules[rule_id].locked:
                     return _bad(f'“{rules[rule_id].label}” is always on.')
+        if qualification_options is not None:
+            if spec.id != 'sales':
+                return _bad('Only the sales agent has qualification settings.')
+            from .agents import qualification
+            if qualification_options == {} or qualification_options == {'reset': True}:
+                qualification_options = {}
+            else:
+                try:
+                    qualification_options = qualification.validate_options(qualification_options)
+                except ValueError as e:
+                    return _bad(str(e))
         with transaction.atomic():
             # A first explicit setting starts from the current effective state, so
             # editing e.g. instructions never switches an agent on or off by accident.
@@ -141,7 +163,7 @@ class AgentActions:
             setting, _ = AgentSetting.objects.select_for_update().get_or_create(
                 business=business, agent=spec.id, defaults={'enabled': current.enabled})
             before = {'enabled': setting.enabled, 'tools': setting.tools, 'escalation': setting.escalation,
-                      'instructions_changed': False}
+                      'instructions_changed': False, 'options': setting.options}
             if enabled is not None:
                 setting.enabled = enabled
             if instructions is not None:
@@ -151,11 +173,19 @@ class AgentActions:
                 setting.tools = [t for t in allowed if t in tools]
             if escalation is not None:
                 setting.escalation = {**setting.escalation, **escalation}
+            if qualification_options is not None:
+                options = dict(setting.options or {})
+                if qualification_options:
+                    options['qualification'] = qualification_options
+                else:
+                    options.pop('qualification', None)   # back to the industry profile
+                setting.options = options
             setting.updated_by = request.user
             setting.save()
             AISettingsChange.objects.create(business=business, user=request.user, action='AGENT_UPDATED', detail={
                 'agent': spec.id, 'before': before,
-                'after': {'enabled': setting.enabled, 'tools': setting.tools, 'escalation': setting.escalation}})
+                'after': {'enabled': setting.enabled, 'tools': setting.tools, 'escalation': setting.escalation,
+                          'options': setting.options}})
         return Response(self._agents_payload(business))
 
     @action(detail=True, methods=['get'], url_path='agents/performance')

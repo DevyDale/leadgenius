@@ -42,6 +42,7 @@ class Selection:
     to_human: str = ''            # an escalation rule says a person must take over
     blocked: str = ''             # why a handover was not made (limit / no_reversal), for diagnostics
     customer_instructions: str = ''  # Phase 3: the returning customer's context block, if any
+    agent_context: str = ''       # Phase 3: per-business agent detail (e.g. the sales qualification profile)
     intent: object = None         # Phase 3: agents.intents.IntentResult
     reason: str = ''              # Phase 3: why this agent answers (recorded per turn, no chain-of-thought)
 

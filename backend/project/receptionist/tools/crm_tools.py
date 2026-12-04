@@ -117,14 +117,20 @@ def list_follow_ups(context, args):
 
 def get_qualification_gaps(context, args):
     """What the sales conversation has not established yet - from what was
-    actually recorded, so the agent asks instead of assuming."""
+    actually recorded, under this business's qualification profile, so the
+    agent asks instead of assuming."""
+    from ..agents import qualification
     lead = _lead(context, args)
+    profile = qualification.profile_for(context.business)
     known = (lead.details or {}).get('qualification') or {}
-    missing = [f for f in QUALIFICATION_FIELDS if not known.get(f) or known.get(f) == 'UNKNOWN']
+    scored = qualification.score(lead, profile)
     contact_missing = [k for k in ('name', 'phone', 'email') if not getattr(lead, k)]
-    return {'summary': 'Qualification details still missing.' if missing else 'Qualification looks complete.',
+    return {'summary': 'Qualification details still missing.' if scored['missing'] else 'Qualification looks complete.',
             'data': {'lead_id': lead.pk, 'known': {k: v for k, v in known.items() if k in QUALIFICATION_FIELDS},
-                     'missing': missing, 'contact_details_missing': contact_missing}, 'lead': lead}
+                     'missing': [m['id'] for m in scored['missing']], 'ask_next': scored['missing'][:1],
+                     'contact_details_missing': contact_missing,
+                     'completeness': {k: scored[k] for k in ('score', 'band', 'next_step', 'note')}},
+            'lead': lead}
 
 
 def create_deal_from_lead(context, args):
