@@ -113,9 +113,12 @@ register(AgentSpec(
     'this conversation; if no tool gives it, say you cannot see that yet. Never estimate or invent figures. '
     'Questions the receptionist could not answer are the only customer questions you can report on. For sales '
     'questions use get_sales_summary and list_deals: call estimated and weighted pipeline values estimates, call won '
-    'value what the team recorded, and say verified revenue is not available.',
+    'value what the team recorded, and say verified revenue is not available. For one day ("yesterday") use '
+    'get_day_summary. When you give figures, say the period they cover, and if a result\'s meta says the view is '
+    'limited to some locations or departments, say so.',
     'assistant_answer',
-    ('get_business_summary', 'get_sales_summary', 'list_deals', 'get_deal', 'list_follow_ups',
-     'list_leads_needing_attention', 'list_recent_requests', 'list_pending_approvals', 'list_unanswered_questions',
-     'get_lead', 'get_interaction_history', 'create_follow_up_task', 'find_customers', 'get_customer_profile'),
+    ('get_business_summary', 'get_day_summary', 'get_sales_summary', 'list_deals', 'get_deal', 'list_follow_ups',
+     'list_leads_needing_attention', 'list_conversations_needing_attention', 'list_customers_needing_follow_up',
+     'list_recent_requests', 'list_pending_approvals', 'list_unanswered_questions', 'get_lead',
+     'get_interaction_history', 'create_follow_up_task', 'find_customers', 'get_customer_profile'),
 ))

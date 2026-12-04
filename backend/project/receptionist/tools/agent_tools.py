@@ -244,10 +244,111 @@ def create_reservation_request(context, args):
 
 # ── Insights (staff-facing, read-only) ───────────────────────────────────
 
+def report_meta(context, since=None, until=None, filters=None, source='', limitations=''):
+    """Phase 3: what a reported figure covers, so the assistant (and the
+    person reading it) can say where a number came from: the period, the
+    filters, whose view it is, when it was read, and known limitations."""
+    now = timezone.now()
+    scope = context.scope
+    if scope.unrestricted:
+        seen = 'the whole business'
+    else:
+        from ..models import BusinessLocation, Department
+        parts = []
+        if scope.location_ids is not None:
+            names = BusinessLocation.objects.filter(pk__in=scope.location_ids).values_list('name', flat=True)
+            parts.append('locations: ' + (', '.join(sorted(names)) or 'none'))
+        if scope.department_ids is not None:
+            names = Department.objects.filter(pk__in=scope.department_ids).values_list('name', flat=True)
+            parts.append('departments: ' + (', '.join(sorted(names)) or 'none'))
+        seen = 'only what you can see (' + '; '.join(parts) + ', plus records without one)'
+    return {'period': {'from': since.isoformat() if since else None, 'to': (until or now).isoformat()},
+            'filters': filters or {}, 'scope': seen, 'as_of': now.isoformat(), 'source': source,
+            'limitations': limitations}
+
+
+def get_day_summary(context, args):
+    """One calendar day in the business's own timezone ("yesterday")."""
+    from django.utils.dateparse import parse_date as _parse_date
+
+    from ..crm.followups import business_zone, day_bounds
+    from ..models import ChatConversation, Deal, FollowUp
+    day = (args.get('day') or 'yesterday').strip().lower()
+    today_start, _ = day_bounds(context.business)
+    if day == 'today':
+        start = today_start
+    elif day == 'yesterday':
+        start = today_start - timedelta(days=1)
+    else:
+        parsed = _parse_date(day)
+        if parsed is None:
+            raise ToolFailure('bad_day', 'Give "today", "yesterday" or a date like 2026-12-03.')
+        from datetime import datetime, time
+        start = datetime.combine(parsed, time.min, tzinfo=business_zone(context.business))
+        if start > today_start:
+            raise ToolFailure('future_day', 'That day has not happened yet.')
+    end = start + timedelta(days=1)
+    records = context.scope.records_q()
+    window = {'created_at__gte': start, 'created_at__lt': end}
+    conversations = ChatConversation.objects.filter(records, business=context.business, **window)
+    leads = CapturedLead.objects.filter(records, business=context.business, **window)
+    deals_won = Deal.objects.filter(records, business=context.business, status='WON', closed_at__gte=start,
+                                    closed_at__lt=end)
+    data = {
+        'day': start.date().isoformat(),
+        'conversations_started': conversations.count(),
+        'conversations_handed_to_team': conversations.filter(status='ESCALATED').count()
+        + conversations.filter(status='CLOSED', agent_handovers__to_agent='human').distinct().count(),
+        'enquiries_captured': leads.count(),
+        'table_requests': leads.filter(action_intent='REQUEST_RESERVATION').count(),
+        'appointment_requests': leads.filter(action_intent='REQUEST_APPOINTMENT').count(),
+        'deals_created': Deal.objects.filter(records, business=context.business, **window).count(),
+        'deals_won': deals_won.count(),
+        'follow_ups_completed': FollowUp.objects.filter(records, business=context.business, status='DONE',
+                                                        completed_at__gte=start, completed_at__lt=end).count(),
+    }
+    data['meta'] = report_meta(context, since=start, until=end, filters={'day': data['day']},
+                               source='Records created or closed that day (business timezone)',
+                               limitations='Counts only what was recorded in LeadGenius; deal values are not '
+                                           'included here (see the sales report).' + (
+                                   ' Today is not over yet.' if day == 'today' else ''))
+    return {'summary': f"Activity on {data['day']}.", 'data': data, 'lead': None}
+
+
+def list_conversations_needing_attention(context, args):
+    """Conversations handed to the team where the customer is still waiting
+    for a person: escalated, not closed, and the last message is the
+    customer's. Oldest wait first."""
+    from django.db.models import OuterRef, Subquery
+
+    from ..models import ChatConversation, ChatMessage
+    limit = args.get('limit', 10)
+    last = ChatMessage.objects.filter(conversation=OuterRef('pk')).order_by('-created_at', '-id')
+    qs = (ChatConversation.objects.filter(context.scope.records_q(), business=context.business, status='ESCALATED')
+          .annotate(last_role=Subquery(last.values('role')[:1]), last_at=Subquery(last.values('created_at')[:1]),
+                    last_text=Subquery(last.values('text')[:1]))
+          .filter(last_role='VISITOR').order_by('last_at'))
+    now = timezone.now()
+    rows = [{'conversation_id': c.pk, 'waiting_since': c.last_at.isoformat() if c.last_at else None,
+             'waiting_minutes': int((now - c.last_at).total_seconds() // 60) if c.last_at else None,
+             'last_customer_message': (c.last_text or '')[:150],
+             'assigned_to': _person(c.handled_by) if c.handled_by_id else 'Nobody yet'}
+            for c in qs.select_related('handled_by')[:limit]]
+    total = qs.count()
+    return {'summary': f'{total} conversation{"s" if total != 1 else ""} waiting for a person.',
+            'data': {'conversations': rows, 'total': total,
+                     'meta': report_meta(context, source='Conversations handed to the team whose last message is '
+                                         "the customer's", limitations=f'At most {limit} listed.')},
+            'lead': None}
+
+
 def get_business_summary(context, args):
     from ..agents import metrics
     days = args.get('days', 7)
     data = metrics.business_summary(context.business, days, scope=context.scope)
+    data['meta'] = report_meta(context, since=timezone.now() - timedelta(days=days), source='Conversations, enquiries, '
+                               'follow-ups and actions recorded in LeadGenius',
+                               limitations='Pending approvals are counted for the whole business.')
     return {'summary': f'Activity for the last {days} days.', 'data': data, 'lead': None}
 
 
@@ -274,7 +375,9 @@ def list_leads_needing_attention(context, args):
     add(open_leads.filter(status='NEW', created_at__lt=now - timedelta(hours=24), follow_up_at__isnull=True)
         .order_by('created_at'), 'New for over a day with no follow-up planned')
     return {'summary': f'{len(rows)} lead{"s" if len(rows) != 1 else ""} need attention.',
-            'data': {'leads': rows, 'checked_at': now.isoformat()}, 'lead': None}
+            'data': {'leads': rows, 'checked_at': now.isoformat(),
+                     'meta': report_meta(context, source='Open enquiries', limitations=f'At most {limit} listed.')},
+            'lead': None}
 
 
 def list_pending_approvals(context, args):
@@ -302,8 +405,9 @@ def list_recent_requests(context, args):
     intents = {'reservation': ('REQUEST_RESERVATION',), 'appointment': ('REQUEST_APPOINTMENT',)}.get(
         kind, ('REQUEST_RESERVATION', 'REQUEST_APPOINTMENT'))
     since = timezone.now() - timedelta(days=days)
-    leads = (CapturedLead.objects.filter(business=context.business, action_intent__in=intents, created_at__gte=since)
-             .order_by('-created_at'))
+    # Phase 3 (gap G1): only requests this person may see.
+    leads = (CapturedLead.objects.filter(context.scope.records_q(), business=context.business, action_intent__in=intents,
+                                         created_at__gte=since).order_by('-created_at'))
     rows = []
     for lead in leads[:limit]:
         reservation = (lead.details or {}).get('reservation') or {}
@@ -317,11 +421,24 @@ def list_recent_requests(context, args):
     total = leads.count()
     return {'summary': f'{total} request{"s" if total != 1 else ""} in the last {days} days.',
             'data': {'requests': rows, 'total': total,
-                     'note': 'Requests are not confirmed bookings until your team confirms them with the customer.'},
+                     'note': 'Requests are not confirmed bookings until your team confirms them with the customer.',
+                     'meta': report_meta(context, since=since, filters={'kind': kind}, source='Table and appointment '
+                                         'requests recorded on enquiries')},
             'lead': None}
 
 
 # ── Registration ─────────────────────────────────────────────────────────
+
+register(ToolSpec(
+    'get_day_summary', 'One day\'s activity', 'Counts for one calendar day in the business\'s timezone: conversations, '
+    'hand-overs, enquiries, table and appointment requests, deals created and won, follow-ups completed.', 'Insights',
+    {'day': {'type': 'string', 'max_length': 10, 'description': '"today", "yesterday" (default) or YYYY-MM-DD.'}},
+    (), 'LOW', get_day_summary, 'The day\'s counts with period and scope.', roles=('STAFF',), idempotency='none'))
+register(ToolSpec(
+    'list_conversations_needing_attention', 'Conversations waiting for a person', 'Conversations handed to the team '
+    'where the customer wrote last and is still waiting, oldest first.', 'Insights',
+    {'limit': {'type': 'integer', 'min': 1, 'max': MAX_LIST, 'description': 'How many (default 10).'}},
+    (), 'LOW', list_conversations_needing_attention, 'Waiting conversations.', roles=('STAFF',), idempotency='none'))
 
 _QUALIFICATION_HELP = {
     'budget': 'Budget in their words, e.g. "around 2 million UGX".', 'timeline': 'When they want it.',

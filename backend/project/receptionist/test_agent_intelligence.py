@@ -638,3 +638,86 @@ class FollowUpAgentToolTests(IntelTestCase):
                                   location=north)
         out = self.run_tool('list_customers_needing_follow_up', {}, user=self.member)
         self.assertEqual([r['customer_id'] for r in out.result['data']['customers']], [visible.customer_id])
+
+
+# ── business assistant ────────────────────────────────────────────────────
+
+class AssistantReportingTests(IntelTestCase):
+
+    def run_tool(self, tool, args=None, user=None):
+        return engine.request(ExecutionContext.for_user(user or self.owner, self.business), tool, args or {}).execution
+
+    def at(self, model, pk, when):
+        model.objects.filter(pk=pk).update(created_at=when)
+
+    def test_recent_requests_respect_location_scope_gap_g1(self):
+        north = BusinessLocation.objects.create(business=self.business, name='North', is_primary=True)
+        south = BusinessLocation.objects.create(business=self.business, name='South')
+        self.restrict(self.member, north)
+        self.capture(location=south, action_intent='REQUEST_RESERVATION')
+        mine, _ = self.capture(name='N', email='n@example.com', phone='0700 444 555', visitor='v-5', location=north,
+                               action_intent='REQUEST_RESERVATION')
+        out = self.run_tool('list_recent_requests', user=self.member)
+        self.assertEqual([r['lead_id'] for r in out.result['data']['requests']], [mine.pk])
+        self.assertIn('locations: North', out.result['data']['meta']['scope'])
+        self.assertEqual(self.run_tool('list_recent_requests').result['data']['total'], 2)
+
+    def test_yesterday_is_one_business_day_with_its_period_stated(self):
+        from datetime import timedelta
+
+        from .crm.followups import day_bounds
+        today_start, _ = day_bounds(self.business)
+        yesterday_noon = today_start - timedelta(hours=12)
+        old, old_chat = self.capture(action_intent='REQUEST_RESERVATION')
+        self.at(CapturedLead, old.pk, yesterday_noon)
+        self.at(ChatConversation, old_chat.pk, yesterday_noon)
+        self.capture(name='Today Person', email='t@example.com', phone='0700 555 666', visitor='v-6')
+        out = self.run_tool('get_day_summary', {'day': 'yesterday'})
+        data = out.result['data']
+        self.assertEqual((data['enquiries_captured'], data['table_requests'], data['conversations_started']), (1, 1, 1))
+        self.assertEqual(data['meta']['period']['from'], (today_start - timedelta(days=1)).isoformat())
+        self.assertEqual(data['meta']['scope'], 'the whole business')
+        self.assertEqual(self.run_tool('get_day_summary', {'day': 'today'}).result['data']['enquiries_captured'], 1)
+        self.assertEqual(self.run_tool('get_day_summary', {'day': '2999-01-01'}).error_code, 'future_day')
+        self.assertEqual(self.run_tool('get_day_summary', {'day': 'last week'}).error_code, 'bad_day')
+
+    def test_conversations_waiting_for_a_person(self):
+        from .models import ChatMessage
+        waiting = ChatConversation.objects.create(business=self.business, status='ESCALATED')
+        ChatMessage.objects.create(conversation=waiting, role='VISITOR', text='Hello? Anyone there?')
+        answered = ChatConversation.objects.create(business=self.business, status='ESCALATED')
+        ChatMessage.objects.create(conversation=answered, role='VISITOR', text='Hi')
+        ChatMessage.objects.create(conversation=answered, role='STAFF', text='Hi, Sam here')
+        out = self.run_tool('list_conversations_needing_attention')
+        self.assertEqual([c['conversation_id'] for c in out.result['data']['conversations']], [waiting.pk])
+        self.assertEqual(out.result['data']['conversations'][0]['last_customer_message'], 'Hello? Anyone there?')
+
+
+class NumberGroundingTests(SimpleTestCase):
+
+    class E:
+        def __init__(self, result):
+            self.result = result
+
+    def test_numbers_not_in_any_tool_result_are_flagged(self):
+        from .agents.staff import unverified_numbers
+        executions = [self.E({'summary': 'x', 'data': {'enquiries_captured': 3, 'value': '1,250.50'}})]
+        reply = 'Summary:\n1. You had 3 enquiries\n2. Won value 1,250.50\n3. Bookings: 7'
+        self.assertEqual(unverified_numbers(reply, executions), [7])
+        self.assertEqual(unverified_numbers('Over the last 30 days: 3', executions, question='last 30 days?'), [])
+        self.assertEqual(unverified_numbers('I could not find that.', []), [])
+
+
+@patch('receptionist.ai_client._session')
+class AssistantAskGroundingTests(AgentTestCase):
+
+    def test_the_reply_carries_sources_and_flags_an_unsupported_number(self, session):
+        session.return_value.post.side_effect = [tool_call(('get_day_summary', {'day': 'yesterday'})),
+                                                 ok('Yesterday you had 0 enquiries and 37 table requests.')]
+        response = self.api(self.owner).post(self.url('agents/assistant/ask/'), {'message': 'How was yesterday?'},
+                                             format='json')
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertEqual(body['facts'][0]['tool'], 'get_day_summary')
+        self.assertEqual(body['facts'][0]['meta']['scope'], 'the whole business')
+        self.assertEqual(body['unverified_numbers'], [37])
