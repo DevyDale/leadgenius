@@ -35,11 +35,10 @@ PAGE_SIZE_MAX = 100
 def _memories_in_scope(customer, scope):
     """Location-specific memories are seen only by staff who cover that
     location; memories with no location are seen by everyone who sees the
-    customer."""
-    qs = customer.memories.all()
-    if scope.location_ids is not None:
-        qs = qs.filter(Q(location__isnull=True) | Q(location_id__in=scope.location_ids))
-    return qs
+    customer; memories from another department's enquiry are hidden from
+    department-restricted staff (customers/access.memories_in_scope)."""
+    from .customers.access import memories_in_scope
+    return memories_in_scope(customer, scope)
 
 
 def _err(message, code='invalid', http=status.HTTP_400_BAD_REQUEST, **extra):

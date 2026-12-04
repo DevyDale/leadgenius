@@ -29,3 +29,24 @@ def visible_customers(business, scope, include_closed=False):
         _has_conv=Exists(ChatConversation.objects.filter(customer=OuterRef('pk'))),
         _has_lead=Exists(CapturedLead.objects.filter(customer=OuterRef('pk'))),
     ).filter(Q(_conv_in_scope=True) | Q(_lead_in_scope=True) | (Q(_has_conv=False) & Q(_has_lead=False) & unplaced))
+
+
+def memories_in_scope(customer, scope):
+    """What a team member may see of a customer's memories: location-specific
+    facts only at locations they cover, and (Phase 3 fix) facts taken from
+    an enquiry that belongs to a department outside their departments are
+    hidden too - the enquiry itself is hidden from them, so what it said
+    must be. Used by the customer API and the staff-facing agents alike."""
+    from django.db.models import Q
+
+    from ..models import CapturedLead
+    qs = customer.memories.all()
+    if scope.location_ids is not None:
+        qs = qs.filter(Q(location__isnull=True) | Q(location_id__in=scope.location_ids))
+    if scope.department_ids is not None:
+        hidden = (CapturedLead.objects.filter(customer=customer, department__isnull=False)
+                  .exclude(department_id__in=scope.department_ids).values_list('pk', flat=True))
+        refs = [f'lead:{pk}' for pk in hidden]
+        if refs:
+            qs = qs.exclude(source_ref__in=refs)
+    return qs

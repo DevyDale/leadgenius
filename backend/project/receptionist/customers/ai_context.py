@@ -133,9 +133,8 @@ def staff_profile(business, scope, customer):
 
     if not visible_customers(business, scope).filter(pk=customer.pk).exists():
         return None
-    memories = memory_service.active(customer.memories.all())
-    if scope.location_ids is not None:
-        memories = memories.filter(Q(location__isnull=True) | Q(location_id__in=scope.location_ids))
+    from .access import memories_in_scope
+    memories = memory_service.active(memories_in_scope(customer, scope))
     records = scope.records_q()
     leads = CapturedLead.objects.filter(records, customer=customer).order_by('-created_at')
     deals = Deal.objects.filter(records, customer=customer).select_related('stage').order_by('-updated_at')

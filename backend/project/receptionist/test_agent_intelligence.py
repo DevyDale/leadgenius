@@ -879,3 +879,112 @@ class CustomerContextSettingApiTests(AgentTestCase):
         change = AISettingsChange.objects.get(action='AGENT_UPDATED')
         self.assertEqual(change.detail, {'setting': 'ai_customer_context', 'before': 'PREFERENCES', 'after': 'OFF'})
         self.assertEqual(self.api(self.stranger).put(url, {'customer_context': 'OFF'}, format='json').status_code, 404)
+
+
+# ── security (Part 13) ────────────────────────────────────────────────────
+
+class SecurityTests(IntelTestCase):
+    """Cases not already covered above: approval bypass through the code
+    safety nets, a second business in the same tenant, department scope,
+    merged identities, handover loops, and cross-tenant observability."""
+
+    def test_a_second_business_in_the_same_tenant_never_shares_memory(self):
+        from .models import Business
+        sister = Business.objects.create(tenant=self.tenant, name='Sister cafe', ai_actions_enabled=True)
+        self.capture(business=sister, visitor='same-browser')
+        chat = ChatConversation.objects.create(business=self.business, visitor_id='same-browser')
+        self.assertIsNone(ai_context.customer_facing(chat))
+        theirs = Customer.objects.get(business=sister)
+        out = engine.request(ExecutionContext.for_user(self.owner, self.business), 'get_customer_profile',
+                             {'customer_id': theirs.pk}).execution
+        self.assertEqual(out.error_code, 'not_found')
+
+    def test_department_scope_hides_other_departments_enquiries_from_the_ai(self):
+        from .models import Department, DepartmentMembership
+        kitchen = Department.objects.create(business=self.business, name='Kitchen')
+        events = Department.objects.create(business=self.business, name='Events')
+        DepartmentMembership.objects.create(department=kitchen, user=self.member)
+        acc = MemberAccess.objects.create(membership=TenantMembership.objects.get(tenant=self.tenant, user=self.member),
+                                          department_scope='SELECTED')
+        self.assertTrue(acc)
+        lead, _ = self.capture(department=events, interest='Wedding for 200')
+        out = engine.request(ExecutionContext.for_user(self.member, self.business), 'get_customer_profile',
+                             {'customer_id': lead.customer_id}).execution
+        self.assertEqual(out.status, 'COMPLETED', out.error_message)    # the customer is visible (no location)
+        self.assertNotIn('Wedding for 200', json.dumps(out.result['data']))  # but not what the Events enquiry said
+        # The app's own customer API applies the same rule.
+        body = self.api(self.member).get(self.curl(f'{lead.customer_id}/')).json()
+        self.assertNotIn('Wedding for 200', json.dumps(body))
+        self.assertIn('Wedding for 200', json.dumps(self.api(self.owner).get(self.curl(f'{lead.customer_id}/')).json()))
+        # The same rule for the lead route.
+        out = engine.request(ExecutionContext.for_user(self.member, self.business), 'get_customer_profile',
+                             {'lead_id': lead.pk}).execution
+        self.assertEqual(out.error_code, 'not_found')
+
+    def test_a_merged_away_profile_is_followed_to_the_survivor_in_the_same_business(self):
+        from .customers import identity
+        old, _ = self.returning_customer()
+        survivor = Customer.objects.create(business=self.business, display_name='Sarah (kept)')
+        identity.merge(survivor, old, self.owner, reason='Same person')
+        chat = ChatConversation.objects.create(business=self.business, visitor_id='v-1')
+        ctx = ai_context.customer_facing(chat)
+        self.assertEqual(ctx['customer_id'], survivor.pk)
+
+    def test_the_rules_safety_net_cannot_bypass_an_owners_approval_rule(self):
+        from .models import ToolSetting
+        ToolSetting.objects.create(business=self.business, tool='record_qualification', approval='ALWAYS')
+        from .agents import config
+        AgentSettingModel().objects.update_or_create(business=self.business, agent='sales', defaults={'enabled': True})
+        config.invalidate(self.business)
+        _, conversation = self.capture()
+        conversation.business.refresh_from_db()
+        selection = orchestrator.select(self.business, conversation, 'We want to buy catering for 40 guests')
+
+        class Outcome:
+            executions = []
+        execution = chatbot._qualification_safety_net(conversation, selection, 'We want to buy catering for 40 guests',
+                                                      Outcome())
+        self.assertEqual(execution.status, 'AWAITING_APPROVAL')
+        lead = CapturedLead.objects.get(conversation=conversation)
+        self.assertNotIn('qualification', lead.details or {})
+
+    def test_handovers_never_loop_however_the_customer_switches(self):
+        from .models import AgentHandover
+        from .agents import config
+        for agent in ('sales', 'support'):
+            AgentSettingModel().objects.update_or_create(business=self.business, agent=agent,
+                                                         defaults={'enabled': True})
+        config.invalidate(self.business)
+        chat = ChatConversation.objects.create(business=self.business)
+        messages = ['I want to buy a cake', 'My last order was missing a box', 'I want a quote for catering',
+                    'The delivery never arrived', 'I want to buy cupcakes', 'Something is broken'] * 2
+        for text in messages:
+            selection = orchestrator.select(self.business, chat, text)
+            if selection.handover:
+                AgentHandover.objects.create(business=self.business, conversation=chat, from_agent=selection.handover[0],
+                                             to_agent=selection.handover[1], reason=selection.handover[2])
+                chat.active_agent = selection.handover[1]
+                chat.save()
+        handovers = list(AgentHandover.objects.filter(conversation=chat).values_list('from_agent', 'to_agent'))
+        self.assertLessEqual(len(handovers), orchestrator.MAX_HANDOVERS)
+        for a, b in zip(handovers, handovers[1:]):
+            self.assertNotEqual(b, (a[1], a[0]))                      # never straight back
+
+    def test_other_tenants_cannot_reach_activity_observability_or_settings(self):
+        from .models import AgentActivity
+        AgentActivity.objects.create(business=self.business, kind='STAFF', agent='assistant', outcome='answered')
+        stranger = self.api(self.stranger)
+        for method, path in (('get', 'agents/activity/'), ('get', 'agents/observability/'),
+                             ('put', 'agents/customer-context/'), ('get', 'agents/performance/')):
+            response = getattr(stranger, method)(self.url(path), {'customer_context': 'OFF'} if method == 'put' else None,
+                                                 format='json')
+            self.assertEqual(response.status_code, 404, path)
+
+    def test_customer_context_never_carries_another_customers_or_staff_data(self):
+        customer, _ = self.returning_customer()
+        other, _ = self.capture(name='Other', email='other@example.com', phone='0700 999 888', visitor='v-x')
+        memory_service.add(other.customer, 'diet', 'Vegan', self.owner, kind='STATED')
+        chat = ChatConversation.objects.create(business=self.business, visitor_id='v-1')
+        text = ai_context.customer_facing_instructions(ai_context.customer_facing(chat))
+        self.assertNotIn('Vegan', text)
+        self.assertNotIn(self.owner.first_name, text)
