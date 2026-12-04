@@ -89,9 +89,16 @@ def _usage(business, agent_id, days):
                                         'avg_latency_ms', 'unpriced_attempts')}
 
 
-def agent_performance(business, days=30):
+def agent_performance(business, days=30, scope=None, user=None, include_usage=True):
+    """Per-agent performance. Phase 3 (gap G3): with a member's scope, only
+    conversations, enquiries and actions in the locations and departments
+    they may see are counted; AI usage and cost are for managers only
+    (include_usage)."""
     since = _since(days)
-    conversations = _annotated_conversations(business, since)
+    restricted = scope is not None and not scope.unrestricted
+    records = scope.records_q() if restricted else Q()
+    in_conversation = scope.records_q('conversation__') if restricted else Q()
+    conversations = _annotated_conversations(business, since, records)
     resolved_by_agent = dict(_resolved(conversations).values_list('last_agent').annotate(n=Count('id', distinct=True)))
     # Legacy replies (before agents existed) carry no agent: they were the receptionist's.
     resolved_by_agent['receptionist'] = resolved_by_agent.get('receptionist', 0) + resolved_by_agent.pop('', 0) \
@@ -99,33 +106,37 @@ def agent_performance(business, days=30):
     rows = []
     for spec in registry.all_agents():
         agent_ids = ('receptionist', '') if spec.id == 'receptionist' else (spec.id,)
-        executions = dict(ToolExecution.objects.filter(business=business, agent=spec.id, created_at__gte=since)
-                          .values_list('status').annotate(n=Count('id')))
+        executions = ToolExecution.objects.filter(business=business, agent=spec.id, created_at__gte=since)
+        if restricted:
+            # Customer-conversation actions in their scope, and their own staff-agent requests.
+            executions = executions.filter((in_conversation & Q(conversation__isnull=False)) | Q(requested_by=user))
+        executions = dict(executions.values_list('status').annotate(n=Count('id')))
         row = {
             'agent': spec.id, 'name': spec.name, 'audience': spec.audience,
             'tool_executions': {'completed': executions.get('COMPLETED', 0), 'failed': executions.get('FAILED', 0),
                                 'awaiting_approval': executions.get('AWAITING_APPROVAL', 0),
                                 'rejected': executions.get('REJECTED', 0)},
-            'ai_usage': _usage(business, spec.id, days),
+            'ai_usage': _usage(business, spec.id, days) if include_usage else None,
         }
         if spec.audience == 'CUSTOMER':
-            messages = ChatMessage.objects.filter(conversation__business=business, role='ASSISTANT',
+            messages = ChatMessage.objects.filter(in_conversation, conversation__business=business, role='ASSISTANT',
                                                   created_at__gte=since, agent__in=agent_ids)
             handled = messages.values('conversation').distinct()
             row.update(
                 conversations=handled.count(),
                 answered=messages.filter(tier_used__in=ANSWER_TIERS).values('conversation').distinct().count(),
                 resolved=resolved_by_agent.get(spec.id, 0),
-                escalations=AgentHandover.objects.filter(business=business, from_agent=spec.id, to_agent='human',
-                                                         created_at__gte=since).count(),
-                handovers_in=AgentHandover.objects.filter(business=business, to_agent=spec.id, created_at__gte=since).count(),
-                leads_captured=CapturedLead.objects.filter(business=business, created_at__gte=since,
+                escalations=AgentHandover.objects.filter(in_conversation, business=business, from_agent=spec.id,
+                                                         to_agent='human', created_at__gte=since).count(),
+                handovers_in=AgentHandover.objects.filter(in_conversation, business=business, to_agent=spec.id,
+                                                          created_at__gte=since).count(),
+                leads_captured=CapturedLead.objects.filter(records, business=business, created_at__gte=since,
                                                            conversation__in=handled).filter(_with_contact()).count(),
             )
         rows.append(row)
     unattributed = AIUsageRecord.objects.filter(business=business, agent='', created_at__gte=since)
-    return {'days': days, 'agents': rows,
-            'unattributed_ai_requests': unattributed.values('request_id').distinct().count(),
+    return {'days': days, 'agents': rows, 'scoped': restricted, 'ai_usage_visible': include_usage,
+            'unattributed_ai_requests': unattributed.values('request_id').distinct().count() if include_usage else None,
             'definitions': {
                 'answered': 'Conversations where the agent gave at least one answer.',
                 'resolved': f'Answered, never handed to a person, quiet for {RESOLVED_QUIET_HOURS} hours.',

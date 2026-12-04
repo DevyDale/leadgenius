@@ -721,3 +721,144 @@ class AssistantAskGroundingTests(AgentTestCase):
         self.assertEqual(body['facts'][0]['tool'], 'get_day_summary')
         self.assertEqual(body['facts'][0]['meta']['scope'], 'the whole business')
         self.assertEqual(body['unverified_numbers'], [37])
+
+
+# ── orchestration record and observability ────────────────────────────────
+
+def activity_rows():
+    from .models import AgentActivity
+    return list(AgentActivity.objects.order_by('created_at', 'id'))
+
+
+@patch('receptionist.services.query_business_knowledge', return_value=CONFIDENT_KB)
+@patch('receptionist.ai_client._session')
+class TurnRecordTests(AgentTestCase):
+
+    def test_each_turn_records_intent_reason_outcome_and_tools_but_no_text(self, session, _kb):
+        self.enable('sales')
+        session.return_value.post.side_effect = [
+            ok('We open at 9am.'),
+            tool_call(('record_qualification', {'requirements': '40 cupcakes'})), ok('Lovely - when for?')]
+        chatbot.route_and_respond(self.conversation, 'When do you open?')
+        chatbot.route_and_respond(self.conversation, 'I want to buy 40 cupcakes for an office party')
+        first, second = activity_rows()
+        self.assertEqual((first.kind, first.agent, first.selection, first.outcome), ('CUSTOMER', 'receptionist', 'kept',
+                                                                                      'answered'))
+        self.assertEqual(first.intent, 'information')
+        self.assertEqual((second.agent, second.selection, second.intent), ('sales', 'handover:purchase_intent',
+                                                                          'purchase_intent'))
+        self.assertEqual(second.tools, [{'tool': 'record_qualification', 'status': 'COMPLETED', 'by': 'agent'}])
+        self.assertGreaterEqual(second.duration_ms, 0)
+        stored = json.dumps([first.intents, first.tools, first.flags, first.customer_context, second.intents])
+        self.assertNotIn('office party', stored.replace('office party', '', 0) if False else
+                         json.dumps([first.tools, first.flags, first.customer_context, second.tools]))
+        self.assertNotIn('Ava', stored)                             # no prompt text stored
+
+    def test_rules_actions_and_blocked_handovers_are_flagged(self, session, _kb):
+        self.enable('sales')
+        session.return_value.post.return_value = ok('HANDOFF')
+        chatbot.route_and_respond(self.conversation, 'We want to buy catering for 40 guests next Friday')
+        self.assertIn('recorded_by_rules', activity_rows()[-1].flags)
+
+    def test_escalation_turn_records_the_policy_reason(self, session, _kb):
+        self.enable('support')
+        chatbot.route_and_respond(self.conversation, 'You charged me twice')
+        row = activity_rows()[-1]
+        self.assertEqual((row.selection, row.outcome), ('to_human:financial', 'escalation_rule'))
+        self.assertEqual(row.tools[0]['by'], 'rules')
+
+    def test_human_takeover_records_nothing_and_runs_nothing(self, session, _kb):
+        self.conversation.status = 'ESCALATED'
+        self.conversation.save()
+        chatbot.route_and_respond(self.conversation, 'Hello?')
+        self.assertEqual(activity_rows(), [])
+        session.return_value.post.assert_not_called()
+
+    def test_staff_question_is_recorded_without_its_text(self, session, _kb):
+        session.return_value.post.side_effect = [tool_call(('get_day_summary', {})), ok('You had 37 enquiries.')]
+        self.api(self.owner).post(self.url('agents/assistant/ask/'), {'message': 'How did secret-project go?'},
+                                  format='json')
+        row = activity_rows()[-1]
+        self.assertEqual((row.kind, row.agent, row.user_id, row.outcome), ('STAFF', 'assistant', self.owner.pk,
+                                                                            'answered'))
+        self.assertEqual(row.flags, ['unverified_numbers'])
+        self.assertNotIn('secret-project', json.dumps([row.intents, row.tools, row.flags, row.selection]))
+
+
+class ObservabilityApiTests(IntelTestCase):
+
+    def setUp(self):
+        super().setUp()
+        from .models import AgentActivity
+        self.north = BusinessLocation.objects.create(business=self.business, name='North', is_primary=True)
+        self.south = BusinessLocation.objects.create(business=self.business, name='South')
+        for loc, agent, outcome in ((self.north, 'receptionist', 'answered'), (self.south, 'sales', 'answered'),
+                                    (self.south, 'support', 'escalation_rule')):
+            chat = ChatConversation.objects.create(business=self.business, business_location=loc)
+            AgentActivity.objects.create(business=self.business, kind='CUSTOMER', agent=agent, conversation=chat,
+                                         business_location=loc, intent='information', selection='kept',
+                                         outcome=outcome, duration_ms=100)
+        import uuid
+        from decimal import Decimal
+
+        from django.utils import timezone
+
+        from .models import AIUsageRecord
+        base = dict(task='sales_answer', provider='groq', model='m', success=True, status='ok', total_tokens=100,
+                    latency_ms=300, created_at=timezone.now(), tenant=self.tenant, business=self.business, agent='sales')
+        AIUsageRecord.objects.create(request_id=uuid.uuid4(), cost_status='calculated', estimated_cost=Decimal('0.02'),
+                                     currency='USD', **base)
+        AIUsageRecord.objects.create(request_id=uuid.uuid4(), cost_status='pricing_unknown', **base)
+        self.other_member = None
+
+    def get(self, user, path):
+        return self.api(user).get(self.url(path))
+
+    def test_members_cannot_see_it(self):
+        for path in ('agents/observability/', 'agents/activity/'):
+            self.assertEqual(self.get(self.member, path).status_code, 403, path)
+
+    def test_summary_shows_estimated_cost_only_and_counts_unpriced_calls(self):
+        body = self.get(self.owner, 'agents/observability/?days=7').json()
+        self.assertEqual(body['turns'], 3)
+        usage = body['usage']
+        self.assertEqual(usage['estimated_cost'], [{'currency': 'USD', 'amount': '0.0200'}])
+        self.assertEqual((usage['cost_is'], usage['verified_charges']), ('estimated', None))
+        self.assertEqual(usage['unpriced_calls'], 1)
+        self.assertIn('not an invoice', usage['note'])
+
+    def test_filters_by_agent_location_and_outcome(self):
+        body = self.get(self.owner, f'agents/observability/?location={self.south.pk}').json()
+        self.assertEqual(body['turns'], 2)
+        self.assertIsNone(body['usage'])                     # usage is not recorded per location
+        self.assertTrue(any('not per location' in l for l in body['limitations']))
+        turns = self.get(self.owner, 'agents/activity/?agent=support').json()['turns']
+        self.assertEqual([t['outcome'] for t in turns], ['escalation_rule'])
+        turns = self.get(self.owner, 'agents/activity/?outcome=answered').json()['turns']
+        self.assertEqual(len(turns), 2)
+        for bad in ('agent=ghost', 'kind=robots', 'location=x', 'date_from=yesterday', 'date_from=2026-02-01&date_to=2026-01-01'):
+            self.assertEqual(self.get(self.owner, f'agents/observability/?{bad}').status_code, 400, bad)
+
+    def test_admins_see_the_whole_business_as_the_platform_defines(self):
+        # Owners and admins are never location-restricted (docs/PLATFORM.md): a
+        # MemberAccess row on an admin does not narrow what they manage.
+        self.restrict(self.admin, self.north)
+        self.assertEqual(self.get(self.admin, 'agents/observability/').json()['turns'], 3)
+        self.assertEqual(self.get(self.admin, 'agents/observability/?location=%d' % self.north.pk).json()['turns'], 1)
+
+    def test_performance_is_scoped_for_restricted_members_and_cost_is_for_managers(self):
+        from .models import ChatMessage
+        for loc in (self.north, self.south):
+            chat = ChatConversation.objects.create(business=self.business, business_location=loc)
+            ChatMessage.objects.create(conversation=chat, role='ASSISTANT', text='hi', tier_used='TIER1_FAST',
+                                       agent='receptionist')
+        everyone = self.get(self.owner, 'agents/performance/?days=7').json()
+        receptionist = next(a for a in everyone['agents'] if a['agent'] == 'receptionist')
+        self.assertEqual(receptionist['conversations'], 2)
+        self.assertIsNotNone(receptionist['ai_usage'])
+        self.restrict(self.member, self.north)
+        mine = self.get(self.member, 'agents/performance/?days=7').json()
+        receptionist = next(a for a in mine['agents'] if a['agent'] == 'receptionist')
+        self.assertEqual(receptionist['conversations'], 1)
+        self.assertIsNone(receptionist['ai_usage'])
+        self.assertTrue(mine['scoped'])

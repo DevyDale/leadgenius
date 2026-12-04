@@ -12,6 +12,7 @@ records, through the same provider layer and tool engine as everything else.
 """
 import json
 import re
+import time
 
 from django.utils import timezone
 
@@ -65,6 +66,16 @@ def unverified_numbers(reply, executions, question='', history=None, today=None)
     return sorted(n for n in found if n not in known)
 
 
+def _record(business, agent_id, user, outcome, executions, flags, started):
+    """Phase 3: one AgentActivity row per team question (no question text,
+    no reply text: what ran and how it went)."""
+    from ..models import AgentActivity
+    AgentActivity.objects.create(
+        business=business, kind='STAFF', agent=agent_id, user=user, selection='asked', outcome=outcome,
+        tools=[{'tool': e.tool, 'status': e.status, 'by': 'agent'} for e in executions], flags=flags,
+        duration_ms=int((time.monotonic() - started) * 1000))
+
+
 class AgentUnavailable(Exception):
     pass
 
@@ -86,11 +97,16 @@ def ask(user, business, agent_id, message, history=None):
         if isinstance(turn, dict) and turn.get('role') in ('user', 'assistant') and isinstance(turn.get('content'), str):
             messages.append({'role': turn['role'], 'content': turn['content'][:1000]})
     messages.append({'role': 'user', 'content': message[:MAX_MESSAGE]})
+    started = time.monotonic()
     with ai_usage.agent_scope(agent.id):
         outcome = agent_loop.reply(context, messages, max_tokens=700, task=agent.spec.task, instructions=STAFF_RULES)
     if outcome is None or not (outcome.text or '').strip():
+        _record(business, agent.id, user, 'unavailable', outcome.executions if outcome else [], [], started)
         raise AgentUnavailable('The assistant could not answer right now. Please try again shortly.')
     reply = outcome.text.strip()
+    unverified = unverified_numbers(reply, outcome.executions, message, history, timezone.localdate())
+    _record(business, agent.id, user, 'answered', outcome.executions,
+            ['unverified_numbers'] if unverified else [], started)
     return {
         'agent': agent.id,
         'reply': reply,
@@ -98,7 +114,6 @@ def ask(user, business, agent_id, message, history=None):
                    'meta': ((e.result or {}).get('data') or {}).get('meta') if isinstance((e.result or {}).get('data'),
                                                                                          dict) else None}
                   for e in outcome.executions],
-        'unverified_numbers': unverified_numbers(reply, outcome.executions, message, history,
-                                                 timezone.localdate()),
+        'unverified_numbers': unverified,
         'actions_waiting_for_approval': sum(1 for e in outcome.executions if e.status == 'AWAITING_APPROVAL'),
     }

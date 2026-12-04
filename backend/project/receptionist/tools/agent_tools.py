@@ -38,7 +38,7 @@ def _merge_details(lead, key, values):
 
 # ── Sales ────────────────────────────────────────────────────────────────
 
-from ..agents.qualification import CATALOGUE as QUALIFICATION_CATALOGUE  # noqa: E402
+from .qualification_fields import CATALOGUE as QUALIFICATION_CATALOGUE  # noqa: E402
 
 QUALIFICATION_FIELDS = tuple(QUALIFICATION_CATALOGUE)
 RULES_SOURCE = 'rules'   # ExecutionContext.model of the code safety net (chatbot._qualification_safety_net)

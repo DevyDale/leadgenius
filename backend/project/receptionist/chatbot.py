@@ -17,6 +17,7 @@ still requires evaluation and is not guaranteed to be factually correct.
 import json
 import logging
 import re
+import time
 
 from django.conf import settings
 from django.db import transaction
@@ -332,8 +333,11 @@ def answer_question(business, persona, message, history=None, include_unapproved
     AI call); its instructions shape the reply and its tool grants limit
     actions. The result carries 'agent' and 'handover' for route_and_respond
     to persist. With only the receptionist enabled, behaviour is unchanged."""
+    from django.utils import timezone as dj_timezone
+
     from .agents import orchestrator
 
+    started, turn_started = time.monotonic(), dj_timezone.now()
     selection = orchestrator.select(business, conversation, message, history=history)
     if selection.agent.id == 'sales':
         from .agents import qualification
@@ -355,6 +359,14 @@ def answer_question(business, persona, message, history=None, include_unapproved
     result['agent'] = selection.agent.id
     result['handover'] = selection.handover
     result['selection'] = {'reason': selection.reason, 'blocked': selection.blocked, **selection.intent_summary()}
+    if conversation is not None:
+        # Phase 3: what ran this turn (the agent's actions and any code
+        # safety net), for the activity record.
+        from .models import ToolExecution
+        result['tools'] = [{'tool': t, 'status': st, 'by': 'rules' if m == 'rules' else 'agent'} for t, st, m in
+                           ToolExecution.objects.filter(conversation=conversation, created_at__gte=turn_started)
+                           .order_by('created_at').values_list('tool', 'status', 'model')]
+    result['duration_ms'] = int((time.monotonic() - started) * 1000)
     result['customer_context'] = ({'customer_id': customer_context['customer_id'], 'basis': customer_context['basis'],
                                    'memory_ids': customer_context['memory_ids']} if customer_context else {})
     return result
@@ -647,6 +659,29 @@ def route_and_respond(conversation, visitor_text):
     return conversation, visitor_message, assistant_message
 
 
+def _record_activity(conversation, business, result):
+    """Phase 3: one AgentActivity row per customer turn - decisions and
+    outcomes only (intent, why this agent, what happened, which tools ran,
+    which customer context was used), never prompts or model reasoning."""
+    from .models import AgentActivity
+    selection = result.get('selection') or {}
+    context = result.get('customer_context') or {}
+    flags = []
+    if any(t.get('by') == 'rules' for t in result.get('tools') or []):
+        flags.append('recorded_by_rules')
+    if selection.get('blocked'):
+        flags.append(f"handover_blocked:{selection['blocked']}")
+    AgentActivity.objects.create(
+        business=business, kind='CUSTOMER', agent=result.get('agent') or '', conversation=conversation,
+        customer_id=context.get('customer_id') or conversation.customer_id,
+        business_location_id=conversation.business_location_id, department_id=conversation.department_id,
+        intent=(selection.get('label') or '')[:40], intent_confidence=selection.get('confidence'),
+        intents=selection.get('intents') or [], selection=(selection.get('reason') or '')[:60],
+        outcome=(result.get('reason') or '')[:40], tier=(result.get('tier_used') or '')[:20],
+        tools=result.get('tools') or [], customer_context=context, flags=flags,
+        duration_ms=max(0, int(result.get('duration_ms') or 0)))
+
+
 def _record_agent_turn(conversation, business, result):
     """Persist the orchestrator's decision inside route_and_respond's phase-3
     transaction (the conversation row is locked): the active agent, any
@@ -661,6 +696,8 @@ def _record_agent_turn(conversation, business, result):
     if agent and conversation.active_agent != agent:
         conversation.active_agent = agent
         conversation.save(update_fields=['active_agent'])
+    if agent:
+        _record_activity(conversation, business, result)
     if result.get('handoff') and agent:
         reason = (f"escalation:{result['escalation_reason']}" if result.get('escalation_reason')
                   else result.get('reason') or 'handoff')

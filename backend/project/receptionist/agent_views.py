@@ -101,7 +101,7 @@ class AgentActions:
     def agents(self, request, pk=None):
         return Response(self._agents_payload(self.get_object()))
 
-    @action(detail=True, methods=['patch'], url_path=r'agents/(?P<agent_id>(?!(?:performance|activity)/)[a-z][a-z0-9_]+)')
+    @action(detail=True, methods=['patch'], url_path=r'agents/(?P<agent_id>(?!(?:performance|activity|observability)/)[a-z][a-z0-9_]+)')
     def agent_setting(self, request, pk=None, agent_id=None):
         business = self.get_object()
         if not self._manager(business):
@@ -191,27 +191,67 @@ class AgentActions:
     @action(detail=True, methods=['get'], url_path='agents/performance')
     def agent_performance(self, request, pk=None):
         business = self.get_object()
-        return Response(metrics.agent_performance(business, _days(request)))
+        from .platform import access
+        scope = access.scope_for(request.user, business)
+        return Response(metrics.agent_performance(business, _days(request), scope=scope, user=request.user,
+                                                  include_usage=self._manager(business)))
+
+    def _observability_filters(self, request, business):
+        from .agents import observability
+        from .platform import access
+        if not self._manager(business):
+            return None, None, _forbidden("Only the business owner or an admin can see agent activity.")
+        try:
+            filters = observability.parse_filters(business, request.query_params)
+        except observability.FilterError as e:
+            return None, None, _bad(str(e))
+        return filters, access.scope_for(request.user, business), None
 
     @action(detail=True, methods=['get'], url_path='agents/activity')
     def agent_activity(self, request, pk=None):
+        """Turn-by-turn agent activity (Phase 3), plus the handovers and agent
+        actions this endpoint always returned. Filters: agent, kind, location,
+        department, outcome, days or date_from/date_to."""
+        from django.db.models import Q
+
+        from .agents import observability
         business = self.get_object()
-        if not self._manager(business):
-            return _forbidden("Only the business owner or an admin can see agent activity.")
-        agent_id = request.query_params.get('agent') or ''
-        handovers = AgentHandover.objects.filter(business=business).order_by('-created_at', '-id')
-        executions = ToolExecution.objects.filter(business=business).exclude(agent='').order_by('-created_at')
+        filters, scope, error = self._observability_filters(request, business)
+        if error:
+            return error
+        agent_id = filters['agent']
+        window = {'created_at__gte': filters['start'], 'created_at__lt': filters['end']}
+        in_scope = scope.records_q('conversation__')
+        handovers = AgentHandover.objects.filter(in_scope, business=business, **window).order_by('-created_at', '-id')
+        executions = ToolExecution.objects.filter(business=business, **window).exclude(agent='').order_by('-created_at')
+        if not scope.unrestricted:
+            executions = executions.filter(in_scope & Q(conversation__isnull=False))
         if agent_id:
-            from django.db.models import Q
             handovers = handovers.filter(Q(from_agent=agent_id) | Q(to_agent=agent_id))
             executions = executions.filter(agent=agent_id)
         return Response({
+            'period': {'from': filters['start'].isoformat(), 'to': filters['end'].isoformat(),
+                       'label': filters['label']},
+            'turns': observability.turn_rows(observability.activities(business, scope, filters)),
             'handovers': [{'conversation_id': h.conversation_id, 'from_agent': h.from_agent, 'to_agent': h.to_agent,
                            'reason': h.reason, 'created_at': h.created_at} for h in handovers[:50]],
             'actions': [{'id': str(e.pk), 'agent': e.agent, 'tool': e.tool,
                          'tool_name': getattr(tool_registry.get(e.tool), 'name', e.tool), 'status': e.status,
+                         'by': 'rules' if e.model == 'rules' else 'agent', 'error': e.error_code or '',
                          'conversation_id': e.conversation_id, 'created_at': e.created_at} for e in executions[:50]],
         })
+
+    @action(detail=True, methods=['get'], url_path='agents/observability')
+    def agent_observability(self, request, pk=None):
+        """Phase 3 summary: turns and outcomes per agent, intents, why agents
+        were chosen, quality flags, tool outcomes, handovers and AI usage
+        (estimated cost only, labelled as such)."""
+        from .agents import observability
+        business = self.get_object()
+        filters, scope, error = self._observability_filters(request, business)
+        if error:
+            return error
+        return Response(observability.summary(business, scope, filters))
 
     @action(detail=True, methods=['post'], url_path=r'agents/(?P<agent_id>[a-z][a-z0-9_]+)/ask')
     def agent_ask(self, request, pk=None, agent_id=None):
