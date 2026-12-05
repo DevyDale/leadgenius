@@ -165,7 +165,7 @@ From now on, new leads are linked automatically. A `post_save` signal on `Captur
 
 ## 10. Known limitations
 
-- Nobody can verify a contact automatically yet: there is no email or SMS one-time code. Verification is a staff action with a recorded method. Automated verification needs a messaging provider (Phase 4).
-- Only website chat feeds profiles. Other channels arrive with Phase 4.
+- Automated verification (Phase 4) sends a one-time code and link over a connected email or SMS channel (docs/OMNICHANNEL.md §7). It works only once such a channel is connected; manual verification with a recorded method remains available.
+- Email, WhatsApp, Instagram, Messenger and SMS senders become profiles through `ChannelIdentity` (docs/OMNICHANNEL.md §6). A channel address links to an existing profile only by a verified contact, and never merges automatically.
 - The duplicate check compares normalised email and phone values only. That is intentional: it never matches on names.
 - AI agents do not read profiles yet (Phase 3).

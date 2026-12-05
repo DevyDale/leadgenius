@@ -164,6 +164,9 @@ The items are:
 - knowledge, ai_agents, chatbots, install, reports
 - outbound_leads, campaigns, meetings
 - business_setup, locations, departments, team, team_access, plan
+- channels (Phase 4: owners and admins, capability `communication_integrations`, which is `partial`)
+
+The workspace response also carries `user.id`, so clients can tell "you are handling this" apart from a colleague.
 
 Labels follow the industry: "Reservations" for restaurants and "Appointment requests" otherwise. The leads label uses the template's terminology.
 

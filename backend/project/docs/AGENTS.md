@@ -220,11 +220,17 @@ Everything is computed from real rows. AI usage and cost reuse the M3 `AIUsageRe
   - The New Business form asks for the type of business.
 - **Flutter:** `AgentsScreen` and `BusinessSetupScreen`, opened from **Settings → AI team & business setup**, on the same endpoints. They show and edit configuration only: no orchestration or tool logic runs in the app.
 
+## Channels (Phase 4)
+
+The same agents answer email, WhatsApp, Instagram, Messenger and SMS through `chatbot.route_and_respond`. The only difference per channel is a style instruction from `messaging/style.py` (`Selection.channel_instructions`), which also forbids asking for card numbers, passwords or PINs and inventing links.
+
+Agent replies on these channels are queued through the same delivery policy as staff replies. That policy covers consent, the 24-hour windows, takeover and the channel's AI switch. When the AI may not answer, the conversation goes to the team. See `docs/OMNICHANNEL.md` §8.
+
 ## Limitations (implemented vs. future)
 
 - **Intent detection is rules first** (Phase 3, `agents/intents.py`). Phrasings the rules don't cover stay with the receptionist unless the optional model fallback (`AI_INTENT_MODEL_FALLBACK`, off by default) is switched on.
 - **The Sales agent on the 20B model** sometimes hands over to a person without first calling `record_qualification`. Phase 3 adds a code safety net: details with an unmistakable form (amount with currency, "40 guests", a date) are recorded through the tool engine from the customer's own message. Details stated in free form ("we're a big family") are still lost if the model skips the tool.
-- **Reservations are requests only.** There is no table inventory, availability engine or confirmation flow. Ordering, POS, kitchen display, payments, delivery fleet, inventory, WhatsApp/Instagram and marketing automation are out of scope.
+- **Reservations are requests only.** There is no table inventory, availability engine or confirmation flow. Ordering, POS, kitchen display, payments, delivery fleet, inventory and marketing automation are out of scope. (WhatsApp, Instagram, Messenger, SMS and email *conversations* arrived in Phase 4; see docs/OMNICHANNEL.md.)
 - **Deterministic refusal replies are in English.** Other customer-facing text follows the persona's languages.
 - **Only two templates exist** (General, Restaurant). Terminology, dashboard widgets and quick replies are defined in the template, but the dashboards do not yet render template-specific widgets.
 - **Groq free-tier rate limits (HTTP 429)** were hit during live tests. The M3 fallback answered (gpt-oss-120b), and once the assistant replied that it could not retrieve data. Production needs paid limits or more approved providers.

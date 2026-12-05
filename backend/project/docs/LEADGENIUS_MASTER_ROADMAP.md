@@ -8,7 +8,8 @@
 | Phase 1, customer intelligence | ✅ Done (Milestone 7); see `docs/CUSTOMER_INTELLIGENCE.md` |
 | Phase 2, CRM and sales | ✅ Done (Milestone 8); see `docs/CRM.md` |
 | Phase 3, agent intelligence | ✅ Done (Milestone 9); see `docs/AGENT_INTELLIGENCE.md` |
-| Phases 4–12 | Not started |
+| Phase 4, omnichannel communication | ✅ Done in code (Milestone 10); see `docs/OMNICHANNEL.md`. Every channel except the website chat is *implemented, awaiting credentials*: email was validated end to end locally against a Mailgun stand-in, and nothing has run against a real provider yet |
+| Phases 5–12 | Not started |
 
 The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `docs/M6_ARCHITECTURE_AUDIT.md`) describe the plan before this roadmap; where they disagree, this file wins.
 
@@ -65,6 +66,18 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 | Web smoke test (Puppeteer) | Agents page: customer-context setting, qualification editor, activity filters and summary, turn list. No horizontal overflow at 390 px. The M8 smoke test still passes |
 | Builds | The Android release APK builds (63.3 MB) |
 
+**After Phase 4 (M10):**
+
+| Suite | Result |
+|---|---|
+| Backend (SQLite settings) | 980 tests, 2 skipped. 71 new omnichannel tests pass. The only failures are the known ones: the health check, the chat concurrency timing test and the SameConversationRace cascade |
+| Backend (PostgreSQL) | The omnichannel tests pass. Full runs in the default order now always cascade ("connection already closed") after `test_concurrency`, **and the pre-Phase 4 commit does exactly the same**. Run with `test_concurrency` last, both the Phase 4 tree (980 tests) and the pre-Phase 4 commit (909 tests) fail the same 10 thread-based tests, through TransactionTestCase flushes ("pending trigger events") and closed connections, and nothing else. This is test isolation in the threaded tests, not a Phase 4 regression, but it needs fixing (§3) |
+| Email end to end (dev stack) | A signed inbound email gave an AI reply, which was delivered to a local Mailgun stand-in with threading headers. A signed delivery event set DELIVERED, a threaded reply joined the same conversation, and a staff reply was delivered. Bad signatures and duplicates were refused, and no secret appeared in the logs |
+| Flutter `test` | 102 pass (7 new inbox tests) |
+| Flutter `analyze` | The same 3 known infos |
+| Web smoke test (Puppeteer) | Inbox: list, filters, search, conversation, note, priority, take over and hand back, website reply, analytics. Channels: status, webhook URLs, connect form (stored keys never on the page), hours. Customer verification refusal. Member restrictions. No horizontal overflow at 390 or 320 px |
+| Builds | The Android release APK builds (63.7 MB) |
+
 ## 1. What exists
 
 | Area | Implementation | State |
@@ -90,10 +103,10 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 
 | Capability | Today | Missing |
 |---|---|---|
-| Customer identity and memory | Phase 1 done: profiles, verified contacts, stated, inferred and verified memory, consent, reversible merge, export and erasure | Automated contact verification (needs a Phase 4 messaging provider); non-chat channels (Phase 4). AI read access is done (Phase 3: permitted tools, owner setting, department and location scope) |
+| Customer identity and memory | Phase 1 done: profiles, verified contacts, stated, inferred and verified memory, consent, reversible merge, export and erasure | Automated verification is built (Phase 4) and works once an email or SMS channel is connected. AI read access is done (Phase 3: permitted tools, owner setting, department and location scope) |
 | CRM pipelines | Phase 2 done: pipelines, stages, deals, lost reasons, conversion, sales reports | Forecasting; verified revenue (needs payments/POS, Phase 6) |
-| Follow-up | Phase 2 done: one `FollowUp` queue, completion history, reminders, overdue/escalation alerts, daily summaries (in-app and Web Push) | Native mobile push (owner decision, §5); email/SMS reminders (Phase 4) |
-| Omnichannel | Web widget only | Email inbox channel, WhatsApp, Instagram, Messenger, SMS (none built) |
+| Follow-up | Phase 2 done: one `FollowUp` queue, completion history, reminders, overdue/escalation alerts, daily summaries (in-app and Web Push) | Native mobile push (owner decision, §5); reminders sent to customers by email or SMS (Phase 4 delivers replies only; outbound reminders need consent rules and approval) |
+| Omnichannel | Phase 4 done in code: unified inbox, Mailgun email, WhatsApp Cloud, Instagram, Messenger, Twilio SMS, identity, verification, delivery tracking, analytics | Real provider accounts and live tests (owner approval); Meta app review; virus scanning (ClamAV sidecar); marketing/broadcast sending; native push |
 | Customer experience | Widget only | Public business pages, booking, ordering, customer portal, customer access tokens |
 | Restaurant operations | Reservation requests | Menu models, tables, availability engine, orders, kitchen workflow, payments |
 | Workflows | None (agents and tools are event-driven, but nothing is configurable) | Trigger/condition/action engine and builder |
@@ -113,6 +126,7 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 6. **ASGI serves HTTP only.** There is no live WebSocket push yet, so the dashboards poll.
 7. ~~**Sales Agent qualification and intent detection** are unreliable~~. Resolved in Phase 3: a rule-based intent classifier with confidence, per-industry qualification profiles with a transparent score, and a code safety net (`docs/AGENT_INTELLIGENCE.md` §3–4). Free-form details are still lost if the 20B model skips the tool.
 8. **Release config.** The APK is signed with the debug key, and production needs `--dart-define=API_BASE_URL`.
+9. **PostgreSQL test isolation (found in Phase 4, pre-existing).** The threaded tests (`test_concurrency`, CRM concurrent stage moves, dashboard sockets, DaleAI configuration) leave the shared connection closed or the database with pending trigger events, which cascades through later tests in a full PostgreSQL run. The SQLite run and each module run alone are unaffected. Fix by giving those tests their own connections and closing them, or by running them in a separate job.
 
 ## 4. Security risks (ongoing)
 
@@ -123,14 +137,16 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 | Customer PII growth (Phase 1 adds contact and memory records) | Mitigated in M7: business-scoped, scope-filtered, internal notes never exposed to customers or customer-facing AI, consent and erasure workflows, audit events |
 | Staff AI tools ignoring location/department scope | Fixed in M8: `get_lead`, `list_leads_needing_attention` and `get_business_summary` (and all new CRM tools) apply the acting person's scope; tested |
 | Identity merges joining two people | Planned mitigations: no automatic merge on unverified data; merges are manual, curator-only, audited and reversible |
-| Future channel webhooks | Each integration must verify signatures and be idempotent (Phase 4) |
+| Channel webhooks (Phase 4) | Signed with each channel's own secret, rate-limited and idempotent. Attachments are type-checked but not virus-scanned until a ClamAV sidecar is approved |
 | Customer-facing tokens | Phase 5 must use signed, scoped, expiring tokens and never expose staff APIs |
 | Regulated industries | Healthcare and finance need a separate privacy and regulatory review before any sensitive records (Phase 9) |
 
 ## 5. Decisions that need the owner (not blocking current work)
 
 - **Native mobile push without Firebase.** Options are UnifiedPush/ntfy, APNs directly on iOS, or an in-app inbox only.
-- **Paid channel providers.** WhatsApp, SMS and email sending services need accounts and credentials. Adapters will be built against mocks and marked "awaiting credentials".
+- **Paid channel providers (Phase 4 built; accounts needed).** Mailgun (email), the Meta WhatsApp Cloud API, Instagram and Messenger (Meta app review), and Twilio (SMS). Each needs an account, the owner's approval to connect it, and a first real test message. Africa's Talking is the likely second SMS provider for East Africa.
+- **Channel plan placement.** Channels (`communication_integrations`, partial) are offered on every plan today, like the other non-planned capabilities. Decide whether they stay on all plans.
+- **Attachment virus scanning.** A ClamAV (`clamd`) sidecar is recommended before real customer files arrive. It is an infrastructure dependency with an operating cost.
 - **Payments and POS providers** for restaurant orders.
 - **Staticfiles history.** Whether to remove the 163 tracked collectstatic files from Git.
 
@@ -157,7 +173,7 @@ P11 Security/perf         continuous; full audit before P12
 | 1 | Customer intelligence (M7) | Customer profiles per business. Contacts with verification. Memory that separates stated, inferred and verified facts. Consent history. Duplicate detection plus manual, reversible, audited merge. Export and erasure. Scope-filtered directory, profile and timeline on web and Flutter. Existing leads backfilled without data loss. Isolation, scope and role tests. | ✅ done (M7) |
 | 2 | CRM (M8) | Configurable pipelines and stages, deals linked to customers, loss reasons, follow-up queue with overdue alerts, actual vs estimated values, sales analytics from records | ✅ done (M8). Verified revenue awaits a payment/POS integration; forecasting is planned |
 | 3 | Agents | Better Sales qualification and intent detection; justified new agents (Booking, Analytics); agents read customer context only through permitted tools; observability | ✅ done (M9). Intents, qualification, support escalation, follow-up and assistant tools, per-turn records and observability. Booking waits for Phase 6's availability engine; Analytics and Customer Success are covered by existing agents. Cost is estimated only (no provider billing data) |
-| 4 | Omnichannel | Unified inbox with a channel field. Email first, then WhatsApp, Instagram, Messenger and SMS adapters with signature verification, idempotency, delivery status and retries. Honest "awaiting credentials" states. | ⏳ |
+| 4 | Omnichannel | Unified inbox with a channel field. Email first, then WhatsApp, Instagram, Messenger and SMS adapters with signature verification, idempotency, delivery status and retries. Honest "awaiting credentials" states. | ✅ (in code; live tests pending) |
 | 5 | Customer experience | Public business pages, customer tokens, self-service portal (bookings, preferences, consent), widget recognition with consent | ⏳ |
 | 6 | Restaurant | Menu, tables, availability engine with database-level double-booking protection, orders, kitchen statuses, notifications | ⏳ |
 | 7 | Workflows | Trigger/condition/action engine on Celery: idempotent, loop-safe, audited, with a simple builder | ⏳ |

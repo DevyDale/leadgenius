@@ -126,6 +126,8 @@ is not writable through `PATCH businesses/{id}/`.
 - The model is told to treat results as facts, never to claim success for pending or failed actions, and never to call an appointment request a booking. The code enforces this independently: the customer reply after a handoff is the fixed handoff text.
 - Turning actions off, or turning a tool off, takes effect on the next message. Pending approvals for a disabled tool fail on approval.
 
+- On other channels (Phase 4), a tool result still never goes to the customer directly. The agent's reply is queued through `messaging/outbound.py`, and the delivery policy can refuse it. A refused AI reply is CANCELLED with the reason and the conversation goes to the team.
+
 ## Limits and settings
 
 | Setting | Value |
