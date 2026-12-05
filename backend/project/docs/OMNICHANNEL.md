@@ -319,7 +319,7 @@ The dev stack ran with a stand-in HTTP server that speaks Mailgun's two API call
   - stored outside the web root with random names;
   - served only to members in scope, as downloads with `nosniff` and a sandbox CSP.
 
-  Virus scanning is **not** done (`scan_status = NOT_SCANNED`). The recommended production step is a ClamAV (`clamd`) sidecar that scans in `attachments.store` before a file is STORED. It is an infrastructure dependency that needs owner approval.
+  Virus scanning is **off by default** (`ATTACHMENT_SCANNER=none`, `scan_status = NOT_SCANNED`). Since Phase 5 an optional ClamAV (`clamd`) scan runs in `attachments.store` when `ATTACHMENT_SCANNER=clamd`: infected files are REJECTED, and files are HELD (never shown or delivered) while clamd is unreachable, then rescanned by the outbound sweep. Running clamd in production is an infrastructure cost that needs owner approval; see `docs/CUSTOMER_EXPERIENCE.md` §21.
 - **Privacy:** erasure clears channel addresses, subjects, message metadata, notes, attachment files and channel identities. Export includes them.
 
 ## 12. API (all under `/api/receptionist/businesses/{id}/` unless noted)
@@ -363,7 +363,7 @@ The dev stack ran with a stand-in HTTP server that speaks Mailgun's two API call
 ## 14. Known limitations
 - No channel has run against its real provider yet. Each needs the owner's account and approval.
 - Instagram and Messenger need Meta app review before they work with the public.
-- No virus scanning (§11).
+- No virus scanning unless the optional ClamAV scanner is configured (§11).
 - No marketing or broadcast sending: only replies within a conversation and verification messages. `marketing_not_enabled` is enforced.
 - The website chat cannot carry files or templates.
 - The mobile app shows attachments by name; downloading them is on the website. The app does not attach files to replies yet.

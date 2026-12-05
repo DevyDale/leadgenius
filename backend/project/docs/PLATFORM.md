@@ -165,6 +165,7 @@ The items are:
 - outbound_leads, campaigns, meetings
 - business_setup, locations, departments, team, team_access, plan
 - channels (Phase 4: owners and admins, capability `communication_integrations`, which is `partial`)
+- customer_requests and customer_page (Phase 5: everyone in the business, capability `customer_experience`, which is `partial`; publishing and branding are owner/admin actions on the server). See `docs/CUSTOMER_EXPERIENCE.md`
 
 The workspace response also carries `user.id`, so clients can tell "you are handling this" apart from a colleague.
 

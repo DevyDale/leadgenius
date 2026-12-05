@@ -148,6 +148,7 @@ Two templates exist: **General** and **Restaurant**. Ten others are listed as pl
 - **Profile:** description, phone, email, timezone, cuisine, service style, delivery, pickup, reservations (yes/no), largest group, reservation policy, payment methods, other policies.
 - **Knowledge categories:** hours, location and menu (all essential); dishes; dietary and allergens (essential); delivery; pickup; reservations; offers; common questions.
 - **The receptionist** answers menu, price, dietary, hours and delivery questions only from verified information, and never guesses an ingredient or allergen. It uses `create_reservation_request` instead of the appointment tool.
+- **Customer page (Phase 5).** Enquiries sent from a business's public page start a website conversation that the agents answer through the normal pipeline. Booking, appointment and service requests from the page are never answered by the AI: the team is notified and only a person can accept or decline them (`docs/CUSTOMER_EXPERIENCE.md` §6, §10).
 - **The reservation tool** checks the following before recording anything:
   - name, phone, date, time and party size are present;
   - the business takes reservations;
