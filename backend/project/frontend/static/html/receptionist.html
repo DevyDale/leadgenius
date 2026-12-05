@@ -745,6 +745,13 @@
 .lg-ib-side{display:flex;flex-direction:column;gap:12px;min-width:0}.lg-ib-panel{border:1px solid var(--border);border-radius:12px;padding:10px;overflow-wrap:anywhere}
 .lg-ib-panel .lg-h3{margin-bottom:6px}.lg-ib-note{border-top:1px solid var(--border);padding:6px 0}.lg-ib-facts{list-style:disc;padding-left:16px}
 .lg-ib-table{width:100%;border-collapse:collapse}.lg-ib-table th,.lg-ib-table td{text-align:left;padding:6px 4px;border-top:1px solid var(--border)}.lg-ib-table thead th{color:var(--text-muted);font-weight:600;font-size:12px}
+.lg-cx-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.lg-cx-check{display:flex;gap:8px;align-items:flex-start;font-size:14px}.lg-cx-check input{margin-top:3px}
+.lg-cx-thumb{width:72px;height:72px;object-fit:cover;border-radius:10px;border:1px solid var(--border);background:var(--surface-2,#f1f5f9)}
+.lg-cx-cover{width:100%;max-width:420px;height:120px;object-fit:cover;border-radius:12px;border:1px solid var(--border)}
+.lg-cx-stat{border:1px solid var(--border);border-radius:12px;padding:12px;min-width:0}.lg-cx-stat strong{font-size:22px;display:block}
+.lg-cx-req{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}@media(min-width:1024px){.lg-cx-req.lg-cx-has-open{grid-template-columns:minmax(0,1fr) minmax(0,1.1fr)}}
+.lg-cx-row{display:block;width:100%;text-align:left;padding:10px;border:1px solid var(--border);border-radius:12px;margin-top:8px;background:transparent;overflow-wrap:anywhere}.lg-cx-row[aria-current="true"]{border-color:var(--accent)}
 .lg-ch-row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--border);flex-wrap:wrap}.lg-ch-main{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
 .lg-ch-hours{display:flex;flex-direction:column;gap:6px}
 @media (max-width:1100px){.lg-ib-body{grid-template-columns:1fr}.lg-ib-messages{max-height:60vh}}
@@ -874,6 +881,7 @@
         <button v-if="ws && navShows('customers')" @click="page='customers'" class="lg-nav-link" :class="page==='customers' ? 'active' : ''"><i class="fas fa-users"></i> {{ navLabel('customers', 'Customers') }}</button>
         <button v-if="ws && navShows('sales')" @click="page='sales'" class="lg-nav-link" :class="page==='sales' ? 'active' : ''"><i class="fas fa-chart-line"></i> {{ navLabel('sales', 'Sales') }}</button>
         <button v-if="ws && navShows('follow_ups')" @click="page='follow_ups'" class="lg-nav-link" :class="page==='follow_ups' ? 'active' : ''"><i class="fas fa-list-check"></i> {{ navLabel('follow_ups', 'Follow-ups') }}<span v-if="fuNavOverdue" class="lg-badge lg-badge-danger" style="margin-left:auto" :aria-label="fuNavOverdue + ' overdue'">{{ fuNavOverdue }}</span></button>
+        <button v-if="ws && navShows('customer_requests')" @click="page='customer_requests'" class="lg-nav-link" :class="page==='customer_requests' ? 'active' : ''"><i class="fas fa-envelope-open-text"></i> {{ navLabel('customer_requests', 'Customer requests') }}<span v-if="cxReq && cxReq.open" class="lg-badge lg-badge-accent" style="margin-left:auto" :aria-label="cxReq.open + ' open'">{{ cxReq.open }}</span></button>
         <button v-if="ws && navShows('requests')" @click="page='requests'" class="lg-nav-link" :class="page==='requests' ? 'active' : ''"><i class="fas fa-calendar-day"></i> {{ navLabel('requests', 'Requests') }}</button>
         <template v-if="navShows('outbound_leads')">
         <div class="lg-nav-divider" style="margin:6px 14px;padding-top:6px;border-top:1px solid var(--border);font-size:10px;font-weight:700;letter-spacing:0.06em;color:var(--text-faint);text-transform:uppercase">Outbound</div>
@@ -888,6 +896,7 @@
         <button v-if="navShows('business_setup')" @click="page='setup'" class="lg-nav-link" :class="page==='setup' ? 'active' : ''"><i class="fas fa-store"></i> Business setup</button>
         <button v-if="navShows('install')" @click="page='install'" class="lg-nav-link" :class="page==='install' ? 'active' : ''"><i class="fas fa-code"></i> Install</button>
         <button v-if="ws && navShows('channels')" @click="page='channels'" class="lg-nav-link" :class="page==='channels' ? 'active' : ''"><i class="fas fa-plug"></i> Channels</button>
+        <button v-if="ws && navShows('customer_page')" @click="page='customer_page'" class="lg-nav-link" :class="page==='customer_page' ? 'active' : ''"><i class="fas fa-store"></i> Customer page</button>
       </nav>
       <div class="flex flex-col gap-2">
         <button @click="page='settings'" class="lg-nav-btn-success" :class="page==='settings' ? 'active' : ''"><i class="fas fa-gear"></i> Settings</button>
@@ -2085,6 +2094,248 @@
           </template>
         </div>
 
+
+        <!-- CUSTOMER PAGE (Phase 5) -->
+        <div v-if="page === 'customer_page'" class="space-y-5 lg-page lg-page-customer-page">
+          <p v-if="!currentBusiness" class="lg-card text-sm">Add a business first.</p>
+          <template v-else>
+          <p v-if="cxMessage" class="text-sm" role="status" :style="cxError ? 'color:var(--danger)' : 'color:var(--success)'">{{ cxMessage }}</p>
+          <section class="lg-card">
+            <div class="lg-section-toolbar">
+              <div><h3 class="lg-h2"><i class="fas fa-store"></i> Customer page</h3>
+                <p class="text-sm mt-2" style="color:var(--text-muted)">A public page where customers see what you offer, send enquiries and requests, and follow up on them. Nothing is public until you publish it, and only the items you mark public are shown.</p></div>
+              <div v-if="cxSettings" class="lg-ag-toolbar">
+                <span class="lg-badge" :class="cxSettings.published ? 'lg-badge-success' : 'lg-badge-neutral'">{{ cxSettings.published ? 'Published' : 'Not published' }}</span>
+                <a class="lg-btn lg-btn-secondary" :href="cxSettings.public_path" target="_blank" rel="noopener"><i class="fas fa-eye"></i> {{ cxSettings.published ? 'Open page' : 'Preview' }}</a>
+              </div>
+            </div>
+            <div class="lg-sl-tabs mt-3" role="group" aria-label="Customer page sections">
+              <button v-for="t in cxTabs" :key="t[0]" class="lg-btn lg-btn-secondary" :aria-pressed="cxTab === t[0] ? 'true' : 'false'" @click="cxOpenTab(t[0])"><i :class="t[2]"></i> {{ t[1] }}</button>
+            </div>
+            <p v-if="!cxSettings" class="text-sm mt-3" style="color:var(--text-muted)">Loading…</p>
+            <p v-else-if="!cxSettings.can_manage" class="text-xs mt-3" style="color:var(--text-muted)"><i class="fas fa-lock"></i> Only the owner or an admin can change the page or choose what is public. You can add catalogue items for them to publish.</p>
+          </section>
+
+          <!-- page & branding -->
+          <section v-if="cxSettings && cxTab === 'page'" class="lg-card">
+            <form @submit.prevent="cxSave()">
+              <fieldset :disabled="!cxSettings.can_manage || cxBusy" style="border:0;padding:0;margin:0">
+              <h4 class="lg-h3">Publishing</h4>
+              <label class="lg-cx-check mt-2"><input type="checkbox" v-model="cxForm.published"> <span>Published: anyone with the address can see this page</span></label>
+              <div class="lg-cx-grid mt-2">
+                <div><label class="lg-label" for="cx-slug">Page address</label><div class="lg-cu-inline"><small class="text-xs" style="white-space:nowrap">{{ cxOrigin }}/b/</small><input id="cx-slug" v-model="cxForm.slug" class="lg-input" autocomplete="off" maxlength="60"></div><small v-if="cxFieldErrors.slug" class="lg-field-error">{{ cxFieldErrors.slug }}</small></div>
+              </div>
+              <h4 class="lg-h3 mt-4">About your business</h4>
+              <div class="lg-cx-grid mt-2">
+                <div v-for="f in cxTextFields" :key="f[0]" :style="f[2] ? 'grid-column:1/-1' : ''">
+                  <label class="lg-label" :for="'cx-' + f[0]">{{ f[1] }}</label>
+                  <textarea v-if="f[2]" :id="'cx-' + f[0]" v-model="cxForm[f[0]]" class="lg-input" rows="3"></textarea>
+                  <input v-else :id="'cx-' + f[0]" v-model="cxForm[f[0]]" class="lg-input" autocomplete="off">
+                  <small v-if="cxFieldErrors[f[0]]" class="lg-field-error">{{ cxFieldErrors[f[0]] }}</small>
+                </div>
+              </div>
+              <h4 class="lg-h3 mt-4">Branding</h4>
+              <div class="lg-cx-grid mt-2">
+                <div><label class="lg-label" for="cx-primary">Main colour</label><div class="lg-cu-inline"><input type="color" v-model="cxForm.primary_color" aria-label="Pick main colour"><input id="cx-primary" v-model="cxForm.primary_color" class="lg-input" maxlength="7"></div><small v-if="cxFieldErrors.primary_color" class="lg-field-error">{{ cxFieldErrors.primary_color }}</small></div>
+                <div><label class="lg-label" for="cx-secondary">Second colour</label><div class="lg-cu-inline"><input type="color" v-model="cxForm.secondary_color" aria-label="Pick second colour"><input id="cx-secondary" v-model="cxForm.secondary_color" class="lg-input" maxlength="7"></div><small v-if="cxFieldErrors.secondary_color" class="lg-field-error">{{ cxFieldErrors.secondary_color }}</small></div>
+                <div><label class="lg-label" for="cx-btn">Button style</label><select id="cx-btn" v-model="cxForm.button_style" class="lg-input"><option value="rounded">Rounded</option><option value="pill">Pill</option><option value="square">Square</option></select></div>
+              </div>
+              <div class="lg-cx-grid mt-3">
+                <div v-for="role in ['logo', 'cover']" :key="role">
+                  <p class="lg-label">{{ role === 'logo' ? 'Logo' : 'Cover image' }}</p>
+                  <img v-if="cxSettings[role] && cxBlobs[cxSettings[role].id]" :src="cxBlobs[cxSettings[role].id]" :alt="role === 'logo' ? 'Current logo' : 'Current cover image'" :class="role === 'logo' ? 'lg-cx-thumb' : 'lg-cx-cover'">
+                  <p v-else class="text-xs" style="color:var(--text-muted)">None yet.</p>
+                  <div class="lg-cu-inline mt-1">
+                    <label class="lg-btn lg-btn-secondary" :for="'cx-up-' + role"><i class="fas fa-upload"></i> Upload</label><input :id="'cx-up-' + role" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" @change="cxUploadBrand(role, $event)">
+                    <button v-if="cxSettings[role]" type="button" class="lg-btn lg-btn-ghost" @click="cxRemoveBrand(role)">Remove</button>
+                  </div>
+                </div>
+              </div>
+              <p class="text-xs mt-1" style="color:var(--text-muted)">JPEG, PNG or WebP up to 5 MB. Images are re-saved without their hidden details (such as location).</p>
+              <h4 class="lg-h3 mt-4">Social links</h4>
+              <div class="lg-cx-grid mt-2">
+                <div v-for="k in cxSocials" :key="k"><label class="lg-label" :for="'cx-so-' + k">{{ k[0].toUpperCase() + k.slice(1) }}</label><input :id="'cx-so-' + k" v-model="cxForm.social_links[k]" class="lg-input" placeholder="https://" autocomplete="off"><small v-if="cxFieldErrors['social_links.' + k]" class="lg-field-error">{{ cxFieldErrors['social_links.' + k] }}</small></div>
+              </div>
+              <h4 class="lg-h3 mt-4">What customers can do</h4>
+              <div class="lg-cx-grid mt-2">
+                <label v-for="f in cxFlags" :key="f[0]" class="lg-cx-check"><input type="checkbox" v-model="cxForm[f[0]]"> <span>{{ f[1] }}<small class="block text-xs" style="color:var(--text-muted)">{{ f[2] }}</small></span></label>
+              </div>
+              <p v-if="cxForm.portal_enabled && !cxSettings.sign_in_available" class="text-xs mt-2" style="color:var(--warning,#b45309)"><i class="fas fa-triangle-exclamation"></i> Customers can only sign in to the portal with a code once an email or SMS channel is connected and working. Until then they use the private link they get after sending a request.</p>
+              <h4 class="lg-h3 mt-4">Forms</h4>
+              <p class="text-xs" style="color:var(--text-muted)">Which forms customers can choose. Bookings and appointments are requests: nothing is confirmed until someone on your team accepts it.</p>
+              <div class="lg-cx-grid mt-2">
+                <label v-for="t in cxSettings.available_forms" :key="t.id" class="lg-cx-check"><input type="checkbox" :value="t.id" v-model="cxForm.form_templates"> <span>{{ t.name }} <small class="block text-xs" style="color:var(--text-muted)">{{ t.description }}</small></span></label>
+              </div>
+              <small v-if="cxFieldErrors.form_templates" class="lg-field-error">{{ cxFieldErrors.form_templates }}</small>
+              <div class="lg-cx-grid mt-3">
+                <div><label class="lg-label" for="cx-cats">Enquiry topics (one per line)</label><textarea id="cx-cats" v-model="cxCategories" class="lg-input" rows="3"></textarea><small v-if="cxFieldErrors.enquiry_categories" class="lg-field-error">{{ cxFieldErrors.enquiry_categories }}</small></div>
+                <div><label class="lg-label" for="cx-ack">Extra line in the acknowledgement</label><textarea id="cx-ack" v-model="cxForm.acknowledgement_note" class="lg-input" rows="3" placeholder="For example: We usually reply within one working day."></textarea><small v-if="cxFieldErrors.acknowledgement_note" class="lg-field-error">{{ cxFieldErrors.acknowledgement_note }}</small></div>
+              </div>
+              <div class="lg-cu-form-actions mt-4"><button class="lg-btn lg-btn-primary" :disabled="cxBusy"><i class="fas fa-floppy-disk"></i> Save</button></div>
+              </fieldset>
+            </form>
+          </section>
+
+          <!-- catalogue -->
+          <section v-if="cxSettings && cxTab === 'catalogue'" class="lg-card">
+            <div class="lg-section-toolbar">
+              <div><h4 class="lg-h3">Products and services</h4><p class="text-xs" style="color:var(--text-muted)">These are your Knowledge Centre products and services: the AI receptionist and the customer page use the same details.</p></div>
+              <div class="lg-ag-toolbar"><button class="lg-btn lg-btn-primary" @click="cxEditItem(null)"><i class="fas fa-plus"></i> Add item</button></div>
+            </div>
+            <div class="lg-cu-inline mt-3" style="flex-wrap:wrap">
+              <input v-model="cxCatQ" class="lg-input lg-input-sm" placeholder="Search" aria-label="Search catalogue" @keyup.enter="loadCxCatalogue()">
+              <select v-model="cxCatKind" class="lg-input lg-input-sm" aria-label="Kind" @change="loadCxCatalogue()"><option value="">All</option><option value="PRODUCT">Products</option><option value="SERVICE">Services</option></select>
+              <select v-model="cxCatPublic" class="lg-input lg-input-sm" aria-label="Visibility" @change="loadCxCatalogue()"><option value="">Public and hidden</option><option value="1">Public</option><option value="0">Hidden</option></select>
+              <button class="lg-btn lg-btn-secondary" @click="loadCxCatalogue()">Search</button>
+            </div>
+
+            <form v-if="cxItem" class="lg-ib-panel mt-3" @submit.prevent="cxSaveItem()">
+              <h4 class="lg-h3">{{ cxItem.id ? 'Edit item' : 'New item' }}</h4>
+              <div class="lg-cx-grid mt-2">
+                <div v-if="!cxItem.id"><label class="lg-label" for="cxi-kind">Kind</label><select id="cxi-kind" v-model="cxItem.kind" class="lg-input"><option value="PRODUCT">Product</option><option value="SERVICE">Service</option></select></div>
+                <div><label class="lg-label" for="cxi-title">Name</label><input id="cxi-title" v-model="cxItem.title" class="lg-input" maxlength="300" required><small v-if="cxFieldErrors.title" class="lg-field-error">{{ cxFieldErrors.title }}</small></div>
+                <div><label class="lg-label" for="cxi-cat">Category</label><input id="cxi-cat" v-model="cxItem.category" class="lg-input" maxlength="100" list="cxi-cats"><datalist id="cxi-cats"><option v-for="c in cxCatCategories" :key="c" :value="c"></option></datalist></div>
+                <div><label class="lg-label" for="cxi-price">Price</label><input id="cxi-price" v-model="cxItem.data.price" class="lg-input" inputmode="decimal"><small v-if="cxFieldErrors['data.price'] || cxFieldErrors.price" class="lg-field-error">{{ cxFieldErrors['data.price'] || cxFieldErrors.price }}</small></div>
+                <div><label class="lg-label" for="cxi-pmax">Up to (optional, for a range)</label><input id="cxi-pmax" v-model="cxItem.data.price_max" class="lg-input" inputmode="decimal"><small v-if="cxFieldErrors['data.price_max'] || cxFieldErrors.price_max" class="lg-field-error">{{ cxFieldErrors['data.price_max'] || cxFieldErrors.price_max }}</small></div>
+                <div><label class="lg-label" for="cxi-cur">Currency</label><input id="cxi-cur" v-model="cxItem.data.currency" class="lg-input" maxlength="3" placeholder="UGX"></div>
+                <div><label class="lg-label" for="cxi-avail">Availability</label><input id="cxi-avail" v-model="cxItem.data.availability" class="lg-input" list="cxi-avails" placeholder="For example: In stock"><datalist id="cxi-avails"><option value="In stock"></option><option value="Limited"></option><option value="Out of stock"></option><option value="On request"></option></datalist></div>
+                <div><label class="lg-label" for="cxi-sort">Order</label><input id="cxi-sort" v-model.number="cxItem.sort_order" type="number" class="lg-input"></div>
+                <div style="grid-column:1/-1"><label class="lg-label" for="cxi-body">Description</label><textarea id="cxi-body" v-model="cxItem.body" class="lg-input" rows="3"></textarea><small v-if="cxFieldErrors.body" class="lg-field-error">{{ cxFieldErrors.body }}</small></div>
+                <div style="grid-column:1/-1"><label class="lg-label" for="cxi-specs">Details (one "Name: value" per line)</label><textarea id="cxi-specs" v-model="cxItem.specsText" class="lg-input" rows="3" placeholder="Weight: 800 g"></textarea><small v-if="cxFieldErrors['data.specs'] || cxFieldErrors.specs" class="lg-field-error">{{ cxFieldErrors['data.specs'] || cxFieldErrors.specs }}</small></div>
+                <div style="grid-column:1/-1"><label class="lg-label" for="cxi-var">Options (one "Name: price" per line, price optional)</label><textarea id="cxi-var" v-model="cxItem.variantsText" class="lg-input" rows="2" placeholder="Large: 20000"></textarea><small v-if="cxFieldErrors['data.variants'] || cxFieldErrors.variants" class="lg-field-error">{{ cxFieldErrors['data.variants'] || cxFieldErrors.variants }}</small></div>
+              </div>
+              <label class="lg-cx-check mt-2"><input type="checkbox" v-model="cxItem.is_public" :disabled="!cxCat || !cxCat.can_publish"> <span>Show on the customer page<small v-if="cxCat && !cxCat.can_publish" class="block text-xs" style="color:var(--text-muted)">Only the owner or an admin can publish items.</small></span></label>
+              <div v-if="cxItem.id" class="mt-3">
+                <p class="lg-label">Images ({{ (cxItem.images || []).length }}/8)</p>
+                <div class="lg-cu-inline" style="flex-wrap:wrap">
+                  <figure v-for="img in cxItem.images" :key="img.id" style="margin:0">
+                    <img v-if="cxBlobs[img.id]" :src="cxBlobs[img.id]" :alt="img.alt_text || cxItem.title" class="lg-cx-thumb">
+                    <figcaption><button type="button" class="lg-link-btn text-xs" @click="cxRemoveImage(img)">Remove</button></figcaption>
+                  </figure>
+                  <label v-if="(cxItem.images || []).length < 8" class="lg-btn lg-btn-secondary" for="cxi-img"><i class="fas fa-image"></i> Add image</label><input id="cxi-img" type="file" accept="image/jpeg,image/png,image/webp" class="sr-only" @change="cxAddImage($event)">
+                </div>
+              </div>
+              <p v-else class="text-xs mt-2" style="color:var(--text-muted)">Save the item first, then add images.</p>
+              <div class="lg-cu-form-actions mt-3"><button class="lg-btn lg-btn-primary" :disabled="cxBusy">Save item</button><button type="button" class="lg-btn lg-btn-ghost" @click="cxItem = null">Close</button></div>
+            </form>
+
+            <p v-if="!cxCat" class="text-sm mt-3" style="color:var(--text-muted)">Loading…</p>
+            <p v-else-if="!cxCat.results.length" class="text-sm mt-3" style="color:var(--text-muted)">No products or services yet. Add one above, or in the Knowledge Centre.</p>
+            <div v-for="e in (cxCat ? cxCat.results : [])" :key="e.id" class="lg-ch-row">
+              <img v-if="e.images && e.images[0] && cxBlobs[e.images[0].id]" :src="cxBlobs[e.images[0].id]" alt="" class="lg-cx-thumb">
+              <div class="lg-ch-main"><strong>{{ e.title }}</strong> <span class="lg-badge" :class="e.is_public ? 'lg-badge-success' : 'lg-badge-neutral'">{{ e.is_public ? 'Public' : 'Hidden' }}</span>
+                <small class="block" style="color:var(--text-muted)">{{ e.kind === 'SERVICE' ? 'Service' : 'Product' }}<template v-if="e.category"> · {{ e.category }}</template><template v-if="e.price"> · {{ e.currency }} {{ e.price }}{{ e.price_max ? ' – ' + e.price_max : '' }}</template></small></div>
+              <div class="lg-cu-inline">
+                <button v-if="cxCat.can_publish" class="lg-btn lg-btn-ghost" @click="cxTogglePublic(e)">{{ e.is_public ? 'Hide' : 'Publish' }}</button>
+                <button class="lg-btn lg-btn-secondary" @click="cxEditItem(e)">Edit</button>
+              </div>
+            </div>
+            <button v-if="cxCat && cxCat.next_offset !== null" class="lg-btn lg-btn-ghost mt-2" @click="loadCxCatalogue(cxCat.next_offset)">Show more</button>
+          </section>
+
+          <!-- public information -->
+          <section v-if="cxSettings && cxTab === 'info'" class="lg-card">
+            <h4 class="lg-h3">Public information</h4>
+            <p class="text-xs" style="color:var(--text-muted)">Knowledge Centre entries such as opening hours, policies and FAQs. Choose which ones customers can read on the page. Add or edit them in the Knowledge Centre.</p>
+            <p v-if="!cxInfo" class="text-sm mt-3" style="color:var(--text-muted)">Loading…</p>
+            <p v-else-if="!cxInfo.results.length" class="text-sm mt-3" style="color:var(--text-muted)">No entries of these kinds yet.</p>
+            <div v-for="e in (cxInfo ? cxInfo.results : [])" :key="e.id" class="lg-ch-row">
+              <div class="lg-ch-main"><strong>{{ e.title }}</strong><small class="block" style="color:var(--text-muted)">{{ e.kind_label }}</small></div>
+              <label class="lg-cx-check"><input type="checkbox" :checked="e.is_public" :disabled="!cxInfo.can_publish || cxBusy" @change="cxToggleInfo(e, $event.target.checked)"> Public</label>
+            </div>
+          </section>
+
+          <!-- analytics -->
+          <section v-if="cxSettings && cxTab === 'analytics'" class="lg-card">
+            <div class="lg-section-toolbar"><h4 class="lg-h3">Customer page analytics</h4>
+              <select v-model.number="cxDays" class="lg-input lg-input-sm" aria-label="Period" @change="loadCxAnalytics()"><option :value="7">Last 7 days</option><option :value="30">Last 30 days</option><option :value="90">Last 90 days</option></select></div>
+            <p class="text-xs" style="color:var(--text-muted)">Counted from what really happened on your page. Rates are only shown once there is enough data to mean something.<template v-if="cxStats && cxStats.scoped"> Request numbers cover only the locations and departments you can see.</template></p>
+            <p v-if="!cxStats" class="text-sm mt-3" style="color:var(--text-muted)">Loading…</p>
+            <div v-else class="lg-cx-grid mt-3">
+              <div v-for="(m, key) in cxStats.metrics" :key="key" class="lg-cx-stat">
+                <small style="color:var(--text-muted)">{{ cxMetricLabel(key) }}</small>
+                <strong v-if="m.basis === 'insufficient_data'" style="font-size:14px">Not enough data yet</strong>
+                <strong v-else-if="m.value === null">–</strong>
+                <strong v-else>{{ m.value }}{{ key.endsWith('_rate') ? '%' : '' }}</strong>
+                <small class="block text-xs" style="color:var(--text-muted)">{{ m.basis === 'recorded' ? 'Recorded' : m.basis === 'derived' ? 'Calculated' : '' }}<template v-if="m.note"> · {{ m.note }}</template></small>
+              </div>
+            </div>
+            <template v-if="cxStats && cxStats.top_items.length">
+              <h4 class="lg-h3 mt-4">Most viewed items</h4>
+              <ol class="text-sm mt-2" style="padding-left:18px;list-style:decimal"><li v-for="t in cxStats.top_items" :key="t.id">{{ t.title }}: {{ t.views }} views</li></ol>
+            </template>
+          </section>
+          </template>
+        </div>
+
+        <!-- CUSTOMER REQUESTS (Phase 5) -->
+        <div v-if="page === 'customer_requests'" class="space-y-5 lg-page lg-page-customer-requests">
+          <p v-if="!currentBusiness" class="lg-card text-sm">Add a business first.</p>
+          <template v-else>
+          <p v-if="cxMessage" class="text-sm" role="status" :style="cxError ? 'color:var(--danger)' : 'color:var(--success)'">{{ cxMessage }}</p>
+          <section class="lg-card">
+            <h3 class="lg-h2"><i class="fas fa-envelope-open-text"></i> Customer requests</h3>
+            <p class="text-sm mt-2" style="color:var(--text-muted)">{{ cxReq ? cxReq.note : 'Enquiries, bookings and service requests sent from your customer page or taken by the AI receptionist.' }}</p>
+            <div class="lg-cu-inline mt-3" style="flex-wrap:wrap">
+              <select v-model="cxReqStatus" class="lg-input lg-input-sm" aria-label="Status" @change="loadCxRequests()"><option value="OPEN">Open</option><option value="">All</option><option v-for="s in cxStatuses" :key="s[0]" :value="s[0]">{{ s[1] }}</option></select>
+              <select v-model="cxReqKind" class="lg-input lg-input-sm" aria-label="Kind" @change="loadCxRequests()"><option value="">All kinds</option><option v-for="k in cxKinds" :key="k[0]" :value="k[0]">{{ k[1] }}</option></select>
+              <input v-model="cxReqQ" class="lg-input lg-input-sm" placeholder="Reference, name or email" aria-label="Search requests" @keyup.enter="loadCxRequests()">
+              <button class="lg-btn lg-btn-secondary" @click="loadCxRequests()">Search</button>
+            </div>
+          </section>
+          <div class="lg-cx-req" :class="{'lg-cx-has-open': cxOpenReq}">
+            <section class="lg-card">
+              <p v-if="!cxReq" class="text-sm" style="color:var(--text-muted)">Loading…</p>
+              <p v-else-if="!cxReq.results.length" class="text-sm" style="color:var(--text-muted)">No requests match.</p>
+              <button v-for="r in (cxReq ? cxReq.results : [])" :key="r.id" class="lg-cx-row" :aria-current="cxOpenReq && cxOpenReq.id === r.id ? 'true' : 'false'" @click="cxOpenRequest(r)">
+                <span class="lg-badge" :class="cxStatusClass(r.status)">{{ cxStatusName(r.status) }}</span> <strong>{{ r.kind_label }}</strong> · {{ r.name || 'No name' }}
+                <small class="block" style="color:var(--text-muted)">#{{ r.reference }} · {{ ibWhen(r.created_at) }} · {{ r.source_label }}<template v-if="r.item"> · {{ r.item }}</template><template v-if="r.preferred_date"> · wants {{ r.preferred_date }}{{ r.preferred_time ? ' ' + r.preferred_time : '' }}</template></small>
+                <small class="block text-xs" style="color:var(--text-muted)">{{ (r.message || '').slice(0, 140) }}</small>
+              </button>
+              <button v-if="cxReq && cxReq.next_offset !== null" class="lg-btn lg-btn-ghost mt-2" @click="loadCxRequests(cxReq.next_offset)">Show more</button>
+            </section>
+            <section v-if="cxOpenReq" class="lg-card" aria-live="polite">
+              <div class="lg-section-toolbar"><h4 class="lg-h3">{{ cxOpenReq.kind_label }} #{{ cxOpenReq.reference }}</h4><button class="lg-btn lg-btn-ghost" @click="cxOpenReq = null" aria-label="Close request">Close</button></div>
+              <p><span class="lg-badge" :class="cxStatusClass(cxOpenReq.status)">{{ cxStatusName(cxOpenReq.status) }}</span><small v-if="cxOpenReq.decided_by" style="color:var(--text-muted)"> by {{ cxOpenReq.decided_by }}</small></p>
+              <dl class="text-sm mt-2" style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px">
+                <dt style="color:var(--text-muted)">Name</dt><dd>{{ cxOpenReq.name || '–' }}</dd>
+                <dt style="color:var(--text-muted)">Email</dt><dd>{{ cxOpenReq.email || '–' }}</dd>
+                <dt style="color:var(--text-muted)">Phone</dt><dd>{{ cxOpenReq.phone || '–' }}</dd>
+                <template v-if="cxOpenReq.item"><dt style="color:var(--text-muted)">Item</dt><dd>{{ cxOpenReq.item }}</dd></template>
+                <template v-if="cxOpenReq.category"><dt style="color:var(--text-muted)">Topic</dt><dd>{{ cxOpenReq.category }}</dd></template>
+                <template v-if="cxOpenReq.preferred_date"><dt style="color:var(--text-muted)">Preferred</dt><dd>{{ cxOpenReq.preferred_date }} {{ cxOpenReq.preferred_time }}</dd></template>
+                <template v-if="cxOpenReq.party_size"><dt style="color:var(--text-muted)">People</dt><dd>{{ cxOpenReq.party_size }}</dd></template>
+                <template v-for="(v, k) in cxOpenReq.fields" :key="k"><dt style="color:var(--text-muted)">{{ k }}</dt><dd>{{ v }}</dd></template>
+              </dl>
+              <p class="text-sm mt-2" style="white-space:pre-wrap">{{ cxOpenReq.message }}</p>
+              <div class="lg-cu-inline mt-2" style="flex-wrap:wrap">
+                <button v-if="cxOpenReq.conversation" class="lg-btn lg-btn-secondary" @click="cxGoConversation(cxOpenReq.conversation)"><i class="fas fa-comments"></i> Open conversation</button>
+                <button v-if="cxOpenReq.customer" class="lg-btn lg-btn-ghost" @click="page = 'customers'">Customer profile</button>
+              </div>
+              <div v-if="cxOpenReq.allowed.length" class="lg-ib-panel mt-3">
+                <p class="text-sm"><strong>Update the status</strong></p>
+                <p v-if="['BOOKING','APPOINTMENT','SERVICE'].includes(cxOpenReq.kind)" class="text-xs" style="color:var(--text-muted)">Accept only when your business has really agreed to it. The customer is told.</p>
+                <label class="lg-label mt-2" for="cx-resp">Message for the customer (optional)</label><textarea id="cx-resp" v-model="cxResponse" class="lg-input" rows="2" maxlength="1000"></textarea>
+                <label class="lg-label mt-2" for="cx-note">Internal note (optional, never shown to the customer)</label><textarea id="cx-note" v-model="cxNote" class="lg-input" rows="2" maxlength="1000"></textarea>
+                <div class="lg-cu-inline mt-2" style="flex-wrap:wrap">
+                  <button v-for="s in cxOpenReq.allowed" :key="s" class="lg-btn" :class="s === 'ACCEPTED' ? 'lg-btn-primary' : s === 'DECLINED' ? 'lg-btn-danger' : 'lg-btn-secondary'" :disabled="cxBusy" @click="cxTransition(s)">{{ cxActionLabel(s) }}</button>
+                  <button class="lg-btn lg-btn-ghost" :disabled="cxBusy || !cxNote.trim()" @click="cxTransition('')">Save note only</button>
+                </div>
+              </div>
+              <h4 class="lg-h3 mt-4">History</h4>
+              <ol class="text-sm mt-1" style="list-style:none;padding:0">
+                <li v-for="(h, i) in cxOpenReq.history" :key="i" class="mt-2"><small style="color:var(--text-muted)">{{ ibWhen(h.at) }} · {{ h.by }}<template v-if="!h.visible_to_customer"> · internal</template></small><div>{{ h.status ? cxStatusName(h.status) : 'Note' }}<template v-if="h.note">: {{ h.note }}</template></div></li>
+              </ol>
+              <template v-if="cxOpenReq.notifications && cxOpenReq.notifications.length">
+                <h4 class="lg-h3 mt-4">Messages to the customer</h4>
+                <ul class="text-sm mt-1" style="list-style:none;padding:0">
+                  <li v-for="(n, i) in cxOpenReq.notifications" :key="i" class="mt-1"><span class="lg-badge" :class="n.status === 'SENT' ? 'lg-badge-success' : ['FAILED','UNKNOWN'].includes(n.status) ? 'lg-badge-warning' : 'lg-badge-neutral'">{{ n.status_label }}</span> {{ cxEventLabel(n.event) }}<template v-if="n.channel_type"> · {{ n.channel_type }}</template><small v-if="n.detail" class="block text-xs" style="color:var(--text-muted)">{{ n.detail }}</small></li>
+                </ul>
+              </template>
+            </section>
+          </div>
+          </template>
+        </div>
         <div v-if="page === 'channels'" class="space-y-5 lg-page lg-page-channels">
           <p v-if="!currentBusiness" class="lg-card text-sm">Add a business first.</p>
           <template v-else>
@@ -4105,7 +4356,8 @@
     data() {
       return {
         page: 'home',
-        pageDescriptions: {inbox:'Every customer conversation, from your website chat and connected channels.',channels:'Connect email, WhatsApp, Instagram, Messenger and SMS, and set your hours.',customers:'Everyone who has contacted your business, in one place.',sales:'Your deals, pipeline and sales figures from your own records.',follow_ups:'What your team needs to do next, and what is overdue.',performance:'Compare your businesses and find customers who need attention.',pipeline:'Manage enquiries and keep the next follow-up in view.',knowledge:'Manage the website information your bots use automatically.',chatbot:'Set up your bots and test how they answer customers.',install:'Connect your website and manage your receptionist’s availability.',settings:'Manage account security, team access and notifications.',billing:'Your current subscription and available plans.'},
+        pageDescriptions: {
+          customer_page: 'Your public page: branding, catalogue, what customers can see and do.', customer_requests: 'Enquiries and requests from customers. A request is not a booking until your team accepts it.',inbox:'Every customer conversation, from your website chat and connected channels.',channels:'Connect email, WhatsApp, Instagram, Messenger and SMS, and set your hours.',customers:'Everyone who has contacted your business, in one place.',sales:'Your deals, pipeline and sales figures from your own records.',follow_ups:'What your team needs to do next, and what is overdue.',performance:'Compare your businesses and find customers who need attention.',pipeline:'Manage enquiries and keep the next follow-up in view.',knowledge:'Manage the website information your bots use automatically.',chatbot:'Set up your bots and test how they answer customers.',install:'Connect your website and manage your receptionist’s availability.',settings:'Manage account security, team access and notifications.',billing:'Your current subscription and available plans.'},
         // Milestone 5: agents and business setup
         // Milestone 6: workspace (navigation, plan, capabilities), dashboard, requests, organisation, onboarding
         ws: null, dbWidgets: [], dbLoading: false,
@@ -4129,6 +4381,16 @@
         ibConv: null, ibConvId: null, ibReply: '', ibFiles: [], ibTemplate: '', ibTemplateParams: '', ibNote: '', ibLinkCustomer: '',
         ibAssignees: [], ibChannels: null, ibTick: 0,
         caData: null, caFilter: {days: 30, channel: '', location: ''},
+        cxTab: 'page', cxSettings: null, cxForm: {social_links: {}, form_templates: []}, cxCategories: '', cxMessage: '', cxError: false, cxFieldErrors: {}, cxBusy: false,
+        cxBlobs: {}, cxCat: null, cxCatQ: '', cxCatKind: '', cxCatPublic: '', cxCatCategories: [], cxItem: null, cxInfo: null, cxStats: null, cxDays: 30,
+        cxReq: null, cxReqStatus: 'OPEN', cxReqKind: '', cxReqQ: '', cxOpenReq: null, cxNote: '', cxResponse: '',
+        cxOrigin: window.location.origin,
+        cxTabs: [['page', 'Page & branding', 'fas fa-palette'], ['catalogue', 'Catalogue', 'fas fa-tags'], ['info', 'Public information', 'fas fa-circle-info'], ['analytics', 'Analytics', 'fas fa-chart-simple']],
+        cxTextFields: [['display_name', 'Name on the page (blank uses your business name)'], ['tagline', 'Tagline'], ['public_phone', 'Public phone'], ['public_email', 'Public email'], ['website_url', 'Website'], ['about', 'About', true], ['welcome_message', 'Welcome message', true]],
+        cxSocials: ['facebook', 'instagram', 'x', 'tiktok', 'linkedin', 'youtube'],
+        cxFlags: [['show_prices', 'Show prices', 'Turn off to hide every price on the page.'], ['show_hours', 'Show opening hours', 'From the opening hours you set for channels.'], ['show_locations', 'Show locations', 'Branch names and addresses.'], ['enquiries_enabled', 'Enquiries', 'Customers can send questions.'], ['requests_enabled', 'Bookings and requests', 'Customers can ask for bookings, appointments and services. Your team decides.'], ['chat_enabled', 'Chat with the AI receptionist', 'Uses your website chat assistant.'], ['portal_enabled', 'Customer portal', 'Customers can follow their requests and replies.'], ['notify_customers', 'Send customers updates', 'Updates about their own requests only, through a working channel. Never marketing.']],
+        cxStatuses: [['REQUESTED', 'Requested'], ['UNDER_REVIEW', 'Under review'], ['ACCEPTED', 'Accepted'], ['DECLINED', 'Declined'], ['CANCELLED', 'Cancelled'], ['CLOSED', 'Closed']],
+        cxKinds: [['ENQUIRY', 'Enquiry'], ['BOOKING', 'Booking'], ['APPOINTMENT', 'Appointment'], ['SERVICE', 'Service request']],
         chData: null, chSettings: null, chHours: {}, chAlwaysOpen: true, chMessage: '', chError: false, chFieldErrors: {}, chBusy: false,
         chConnecting: null, chProvider: null, chForm: {config: {}, secrets: {}}, chOpen: null, chEdit: {secrets: {}},
         cuCodeFor: {},
@@ -4156,7 +4418,7 @@
         pageTitles: {
           home: 'Home', performance: 'Business performance', pipeline: 'Lead Pipeline', knowledge: 'Knowledge Bases',
           chatbot: 'Chatbot Manager', install: 'Connect Website', settings: 'Settings',
-          billing: 'Billing', leads: 'Leads', campaigns: 'Campaigns', meetings: 'Meetings', agents: 'AI Agents', setup: 'Business setup', requests: 'Requests', customers: 'Customers', sales: 'Sales', follow_ups: 'Follow-ups', inbox: 'Inbox', channels: 'Channels',
+          billing: 'Billing', leads: 'Leads', campaigns: 'Campaigns', meetings: 'Meetings', agents: 'AI Agents', setup: 'Business setup', requests: 'Requests', customers: 'Customers', sales: 'Sales', follow_ups: 'Follow-ups', inbox: 'Inbox', channels: 'Channels', customer_page: 'Customer page', customer_requests: 'Customer requests',
         },
         pipelineColumns: ['NEW', 'CONTACTED', 'QUALIFIED', 'BOOKED', 'WON', 'LOST'],
         leads: [],
@@ -4734,6 +4996,8 @@
         if (p === 'follow_ups') { this.fuMessage = ''; this.loadFollowUps(); this.loadAlerts(); }
         if (p === 'inbox') { this.ibMessage = ''; this.loadInbox(); this.loadInboxSupport(); if (this.ibTab === 'analytics') this.loadCommAnalytics(); }
         if (p === 'channels') { this.chMessage = ''; this.chData = null; this.loadChannelsPage(); }
+        if (p === 'customer_page') { this.cxMessage = ''; this.cxSettings = null; this.loadCxSettings().then(() => this.cxOpenTab(this.cxTab)); }
+        if (p === 'customer_requests') { this.cxMessage = ''; this.cxOpenReq = null; this.loadCxRequests(); }
         if (p === 'setup') this.loadOnboarding();
         if (['home','performance'].includes(p)) this.loadOverview();
         if (p === 'home') this.loadQuickActions();
@@ -6295,7 +6559,7 @@
           if (businessId !== this.businessId) return;
           this.ws = res.data;
           this.pageTitles.requests = this.navLabel('requests', 'Requests');
-          const pageNav = {performance: 'reports', pipeline: 'leads', requests: 'requests', customers: 'customers', sales: 'sales', follow_ups: 'follow_ups', inbox: 'inbox', channels: 'channels', leads: 'outbound_leads', campaigns: 'campaigns', meetings: 'meetings', knowledge: 'knowledge', chatbot: 'chatbots', agents: 'ai_agents', setup: 'business_setup', install: 'install'};
+          const pageNav = {performance: 'reports', pipeline: 'leads', requests: 'requests', customers: 'customers', sales: 'sales', follow_ups: 'follow_ups',  customer_page: 'customer_page', customer_requests: 'customer_requests',inbox: 'inbox', channels: 'channels', leads: 'outbound_leads', campaigns: 'campaigns', meetings: 'meetings', knowledge: 'knowledge', chatbot: 'chatbots', agents: 'ai_agents', setup: 'business_setup', install: 'install'};
           if (pageNav[this.page] && !this.navShows(pageNav[this.page])) this.page = 'home';
           if (['locations', 'departments', 'access'].includes(this.settingsCategory) && !this.settingsTabs.some(t => t.id === this.settingsCategory)) this.settingsCategory = 'security';
         } catch (err) {
@@ -6684,6 +6948,201 @@
         } catch (err) { this.ibFail(err, 'Could not load communication analytics.'); }
       },
       // channels page
+      // ── Customer page (Phase 5) ──
+      cxFail(err, fallback) { this.cxError = true; this.cxFieldErrors = err.response?.data?.fields || {}; this.cxMessage = this.extractApiError(err.response?.data, fallback); },
+      cxOk(message) { this.cxError = false; this.cxFieldErrors = {}; this.cxMessage = message; },
+      async cxBlob(ref) {
+        if (!ref || this.cxBlobs[ref.id]) return;
+        try {
+          const res = await axios.get(this.wsUrl(`public-images/${ref.id}/`), {responseType: 'blob'});
+          this.cxBlobs = {...this.cxBlobs, [ref.id]: URL.createObjectURL(res.data)};
+        } catch (e) { /* the image is shown as missing */ }
+      },
+      cxFillForm(d) {
+        this.cxSettings = d;
+        const form = {};
+        for (const k of ['published', 'slug', 'display_name', 'tagline', 'about', 'welcome_message', 'primary_color', 'secondary_color', 'button_style', 'public_phone', 'public_email', 'website_url', 'acknowledgement_note', 'show_prices', 'show_hours', 'show_locations', 'enquiries_enabled', 'requests_enabled', 'chat_enabled', 'portal_enabled', 'notify_customers']) form[k] = d[k];
+        form.social_links = {...Object.fromEntries(this.cxSocials.map(k => [k, ''])), ...(d.social_links || {})};
+        form.form_templates = [...d.form_templates];
+        this.cxForm = form;
+        this.cxCategories = (d.enquiry_categories || []).join('\n');
+        this.cxBlob(d.logo); this.cxBlob(d.cover);
+      },
+      async loadCxSettings() {
+        const businessId = this.businessId;
+        if (!businessId) return;
+        try {
+          const res = await axios.get(this.wsUrl('customer-experience/'));
+          if (businessId === this.businessId) this.cxFillForm(res.data);
+        } catch (err) { this.cxFail(err, 'Could not load the customer page settings.'); }
+      },
+      cxOpenTab(tab) {
+        this.cxTab = tab;
+        if (tab === 'catalogue') { this.cxItem = null; this.loadCxCatalogue(); }
+        if (tab === 'info') this.loadCxInfo();
+        if (tab === 'analytics') this.loadCxAnalytics();
+      },
+      async cxSave() {
+        if (this.cxBusy) return;
+        this.cxBusy = true;
+        const body = {...this.cxForm, social_links: Object.fromEntries(Object.entries(this.cxForm.social_links).filter(([, v]) => v && v.trim())),
+                      enquiry_categories: this.cxCategories.split('\n').map(x => x.trim()).filter(Boolean)};
+        try {
+          const res = await axios.patch(this.wsUrl('customer-experience/'), body);
+          this.cxFillForm({...this.cxSettings, ...res.data});
+          this.cxOk(res.data.published ? 'Saved. Your customer page is published.' : 'Saved. The page is not published yet.');
+        } catch (err) { this.cxFail(err, 'Could not save.'); }
+        finally { this.cxBusy = false; }
+      },
+      async cxUploadBrand(role, event) {
+        const file = event.target.files[0]; event.target.value = '';
+        if (!file || this.cxBusy) return;
+        this.cxBusy = true;
+        const data = new FormData(); data.append('image', file);
+        try {
+          const res = await axios.post(this.wsUrl(`customer-experience/${role}/`), data);
+          this.cxFillForm({...this.cxSettings, ...res.data}); this.cxOk(role === 'logo' ? 'Logo updated.' : 'Cover image updated.');
+        } catch (err) { this.cxFail(err, 'Could not upload that image.'); }
+        finally { this.cxBusy = false; }
+      },
+      async cxRemoveBrand(role) {
+        try {
+          const res = await axios.delete(this.wsUrl(`customer-experience/${role}/`));
+          this.cxFillForm({...this.cxSettings, ...res.data}); this.cxOk('Image removed.');
+        } catch (err) { this.cxFail(err, 'Could not remove that image.'); }
+      },
+      async loadCxCatalogue(offset = 0) {
+        const businessId = this.businessId;
+        const params = {offset};
+        if (this.cxCatQ.trim()) params.q = this.cxCatQ.trim();
+        if (this.cxCatKind) params.kind = this.cxCatKind;
+        if (this.cxCatPublic) params.public = this.cxCatPublic;
+        try {
+          const res = await axios.get(this.wsUrl('catalogue/'), {params});
+          if (businessId !== this.businessId) return;
+          const prev = offset && this.cxCat ? this.cxCat.results : [];
+          this.cxCat = {...res.data, results: [...prev, ...res.data.results]};
+          this.cxCatCategories = res.data.categories;
+          res.data.results.forEach(e => (e.images || []).slice(0, 1).forEach(i => this.cxBlob(i)));
+        } catch (err) { this.cxFail(err, 'Could not load the catalogue.'); }
+      },
+      cxEditItem(e) {
+        this.cxFieldErrors = {};
+        if (!e) { this.cxItem = {id: null, kind: 'PRODUCT', title: '', body: '', category: '', sort_order: 0, is_public: false, images: [], data: {price: '', price_max: '', currency: '', availability: ''}, specsText: '', variantsText: ''}; return; }
+        const data = {price: '', price_max: '', currency: '', availability: '', ...(e.data || {})};
+        this.cxItem = {id: e.id, kind: e.kind, title: e.title, body: e.body || e.description || '', category: e.category || '', sort_order: e.sort_order || 0, is_public: e.is_public, images: e.images || [], data,
+                       specsText: (data.specs || []).map(p => `${p.name}: ${p.value}`).join('\n'),
+                       variantsText: (data.variants || []).map(v => v.price ? `${v.name}: ${v.price}` : v.name).join('\n')};
+        (e.images || []).forEach(i => this.cxBlob(i));
+      },
+      cxPairs(text) {
+        return text.split('\n').map(l => l.trim()).filter(Boolean).map(l => { const i = l.indexOf(':'); return i < 0 ? [l, ''] : [l.slice(0, i).trim(), l.slice(i + 1).trim()]; });
+      },
+      async cxSaveItem() {
+        if (this.cxBusy) return;
+        const it = this.cxItem;
+        const data = {...it.data};
+        for (const k of ['price', 'price_max', 'currency', 'availability']) if (data[k] === '' || data[k] == null) delete data[k];
+        if (data.currency) data.currency = data.currency.toUpperCase();
+        const specs = this.cxPairs(it.specsText).map(([name, value]) => ({name, value}));
+        const variants = this.cxPairs(it.variantsText).map(([name, price]) => (price ? {name, price} : {name}));
+        if (specs.length) data.specs = specs; else delete data.specs;
+        if (variants.length) data.variants = variants; else delete data.variants;
+        const body = {title: it.title, body: it.body, data, category: it.category, sort_order: Number(it.sort_order) || 0};
+        if (this.cxCat && this.cxCat.can_publish) body.is_public = it.is_public;
+        this.cxBusy = true;
+        try {
+          const res = it.id ? await axios.patch(this.wsUrl(`catalogue/${it.id}/`), body)
+                            : await axios.post(this.wsUrl('catalogue/'), {...body, kind: it.kind});
+          this.cxOk(it.id ? 'Item saved.' : 'Item added. You can add images now.');
+          this.cxEditItem(res.data);
+          await this.loadCxCatalogue();
+        } catch (err) { this.cxFail(err, 'Could not save the item.'); }
+        finally { this.cxBusy = false; }
+      },
+      async cxTogglePublic(e) {
+        try {
+          await axios.patch(this.wsUrl(`catalogue/${e.id}/`), {is_public: !e.is_public});
+          this.cxOk(e.is_public ? `${e.title} is now hidden.` : `${e.title} is now on the customer page.`);
+          await this.loadCxCatalogue();
+        } catch (err) { this.cxFail(err, 'Could not change that item.'); }
+      },
+      async cxAddImage(event) {
+        const file = event.target.files[0]; event.target.value = '';
+        if (!file || !this.cxItem?.id || this.cxBusy) return;
+        this.cxBusy = true;
+        const data = new FormData(); data.append('image', file); data.append('alt_text', this.cxItem.title);
+        try {
+          const res = await axios.post(this.wsUrl(`catalogue/${this.cxItem.id}/images/`), data);
+          this.cxItem.images = [...(this.cxItem.images || []), res.data];
+          this.cxBlob(res.data); this.cxOk('Image added.'); this.loadCxCatalogue();
+        } catch (err) { this.cxFail(err, 'Could not add that image.'); }
+        finally { this.cxBusy = false; }
+      },
+      async cxRemoveImage(img) {
+        try {
+          await axios.delete(this.wsUrl(`catalogue/images/${img.id}/`));
+          this.cxItem.images = this.cxItem.images.filter(i => i.id !== img.id);
+          this.cxOk('Image removed.'); this.loadCxCatalogue();
+        } catch (err) { this.cxFail(err, 'Could not remove that image.'); }
+      },
+      async loadCxInfo() {
+        try { this.cxInfo = (await axios.get(this.wsUrl('public-info/'))).data; }
+        catch (err) { this.cxFail(err, 'Could not load public information.'); }
+      },
+      async cxToggleInfo(e, on) {
+        this.cxBusy = true;
+        try { await axios.patch(this.wsUrl(`public-info/${e.id}/`), {is_public: on}); e.is_public = on; this.cxOk(on ? `${e.title} is now public.` : `${e.title} is now hidden.`); }
+        catch (err) { this.cxFail(err, 'Could not change that entry.'); await this.loadCxInfo(); }
+        finally { this.cxBusy = false; }
+      },
+      async loadCxAnalytics() {
+        this.cxStats = null;
+        try { this.cxStats = (await axios.get(this.wsUrl('customer-experience/analytics/'), {params: {days: this.cxDays}})).data; }
+        catch (err) { this.cxFail(err, 'Could not load analytics.'); }
+      },
+      cxMetricLabel(k) {
+        return {page_views: 'Page views', item_views: 'Item views', enquiries: 'Enquiries', requests: 'Bookings and requests', portal_sign_ins: 'Portal sign-ins', portal_visits: 'Portal visits',
+                submission_rate: 'Submission rate', acceptance_rate: 'Acceptance rate', converted_to_deals: 'Became deals', returning_customers: 'Returning customers', portal_customers: 'Customers using the portal'}[k] || k;
+      },
+      async loadCxRequests(offset = 0) {
+        const businessId = this.businessId;
+        if (!businessId) return;
+        const params = {offset};
+        if (this.cxReqStatus) params.status = this.cxReqStatus;
+        if (this.cxReqKind) params.kind = this.cxReqKind;
+        if (this.cxReqQ.trim()) params.q = this.cxReqQ.trim();
+        try {
+          const res = await axios.get(this.wsUrl('customer-requests/'), {params});
+          if (businessId !== this.businessId) return;
+          const prev = offset && this.cxReq ? this.cxReq.results : [];
+          this.cxReq = {...res.data, results: [...prev, ...res.data.results]};
+        } catch (err) { this.cxFail(err, 'Could not load customer requests.'); }
+      },
+      async cxOpenRequest(r) {
+        this.cxNote = ''; this.cxResponse = '';
+        try { this.cxOpenReq = (await axios.get(this.wsUrl(`customer-requests/${r.id}/`))).data; }
+        catch (err) { this.cxFail(err, 'Could not open that request.'); }
+      },
+      async cxTransition(status) {
+        if (this.cxBusy || !this.cxOpenReq) return;
+        if (status === 'ACCEPTED' && !window.confirm('Accept this request? The customer will be told it is accepted.')) return;
+        this.cxBusy = true;
+        const body = {note: this.cxNote.trim()};
+        if (status) { body.status = status; if (this.cxResponse.trim()) body.response_note = this.cxResponse.trim(); }
+        try {
+          this.cxOpenReq = (await axios.patch(this.wsUrl(`customer-requests/${this.cxOpenReq.id}/`), body)).data;
+          this.cxNote = ''; this.cxResponse = '';
+          this.cxOk(status ? `Marked ${this.cxStatusName(status).toLowerCase()}.` : 'Note saved.');
+          this.loadCxRequests();
+        } catch (err) { this.cxFail(err, 'Could not update the request.'); }
+        finally { this.cxBusy = false; }
+      },
+      cxStatusName(s) { return (this.cxStatuses.find(x => x[0] === s) || [s, s])[1]; },
+      cxStatusClass(s) { return {REQUESTED: 'lg-badge-accent', UNDER_REVIEW: 'lg-badge-warning', ACCEPTED: 'lg-badge-success', DECLINED: 'lg-badge-danger'}[s] || 'lg-badge-neutral'; },
+      cxActionLabel(s) { return {UNDER_REVIEW: 'Mark under review', ACCEPTED: 'Accept', DECLINED: 'Decline', CANCELLED: 'Cancel', CLOSED: 'Close', REQUESTED: 'Reopen'}[s] || s; },
+      cxEventLabel(e) { return {REQUEST_RECEIVED: 'Request received', REQUEST_UPDATED: 'Status update', REQUEST_ACCEPTED: 'Accepted', REQUEST_DECLINED: 'Declined', REQUEST_CANCELLED: 'Cancelled', STAFF_REPLY: 'Reply'}[e] || e; },
+      cxGoConversation(id) { this.page = 'inbox'; this.$nextTick(() => this.openInboxConversation(id)); },
       chFail(err, fallback) { this.chError = true; this.chFieldErrors = err.response?.data?.fields || {}; this.chMessage = this.extractApiError(err.response?.data, fallback); },
       chOk(message) { this.chError = false; this.chFieldErrors = {}; this.chMessage = message; },
       chStateLabel(s) {
@@ -7814,7 +8273,7 @@
       // WordPress connect, a shared conversation link) intentionally still
       // override this when present, since those reflect where the user
       // should land right now, not where they happened to leave off.
-      const validPages = ['home','performance','pipeline','knowledge','chatbot','install','settings','billing','leads','campaigns','meetings','agents','setup','requests','customers','sales','follow_ups','inbox','channels'];
+      const validPages = ['home','performance','pipeline','knowledge','chatbot','install','settings','billing','leads','campaigns','meetings','agents','setup','requests','customers','sales','follow_ups','inbox','channels','customer_page','customer_requests'];
       if (validPages.includes(params.get('page'))) this.page = params.get('page');
       // Approval notifications link to ?business=…&page=settings&settings=actions.
       if (this.page === 'settings' && ['actions', 'ai'].includes(params.get('settings'))) {
