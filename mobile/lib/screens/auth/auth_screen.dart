@@ -8,6 +8,7 @@ import '../../services/session.dart';
 import '../../services/social_auth.dart';
 import '../../theme.dart';
 import '../../widgets/brand_logo.dart';
+import '../customer/customer_screens.dart';
 import 'terms_screen.dart';
 
 const _background = Color(0xFF090C10);
@@ -654,6 +655,24 @@ class _AuthScreenState extends State<AuthScreen> {
                         onPressed: _busy ? null : () => _switch(_Mode.signIn),
                         child: const Text('Back to sign in'),
                       ),
+                    if (_mode == _Mode.signIn && !_requires2fa) ...[
+                      const SizedBox(height: 8),
+                      // Customers of a business use its page without a
+                      // LeadGenius account (docs/CUSTOMER_EXPERIENCE.md §12).
+                      TextButton.icon(
+                        key: const Key('customer-mode'),
+                        onPressed: _busy
+                            ? null
+                            : () => Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  builder: (_) => const CustomerEntryScreen(),
+                                ),
+                              ),
+                        style: TextButton.styleFrom(foregroundColor: _muted),
+                        icon: const Icon(Icons.storefront_outlined, size: 18),
+                        label: const Text('Customer of a business? Open its page'),
+                      ),
+                    ],
                   ],
                 ),
               ),
