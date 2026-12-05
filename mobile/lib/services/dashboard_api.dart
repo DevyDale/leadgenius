@@ -12,8 +12,10 @@ import 'navigation.dart';
 import 'crm_models.dart';
 import 'customer_models.dart';
 import 'platform_models.dart';
+import 'inbox_models.dart';
 
 export 'crm_models.dart';
+export 'inbox_models.dart';
 export 'customer_models.dart';
 export 'platform_models.dart';
 import 'session.dart';
@@ -2394,6 +2396,49 @@ class DashboardApi {
     }
     return res.body.isEmpty ? const {} : _json(res);
   }
+
+  // ── Unified inbox (LeadGenius 3.0 Phase 4) ──
+  Future<InboxPage> inbox(int businessId,
+          {String status = 'OPEN', String channel = '', String assignee = '', bool unread = false, String q = '', int offset = 0}) async =>
+      InboxPage.fromJson(await _send('GET', '${_biz(businessId)}/inbox/${_qs({
+        'status': status, 'channel': channel, 'assignee': assignee, 'unread': unread ? '1' : '', 'q': q,
+        'offset': offset > 0 ? '$offset' : '',
+      })}', 'Could not load the inbox.'));
+
+  Future<InboxConversation> inboxConversation(int businessId, int conversationId) async =>
+      InboxConversation.fromJson(await _send('GET', '${_biz(businessId)}/inbox/$conversationId/?mark_read=1', 'Could not load the conversation.'));
+
+  Future<InboxConversation> updateInboxConversation(int businessId, int conversationId, Map<String, Object?> changes) async =>
+      InboxConversation.fromJson(await _send('PATCH', '${_biz(businessId)}/inbox/$conversationId/', 'Could not save that change.', body: changes));
+
+  Future<InboxConversation> takeOverConversation(int businessId, int conversationId) async =>
+      InboxConversation.fromJson(await _send('POST', '${_biz(businessId)}/inbox/$conversationId/takeover/', 'Could not take over.', body: const {}));
+
+  Future<InboxConversation> releaseConversation(int businessId, int conversationId) async =>
+      InboxConversation.fromJson(await _send('POST', '${_biz(businessId)}/inbox/$conversationId/release/', 'Could not hand it back.', body: const {}));
+
+  Future<void> inboxReply(int businessId, int conversationId, String message, {bool close = false}) =>
+      _send('POST', '${_biz(businessId)}/inbox/$conversationId/reply/', 'Your reply was not sent.',
+          body: {'message': message, 'resolve': close}, ok: {201});
+
+  Future<void> inboxTemplateReply(int businessId, int conversationId, String name, List<String> parameters) =>
+      _send('POST', '${_biz(businessId)}/inbox/$conversationId/reply/', 'The template was not sent.',
+          body: {'template': {'name': name, 'parameters': parameters}}, ok: {201});
+
+  Future<void> addConversationNote(int businessId, int conversationId, String text) =>
+      _send('POST', '${_biz(businessId)}/inbox/$conversationId/notes/', 'Could not add the note.', body: {'text': text}, ok: {201});
+
+  Future<void> retryMessage(int businessId, int messageId) =>
+      _send('POST', '${_biz(businessId)}/inbox/messages/$messageId/retry/', 'Could not send it again.', body: const {});
+
+  Future<List<Assignee>> inboxAssignees(int businessId) async {
+    final res = await http.get(_u('${_biz(businessId)}/inbox/assignees/'), headers: await _headers());
+    if (res.statusCode != 200) _throwFor(res, 'Could not load the team.');
+    return (jsonDecode(res.body) as List).whereType<Map>().map((e) => Assignee.fromJson(e.cast<String, dynamic>())).toList();
+  }
+
+  Future<ChannelOverview> channelOverview(int businessId) async =>
+      ChannelOverview.fromJson(await _send('GET', '${_biz(businessId)}/channels/', 'Could not load channels.'));
 
   Future<Workspace> workspace(int businessId) async =>
       Workspace.fromJson(await _send('GET', '${_biz(businessId)}/workspace/', 'Could not load your workspace.'));

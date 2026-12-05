@@ -105,12 +105,14 @@ class Workspace {
   final int onboardingDone, onboardingTotal;
   final bool onboardingCompleted;
   final int? billedLocationsUsed;
+  final int userId;
 
   Workspace.fromJson(Map<String, dynamic> j)
     : businessId = _i((j['business'] as Map?)?['id']),
       businessName = _s((j['business'] as Map?)?['name']),
       industry = _s((j['business'] as Map?)?['industry']),
       role = _s(j['role']),
+      userId = _i((j['user'] as Map?)?['id']),
       planId = _s((j['plan'] as Map?)?['id']),
       planLabel = _s((j['plan'] as Map?)?['label']),
       canManage = j['can_manage'] == true,

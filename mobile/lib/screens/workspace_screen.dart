@@ -1,3 +1,4 @@
+import 'inbox_screen.dart';
 import 'package:leadgenius_mobile/widgets/app_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
@@ -105,6 +106,22 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               title: title,
               locations: ws.locations,
             ),
+          ),
+        ),
+      );
+    }
+    if (ws.shows('inbox')) {
+      add(
+        _WorkspaceTile(
+          icon: Icons.inbox_rounded,
+          title: ws.label('inbox', 'Inbox'),
+          description:
+              'Website chat, email, WhatsApp, Instagram, Messenger and SMS conversations in one place.',
+          detail: 'Reply, take over from the AI, assign',
+          color: LGColors.cyan,
+          onTap: () => _push(
+            context,
+            InboxScreen(businessId: businessId, userId: ws.userId, canManage: ws.canManage),
           ),
         ),
       );
