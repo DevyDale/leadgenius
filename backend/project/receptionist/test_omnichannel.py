@@ -1200,3 +1200,11 @@ class CapabilityTests(ChannelTestCase):
         self.assertEqual(cap.status, 'partial')
         self.assertIn('own provider account', cap.note)
         self.assertTrue(entitlements.evaluate(self.business, 'communication_integrations').allowed)
+
+    def test_channel_settings_appear_in_navigation_for_owners_only(self):
+        owner = self.api(self.owner).get(self.url('workspace/')).json()
+        member = self.api(self.member).get(self.url('workspace/')).json()
+        self.assertIn('channels', owner['navigation']['items'])
+        self.assertIn('inbox', member['navigation']['items'])
+        self.assertNotIn('channels', member['navigation']['items'])
+        self.assertEqual(member['user'], {'id': self.member.pk})

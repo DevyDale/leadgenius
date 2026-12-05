@@ -181,6 +181,7 @@ class PlatformActions:
             'business': {'id': business.pk, 'name': business.name, 'industry': business.industry or 'general',
                          'status': business.status},
             'role': scope.role,
+            'user': {'id': request.user.pk},
             'can_manage': scope.is_manager_role,
             'plan': self._plan_payload(business),
             'scope': {'restricted': not scope.unrestricted,

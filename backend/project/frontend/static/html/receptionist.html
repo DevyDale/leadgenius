@@ -725,6 +725,30 @@
 .lg-cu-pager{display:flex;gap:10px;align-items:center;justify-content:center;flex-wrap:wrap}
 .lg-cu-tl{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--border)}.lg-cu-tl>i{color:var(--text-muted);margin-top:3px;width:16px}
 @media (max-width:480px){.lg-cu-dupe{grid-template-columns:1fr}.lg-cu-row-meta{align-items:flex-start}}
+/* Phase 4: unified inbox and channels */
+.lg-ib{display:grid;grid-template-columns:minmax(280px,360px) 1fr;gap:16px;align-items:start}
+.lg-ib-list{max-height:calc(100vh - 220px);overflow-y:auto}
+.lg-ib-row{display:flex;gap:10px;width:100%;text-align:left;padding:10px 8px;border-top:1px solid var(--border);background:none;color:inherit;cursor:pointer;border-radius:8px;align-items:flex-start}
+.lg-ib-row:hover,.lg-ib-row:focus-visible{background:var(--surface-2,rgba(255,255,255,.04))}.lg-ib-row-active{background:var(--surface-2,rgba(6,182,212,.08));outline:1px solid var(--accent)}
+.lg-ib-row-unread strong{color:var(--accent)}.lg-ib-row-main{min-width:0;flex:1}.lg-ib-row-top{display:flex;justify-content:space-between;gap:8px}.lg-ib-row-top small{color:var(--text-muted);white-space:nowrap}
+.lg-ib-row-badges{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}.lg-ib-row-badges .lg-badge{font-size:11px;padding:1px 8px}
+.lg-ib-ellipsis{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.lg-ib-ch{width:18px;text-align:center;margin-top:3px;color:var(--text-muted)}
+.lg-ib-dot{width:8px;height:8px;border-radius:50%;background:var(--accent);margin-top:6px;flex:none}
+.lg-ib-back{display:none;margin-bottom:8px}.lg-ib-empty{min-height:200px;display:flex;align-items:center;justify-content:center}
+.lg-ib-body{display:grid;grid-template-columns:1fr minmax(220px,280px);gap:16px;margin-top:12px}
+.lg-ib-thread{min-width:0}.lg-ib-messages{max-height:calc(100vh - 420px);min-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:4px}
+.lg-ib-msg{display:flex}.lg-ib-msg-visitor{justify-content:flex-start}.lg-ib-msg-assistant,.lg-ib-msg-staff{justify-content:flex-end}
+.lg-ib-bubble{max-width:85%;border:1px solid var(--border);border-radius:12px;padding:8px 12px;overflow-wrap:anywhere}
+.lg-ib-msg-staff .lg-ib-bubble{background:rgba(6,182,212,.12)}.lg-ib-msg-assistant .lg-ib-bubble{background:var(--surface-2,rgba(255,255,255,.04))}
+.lg-ib-meta{display:block;color:var(--text-muted);font-size:11px;margin-bottom:2px}.lg-ib-text{white-space:pre-wrap;font-size:14px}
+.lg-ib-files{display:flex;flex-direction:column;gap:2px;margin-top:4px}.lg-ib-status{margin-top:4px;color:var(--text-muted)}
+.lg-ib-side{display:flex;flex-direction:column;gap:12px;min-width:0}.lg-ib-panel{border:1px solid var(--border);border-radius:12px;padding:10px;overflow-wrap:anywhere}
+.lg-ib-panel .lg-h3{margin-bottom:6px}.lg-ib-note{border-top:1px solid var(--border);padding:6px 0}.lg-ib-facts{list-style:disc;padding-left:16px}
+.lg-ib-table{width:100%;border-collapse:collapse}.lg-ib-table th,.lg-ib-table td{text-align:left;padding:6px 4px;border-top:1px solid var(--border)}.lg-ib-table thead th{color:var(--text-muted);font-weight:600;font-size:12px}
+.lg-ch-row{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-top:1px solid var(--border);flex-wrap:wrap}.lg-ch-main{flex:1 1 260px;min-width:0;overflow-wrap:anywhere}
+.lg-ch-hours{display:flex;flex-direction:column;gap:6px}
+@media (max-width:1100px){.lg-ib-body{grid-template-columns:1fr}.lg-ib-messages{max-height:60vh}}
+@media (max-width:820px){.lg-ib{grid-template-columns:1fr}.lg-ib-has-open .lg-ib-list,.lg-ib .lg-ib-empty{display:none}.lg-ib-back{display:inline-flex}.lg-ib-list{max-height:none}.lg-ib-table{display:block;overflow-x:auto}}
 /* Phase 2: sales and follow-ups */
 .lg-sl-tabs{display:flex;gap:6px;flex-wrap:wrap}.lg-sl-tabs button[aria-pressed="true"]{background:var(--accent);color:#fff}
 .lg-sl-board{display:flex;gap:12px;overflow-x:auto;padding-bottom:8px;scroll-snap-type:x proximity}
@@ -844,6 +868,7 @@
       </div>
       <nav class="flex-1 flex flex-col gap-1">
         <button @click="page='home'" class="lg-nav-link" :class="page==='home' ? 'active' : ''"><i class="fas fa-house"></i> Home</button>
+        <button v-if="ws && navShows('inbox')" @click="page='inbox'" class="lg-nav-link" :class="page==='inbox' ? 'active' : ''"><i class="fas fa-inbox"></i> Inbox<span v-if="ibData && ibData.waiting" class="lg-badge lg-badge-danger" style="margin-left:auto" :aria-label="ibData.waiting + ' waiting'">{{ ibData.waiting }}</span></button>
         <button v-if="navShows('reports')" @click="page='performance'" class="lg-nav-link" :class="page==='performance' ? 'active' : ''"><i class="fas fa-chart-line"></i><span>Business performance</span></button>
         <button v-if="navShows('leads')" @click="page='pipeline'" class="lg-nav-link" :class="page==='pipeline' ? 'active' : ''"><i class="fas fa-diagram-project"></i> {{ navLabel('leads', 'Lead') === 'Leads' ? 'Lead Pipeline' : navLabel('leads', 'Leads') }}</button>
         <button v-if="ws && navShows('customers')" @click="page='customers'" class="lg-nav-link" :class="page==='customers' ? 'active' : ''"><i class="fas fa-users"></i> {{ navLabel('customers', 'Customers') }}</button>
@@ -862,6 +887,7 @@
         <button v-if="navShows('ai_agents')" @click="page='agents'" class="lg-nav-link" :class="page==='agents' ? 'active' : ''"><i class="fas fa-user-astronaut"></i> AI Agents</button>
         <button v-if="navShows('business_setup')" @click="page='setup'" class="lg-nav-link" :class="page==='setup' ? 'active' : ''"><i class="fas fa-store"></i> Business setup</button>
         <button v-if="navShows('install')" @click="page='install'" class="lg-nav-link" :class="page==='install' ? 'active' : ''"><i class="fas fa-code"></i> Install</button>
+        <button v-if="ws && navShows('channels')" @click="page='channels'" class="lg-nav-link" :class="page==='channels' ? 'active' : ''"><i class="fas fa-plug"></i> Channels</button>
       </nav>
       <div class="flex flex-col gap-2">
         <button @click="page='settings'" class="lg-nav-btn-success" :class="page==='settings' ? 'active' : ''"><i class="fas fa-gear"></i> Settings</button>
@@ -1836,6 +1862,326 @@
         </div>
 
         <!-- ==================== FOLLOW-UPS (LeadGenius 3.0 Phase 2) ==================== -->
+        <div v-if="page === 'inbox'" class="space-y-5 lg-page lg-page-inbox">
+          <p v-if="!currentBusiness" class="lg-card text-sm">Add a business first.</p>
+          <template v-else>
+          <div class="lg-section-toolbar">
+            <div class="lg-sl-tabs" role="group" aria-label="Inbox view">
+              <button class="lg-btn lg-btn-secondary" :aria-pressed="ibTab === 'conversations' ? 'true' : 'false'" @click="ibTab = 'conversations'; loadInbox()"><i class="fas fa-inbox"></i> Conversations</button>
+              <button class="lg-btn lg-btn-secondary" :aria-pressed="ibTab === 'analytics' ? 'true' : 'false'" @click="ibTab = 'analytics'; loadCommAnalytics()"><i class="fas fa-chart-simple"></i> Analytics</button>
+            </div>
+            <button v-if="navShows('channels')" class="lg-btn lg-btn-ghost" @click="page = 'channels'"><i class="fas fa-plug"></i> Manage channels</button>
+          </div>
+          <p v-if="ibMessage" class="text-sm" role="status" :style="ibError ? 'color:var(--danger)' : 'color:var(--success)'">{{ ibMessage }}</p>
+          <p v-if="ibChannels && ibChannels.channels && ibChannels.channels.some(c => c.status === 'ERROR')" class="lg-card text-sm" role="alert" style="border-color:var(--danger)"><i class="fas fa-triangle-exclamation" style="color:var(--danger)"></i> A connected channel has a problem, so messages on it may not arrive or send.<button v-if="navShows('channels')" class="lg-link-btn" style="margin-left:6px" @click="page = 'channels'">Check channels</button></p>
+
+          <div v-if="ibTab === 'conversations'" class="lg-ib" :class="{'lg-ib-has-open': ibConv}">
+            <section class="lg-card lg-ib-list" aria-label="Conversations">
+              <div class="lg-section-toolbar">
+                <h3 class="lg-h2"><i class="fas fa-inbox"></i> Inbox</h3>
+                <small v-if="ibData" style="color:var(--text-muted)">{{ ibData.waiting }} waiting · {{ ibData.mine }} assigned to you</small>
+              </div>
+              <form class="lg-cu-filters mt-3" @submit.prevent="ibOffset = 0; loadInbox()" role="search">
+                <input v-model="ibFilter.q" class="lg-input" placeholder="Search name, email, number or subject" aria-label="Search conversations">
+                <button class="lg-btn lg-btn-secondary" aria-label="Search"><i class="fas fa-magnifying-glass"></i></button>
+              </form>
+              <div class="lg-cu-filters mt-2">
+                <select v-model="ibFilter.status" class="lg-select" aria-label="Status" @change="ibOffset = 0; loadInbox()"><option value="OPEN">Open</option><option value="WAITING">Waiting for the team</option><option value="ACTIVE">AI answering</option><option value="ESCALATED">With the team</option><option value="CLOSED">Closed</option><option value="ALL">All</option></select>
+                <select v-model="ibFilter.channel" class="lg-select" aria-label="Channel" @change="ibOffset = 0; loadInbox()"><option value="">All channels</option><option v-for="t in CH_TYPE_ORDER" :key="t" :value="t">{{ CH_TYPES[t].label }}</option></select>
+                <select v-model="ibFilter.assignee" class="lg-select" aria-label="Assigned to" @change="ibOffset = 0; loadInbox()"><option value="">Anyone</option><option value="me">Assigned to me</option><option value="none">Unassigned</option><option v-for="m in ibAssignees" :key="m.id" :value="m.id">{{ m.name }}</option></select>
+                <select v-model="ibFilter.priority" class="lg-select" aria-label="Priority" @change="ibOffset = 0; loadInbox()"><option value="">Any priority</option><option value="URGENT">Urgent</option><option value="HIGH">High</option><option value="NORMAL">Normal</option><option value="LOW">Low</option></select>
+                <select v-if="ws && ws.locations && ws.locations.length > 1" v-model="ibFilter.location" class="lg-select" aria-label="Location" @change="ibOffset = 0; loadInbox()"><option value="">All locations</option><option v-for="l in ws.locations" :key="l.id" :value="l.id">{{ l.name }}</option></select>
+                <select v-if="ws && ws.departments && ws.departments.length" v-model="ibFilter.department" class="lg-select" aria-label="Department" @change="ibOffset = 0; loadInbox()"><option value="">All departments</option><option v-for="d in ws.departments" :key="d.id" :value="d.id">{{ d.name }}</option></select>
+                <label class="lg-ag-check"><input type="checkbox" v-model="ibFilter.unread" @change="ibOffset = 0; loadInbox()"> <span>Unread only</span></label>
+              </div>
+              <p v-if="ibLoading && !ibData" class="text-sm mt-3" style="color:var(--text-muted)">Loading…</p>
+              <p v-if="ibData && !ibData.results.length" class="text-sm mt-3" style="color:var(--text-muted)">No conversations match. New messages from your website chat and connected channels arrive here.</p>
+              <button v-for="c in (ibData ? ibData.results : [])" :key="c.id" class="lg-ib-row" :class="{'lg-ib-row-active': ibConv && ibConv.id === c.id, 'lg-ib-row-unread': c.unread}" @click="openInboxConversation(c.id)" :aria-label="(c.unread ? 'Unread. ' : '') + c.display_name + ' on ' + chLabel(c.channel_type)">
+                <i :class="chIcon(c.channel_type)" class="lg-ib-ch" :title="chLabel(c.channel_type)" aria-hidden="true"></i>
+                <span class="lg-ib-row-main">
+                  <span class="lg-ib-row-top"><strong>{{ c.display_name }}</strong><small>{{ ibWhen(c.last_message.at || c.last_activity) }}</small></span>
+                  <small v-if="c.subject" class="block lg-ib-ellipsis">{{ c.subject }}</small>
+                  <small class="block lg-ib-ellipsis" style="color:var(--text-muted)"><template v-if="c.last_message.role === 'STAFF'">You: </template><template v-else-if="c.last_message.role === 'ASSISTANT'">AI: </template>{{ c.last_message.text }}</small>
+                  <span class="lg-ib-row-badges">
+                    <span v-if="c.waiting" class="lg-badge lg-badge-danger">Waiting</span>
+                    <span v-else-if="c.status === 'ESCALATED'" class="lg-badge lg-badge-warning">With {{ c.handled_by ? c.handled_by.name : 'the team' }}</span>
+                    <span v-else-if="c.status === 'CLOSED'" class="lg-badge lg-badge-neutral">Closed</span>
+                    <span v-if="['HIGH','URGENT'].includes(c.priority)" class="lg-badge" :class="c.priority === 'URGENT' ? 'lg-badge-danger' : 'lg-badge-warning'">{{ c.priority === 'URGENT' ? 'Urgent' : 'High' }}</span>
+                    <span v-if="c.assigned_to" class="lg-badge lg-badge-neutral"><i class="fas fa-user" aria-hidden="true"></i>&nbsp;{{ c.assigned_to.name }}</span>
+                    <span v-if="c.location" class="lg-badge lg-badge-neutral">{{ c.location.name }}</span>
+                  </span>
+                </span>
+                <span v-if="c.unread" class="lg-ib-dot" aria-hidden="true"></span>
+              </button>
+              <div v-if="ibData && ibData.next_offset !== null" class="lg-cu-pager mt-3"><button class="lg-btn lg-btn-secondary" :disabled="ibLoading" @click="loadInbox(true)">Load more</button></div>
+            </section>
+
+            <section v-if="ibConv" class="lg-card lg-ib-detail" aria-label="Conversation">
+              <button class="lg-link-btn lg-ib-back" @click="ibConv = null; ibConvId = null"><i class="fas fa-arrow-left"></i> All conversations</button>
+              <div class="lg-section-toolbar">
+                <div style="min-width:0">
+                  <h3 class="lg-h2" style="overflow-wrap:anywhere">{{ ibConv.customer ? ibConv.customer.name : (ibConv.contact_name || ibConv.contact_address || 'Website visitor') }}</h3>
+                  <small style="color:var(--text-muted)"><i :class="chIcon(ibConv.channel_type)" aria-hidden="true"></i> {{ chLabel(ibConv.channel_type) }}<template v-if="ibConv.contact_address"> · {{ ibConv.contact_address }}</template><template v-if="ibConv.location"> · {{ ibConv.location.name }}</template><template v-if="ibConv.department"> · {{ ibConv.department.name }}</template></small>
+                  <p v-if="ibConv.subject" class="text-sm mt-1"><strong>{{ ibConv.subject }}</strong></p>
+                </div>
+                <div class="lg-cu-item-actions">
+                  <button v-if="!ibConv.handled_by || ibConv.handled_by.id !== ibMe" class="lg-btn lg-btn-primary" :disabled="ibBusy || ibConv.status === 'CLOSED'" @click="ibTakeOver()"><i class="fas fa-hand"></i> Take over</button>
+                  <button v-if="ibConv.handled_by && (ibConv.handled_by.id === ibMe || (ws && ws.can_manage))" class="lg-btn lg-btn-secondary" :disabled="ibBusy" @click="ibRelease()"><i class="fas fa-robot"></i> Hand back to AI</button>
+                  <button v-if="ibConv.status !== 'CLOSED'" class="lg-btn lg-btn-ghost" :disabled="ibBusy" @click="ibPatch({status: 'CLOSED'})">Close</button>
+                  <button v-else class="lg-btn lg-btn-ghost" :disabled="ibBusy" @click="ibPatch({status: 'ESCALATED'})">Reopen</button>
+                </div>
+              </div>
+              <p class="text-sm mt-2" role="status">
+                <span v-if="ibConv.status === 'CLOSED'" class="lg-badge lg-badge-neutral">Closed</span>
+                <span v-else-if="ibConv.handled_by" class="lg-badge lg-badge-warning">{{ ibConv.handled_by.id === ibMe ? 'You are handling this' : ibConv.handled_by.name + ' is handling this' }} · AI replies paused</span>
+                <span v-else-if="ibConv.status === 'ESCALATED'" class="lg-badge lg-badge-danger">Waiting for your team · AI replies paused</span>
+                <span v-else class="lg-badge lg-badge-success">AI is answering</span>
+              </p>
+              <div class="lg-cu-filters mt-2">
+                <label class="text-sm" for="ib-assign">Assigned to</label>
+                <select id="ib-assign" class="lg-select" :value="ibConv.assigned_to ? ibConv.assigned_to.id : ''" :disabled="ibBusy" @change="ibPatch({assigned_to: $event.target.value ? Number($event.target.value) : null})"><option value="">Nobody</option><option v-for="m in ibAssignees" :key="m.id" :value="m.id">{{ m.name }}</option></select>
+                <label class="text-sm" for="ib-prio">Priority</label>
+                <select id="ib-prio" class="lg-select" :value="ibConv.priority" :disabled="ibBusy" @change="ibPatch({priority: $event.target.value})"><option value="LOW">Low</option><option value="NORMAL">Normal</option><option value="HIGH">High</option><option value="URGENT">Urgent</option></select>
+              </div>
+
+              <div class="lg-ib-body">
+                <div class="lg-ib-thread">
+                  <div class="lg-ib-messages" ref="ibMessages" aria-live="polite">
+                    <div v-for="m in ibConv.messages" :key="m.id" class="lg-ib-msg" :class="'lg-ib-msg-' + m.role.toLowerCase()">
+                      <div class="lg-ib-bubble">
+                        <small class="lg-ib-meta">{{ m.role === 'VISITOR' ? (ibConv.contact_name || 'Customer') : m.role === 'STAFF' ? (m.sender || 'Team') : 'AI' + (m.agent ? ' · ' + m.agent : '') }}<template v-if="m.channel_type && m.channel_type !== ibConv.channel_type"> · <i :class="chIcon(m.channel_type)" aria-hidden="true"></i> {{ chLabel(m.channel_type) }}</template> · {{ ibWhen(m.created_at) }}</small>
+                        <strong v-if="m.subject && m.role === 'VISITOR'" class="block text-sm">{{ m.subject }}</strong>
+                        <p class="lg-ib-text">{{ m.text }}</p>
+                        <div v-if="m.attachments && m.attachments.length" class="lg-ib-files">
+                          <template v-for="a in m.attachments" :key="a.id">
+                            <button v-if="a.status === 'STORED'" class="lg-link-btn" @click="ibDownload(a)"><i class="fas fa-paperclip"></i> {{ a.filename }} ({{ ibSize(a.size) }})</button>
+                            <span v-else class="text-xs" style="color:var(--text-muted)"><i class="fas fa-ban"></i> {{ a.filename }}: {{ a.reject_reason || (a.status === 'PENDING' ? 'still downloading' : 'not kept') }}</span>
+                          </template>
+                        </div>
+                        <small v-if="m.role === 'VISITOR' && m.sender_authenticated === false" class="block text-xs" style="color:var(--warning)"><i class="fas fa-shield-halved"></i> The sender's email could not be authenticated (SPF/DKIM). Be careful with requests to change details.</small>
+                        <small v-if="m.auto" class="block text-xs" style="color:var(--text-muted)">Automatic message ({{ m.auto === 'after_hours' ? 'after hours' : m.auto }})</small>
+                        <small v-if="m.delivery_status" class="block text-xs lg-ib-status" :style="['FAILED','UNKNOWN'].includes(m.delivery_status) ? 'color:var(--danger)' : ''">
+                          <i :class="ibStatusIcon(m.delivery_status)" aria-hidden="true"></i> {{ ibStatusLabel(m.delivery_status) }}<template v-if="m.delivery_error"> · {{ m.delivery_error }}</template>
+                          <button v-if="['FAILED','UNKNOWN'].includes(m.delivery_status) && (m.role === 'STAFF' || (ws && ws.can_manage))" class="lg-link-btn" style="margin-left:6px" :disabled="ibBusy" @click="ibRetry(m)">Send again</button>
+                        </small>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div class="lg-ib-reply mt-3" v-if="ibConv.reply">
+                    <p v-if="ibConv.status === 'CLOSED'" class="text-xs" style="color:var(--text-muted)">Replying reopens this conversation.</p>
+                    <template v-if="ibConv.reply.can_reply">
+                      <p class="text-xs" style="color:var(--text-muted)">Replying as you on {{ ibConv.reply.channel_name || chLabel(ibConv.reply.channel_type) }}<template v-if="ibConv.reply.to"> to {{ ibConv.reply.to }}</template>. Replying takes the conversation over from the AI.<template v-if="ibConv.reply.window_closes_at"> You can reply freely until {{ ibWhen(ibConv.reply.window_closes_at, true) }}.</template></p>
+                      <label class="lg-label sr-only" for="ib-reply-text">Your reply</label>
+                      <textarea id="ib-reply-text" v-model="ibReply" class="lg-textarea" rows="3" :maxlength="ibConv.reply.max_length || 4000" placeholder="Write a reply…" @keydown.ctrl.enter="ibSend(false)" @keydown.meta.enter="ibSend(false)"></textarea>
+                      <div v-if="ibConv.reply.attachments" class="lg-cu-inline mt-2">
+                        <label class="lg-btn lg-btn-ghost" style="cursor:pointer"><i class="fas fa-paperclip"></i> Attach files<input type="file" multiple class="sr-only" @change="ibFiles = Array.from($event.target.files).slice(0, 5)" accept="image/jpeg,image/png,image/gif,image/webp,application/pdf,text/plain,text/csv,audio/*,video/mp4,.docx,.xlsx"></label>
+                        <small v-for="f in ibFiles" :key="f.name" class="text-xs">{{ f.name }}</small>
+                        <button v-if="ibFiles.length" type="button" class="lg-link-btn" @click="ibFiles = []">Remove files</button>
+                      </div>
+                      <div class="lg-cu-form-actions mt-2">
+                        <button class="lg-btn lg-btn-primary" :disabled="ibBusy || !ibReply.trim()" @click="ibSend(false)"><i class="fas fa-paper-plane"></i> Send</button>
+                        <button class="lg-btn lg-btn-secondary" :disabled="ibBusy || !ibReply.trim()" @click="ibSend(true)">Send and close</button>
+                      </div>
+                    </template>
+                    <template v-else>
+                      <p class="text-sm" role="note"><i class="fas fa-circle-info"></i> {{ ibConv.reply.message || 'You cannot reply on this channel right now.' }}</p>
+                      <template v-if="ibConv.reply.templates && ibConv.reply.templates.length">
+                        <p class="text-xs mt-2" style="color:var(--text-muted)">You can still send one of your approved templates.</p>
+                        <div class="lg-cu-inline mt-2">
+                          <select v-model="ibTemplate" class="lg-select" aria-label="Template"><option value="">Choose a template</option><option v-for="t in ibConv.reply.templates" :key="t.name || t" :value="t.name || t">{{ t.name || t }}</option></select>
+                          <input v-model="ibTemplateParams" class="lg-input" placeholder="Values, separated by |" aria-label="Template values">
+                          <button class="lg-btn lg-btn-primary" :disabled="ibBusy || !ibTemplate" @click="ibSendTemplate()">Send template</button>
+                        </div>
+                      </template>
+                    </template>
+                  </div>
+                </div>
+
+                <aside class="lg-ib-side" aria-label="Customer and history">
+                  <section class="lg-ib-panel">
+                    <h4 class="lg-h3">Customer</h4>
+                    <template v-if="ibConv.customer">
+                      <button class="lg-link-btn" @click="page = 'customers'; $nextTick(() => openCustomer(ibConv.customer.id))"><strong>{{ ibConv.customer.name }}</strong></button>
+                      <div v-for="ct in ibConv.customer.contacts" :key="'c' + ct.id" class="text-xs">{{ ct.value }} <span class="lg-badge" :class="ct.verified ? 'lg-badge-success' : 'lg-badge-neutral'">{{ ct.verified ? 'Verified' : 'Not verified' }}</span></div>
+                      <div v-if="ibConv.customer.identities && ibConv.customer.identities.length" class="text-xs mt-1" style="color:var(--text-muted)">Also reached on: <span v-for="i in ibConv.customer.identities" :key="i.channel_type + i.address"><i :class="chIcon(i.channel_type)" aria-hidden="true"></i> {{ i.address }}{{ i.verified ? ' ✓' : '' }} </span></div>
+                      <div v-if="ibConv.customer.consent && ibConv.customer.consent.length" class="text-xs mt-1"><span v-for="c in ibConv.customer.consent" :key="c.channel + c.purpose" class="lg-badge" :class="c.status === 'OPTED_OUT' ? 'lg-badge-danger' : 'lg-badge-neutral'" style="margin:2px">{{ c.channel }} {{ c.purpose.toLowerCase() }}: {{ c.status === 'OPTED_OUT' ? 'opted out' : c.status.toLowerCase().replace('_', ' ') }}</span></div>
+                      <ul v-if="ibConv.customer.facts && ibConv.customer.facts.length" class="text-xs mt-2 lg-ib-facts"><li v-for="f in ibConv.customer.facts" :key="f.id">{{ f.fact }}<template v-if="!f.is_fact"> <em style="color:var(--text-muted)">(unconfirmed)</em></template></li></ul>
+                    </template>
+                    <p v-else class="text-xs" style="color:var(--text-muted)">Not linked to a customer profile yet.</p>
+                    <form v-if="ws && ws.can_manage && ibConv.channel_type !== 'WEBSITE' && ibConv.contact_address" class="lg-cu-inline mt-2" @submit.prevent="ibLink()">
+                      <input v-model="ibLinkCustomer" class="lg-input lg-input-sm" inputmode="numeric" placeholder="Customer number" aria-label="Link to customer number">
+                      <button class="lg-link-btn" :disabled="ibBusy || !ibLinkCustomer">Link to existing customer</button>
+                    </form>
+                  </section>
+                  <section v-if="ibConv.leads.length || ibConv.deals.length || ibConv.follow_ups.length" class="lg-ib-panel">
+                    <h4 class="lg-h3">Leads, deals and follow-ups</h4>
+                    <div v-for="l in ibConv.leads" :key="'l' + l.id" class="text-xs">Lead: {{ l.name || 'Unnamed' }} · {{ l.status.toLowerCase() }}</div>
+                    <div v-for="d in ibConv.deals" :key="'d' + d.id" class="text-xs"><button class="lg-link-btn" @click="page = 'sales'; $nextTick(() => openDeal(d.id))">Deal: {{ d.title }}</button> · {{ d.stage }}<template v-if="d.estimated_value"> · {{ d.currency }} {{ Number(d.estimated_value).toLocaleString() }}</template></div>
+                    <div v-for="f in ibConv.follow_ups" :key="'f' + f.id" class="text-xs">Follow-up: {{ f.title }} · due {{ ibWhen(f.due_at, true) }}</div>
+                  </section>
+                  <section class="lg-ib-panel">
+                    <h4 class="lg-h3">Team notes</h4>
+                    <p class="text-xs" style="color:var(--text-muted)">Only your team sees these.</p>
+                    <div v-for="n in ibConv.notes" :key="'n' + n.id" class="text-xs lg-ib-note"><strong>{{ n.author ? n.author.name : 'Someone' }}</strong> · {{ ibWhen(n.created_at) }}<br>{{ n.text }}</div>
+                    <form class="lg-cu-inline mt-2" @submit.prevent="ibAddNote()"><input v-model="ibNote" class="lg-input" maxlength="2000" placeholder="Add a note" aria-label="New team note"><button class="lg-btn lg-btn-secondary" :disabled="ibBusy || !ibNote.trim()">Add</button></form>
+                  </section>
+                  <section v-if="ibConv.history.length" class="lg-ib-panel">
+                    <h4 class="lg-h3">History</h4>
+                    <div v-for="(h, i) in ibConv.history" :key="'h' + i" class="text-xs">{{ ibHistory(h) }} · {{ ibWhen(h.created_at) }}</div>
+                  </section>
+                  <section v-if="ibConv.ai" class="lg-ib-panel">
+                    <h4 class="lg-h3">AI activity</h4>
+                    <div v-for="h in ibConv.ai.handovers" :key="'ho' + h.created_at" class="text-xs">{{ h.from_agent }} → {{ h.to_agent }} ({{ h.reason }}) · {{ ibWhen(h.created_at) }}</div>
+                    <div v-for="t in ibConv.ai.turns" :key="'t' + t.id" class="text-xs">{{ t.agent }} · {{ t.intent || 'no intent' }} · {{ t.outcome }}<template v-if="t.tools && t.tools.length"> · {{ t.tools.map(x => x.tool).join(', ') }}</template></div>
+                    <p v-if="!ibConv.ai.turns.length && !ibConv.ai.handovers.length" class="text-xs" style="color:var(--text-muted)">No AI activity recorded.</p>
+                  </section>
+                </aside>
+              </div>
+            </section>
+            <section v-else class="lg-card lg-ib-empty"><p class="text-sm" style="color:var(--text-muted)"><i class="fas fa-comments"></i> Choose a conversation to read it and reply.</p></section>
+          </div>
+
+          <div v-if="ibTab === 'analytics'" class="space-y-5">
+            <section class="lg-card">
+              <div class="lg-section-toolbar">
+                <h3 class="lg-h2"><i class="fas fa-chart-simple"></i> Communication analytics</h3>
+                <div class="lg-cu-filters">
+                  <select v-model="caFilter.days" class="lg-select" aria-label="Period" @change="loadCommAnalytics()"><option :value="7">Last 7 days</option><option :value="30">Last 30 days</option><option :value="90">Last 90 days</option></select>
+                  <select v-model="caFilter.channel" class="lg-select" aria-label="Channel" @change="loadCommAnalytics()"><option value="">All channels</option><option v-for="t in CH_TYPE_ORDER" :key="t" :value="t">{{ CH_TYPES[t].label }}</option></select>
+                  <select v-if="ws && ws.locations && ws.locations.length > 1" v-model="caFilter.location" class="lg-select" aria-label="Location" @change="loadCommAnalytics()"><option value="">All locations</option><option v-for="l in ws.locations" :key="l.id" :value="l.id">{{ l.name }}</option></select>
+                </div>
+              </div>
+              <p v-if="!caData" class="text-sm mt-3" style="color:var(--text-muted)">Loading…</p>
+              <template v-else>
+                <div class="lg-sl-kpis mt-3">
+                  <div class="lg-sl-kpi"><strong>{{ caData.conversations.total }}</strong><small>Conversations</small></div>
+                  <div class="lg-sl-kpi"><strong>{{ caDuration(caData.first_response.any.median_seconds) }}</strong><small>Median first reply (AI or team)</small></div>
+                  <div class="lg-sl-kpi"><strong>{{ caDuration(caData.first_response.team.median_seconds) }}</strong><small>Median first reply from the team</small></div>
+                  <div class="lg-sl-kpi"><strong>{{ caData.unanswered_now }}</strong><small>Waiting for a reply now</small></div>
+                  <div class="lg-sl-kpi"><strong>{{ caData.human_handoffs }}</strong><small>Handed to the team</small></div>
+                  <div class="lg-sl-kpi"><strong>{{ caData.ai_assisted_conversations }}</strong><small>AI-assisted</small></div>
+                  <div class="lg-sl-kpi"><strong>{{ caData.team_handled_conversations }}</strong><small>Team replied</small></div>
+                  <div class="lg-sl-kpi"><strong>{{ caData.engagement.customer_continued }}</strong><small>Customer wrote more than once</small></div>
+                </div>
+                <div class="lg-cu-grid mt-4">
+                  <div>
+                    <h4 class="lg-h3">By channel</h4>
+                    <table class="lg-ib-table text-sm"><thead><tr><th scope="col">Channel</th><th scope="col">Conversations</th><th scope="col">Received</th><th scope="col">Sent by AI</th><th scope="col">Sent by team</th></tr></thead>
+                      <tbody><tr v-for="t in caChannels" :key="t"><th scope="row"><i :class="chIcon(t)" aria-hidden="true"></i> {{ chLabel(t) }}</th><td>{{ caData.conversations.by_channel[t] || 0 }}</td><td>{{ caData.messages.incoming[t] || 0 }}</td><td>{{ (caData.messages.outgoing[t] || {}).ai || 0 }}</td><td>{{ (caData.messages.outgoing[t] || {}).team || 0 }}</td></tr>
+                      <tr v-if="!caChannels.length"><td colspan="5" style="color:var(--text-muted)">No conversations in this period.</td></tr></tbody></table>
+                  </div>
+                  <div>
+                    <h4 class="lg-h3">Delivery</h4>
+                    <table class="lg-ib-table text-sm"><thead><tr><th scope="col">Channel</th><th scope="col">Confirmed by provider</th><th scope="col">Accepted only</th><th scope="col">Failed</th><th scope="col">Unknown</th><th scope="col">Not sent</th></tr></thead>
+                      <tbody><tr v-for="d in caData.delivery" :key="d.channel_type"><th scope="row">{{ chLabel(d.channel_type) }}</th><td>{{ d.provider_confirmed }}</td><td>{{ d.accepted_not_confirmed }}</td><td>{{ d.failed }}</td><td>{{ d.unknown }}</td><td>{{ d.not_sent }}</td></tr>
+                      <tr v-if="!caData.delivery.length"><td colspan="6" style="color:var(--text-muted)">No messages sent through a provider in this period.</td></tr></tbody></table>
+                  </div>
+                </div>
+                <ul class="text-xs mt-4" style="color:var(--text-muted);list-style:disc;padding-left:18px"><li v-for="l in caData.limitations" :key="l">{{ l }}</li><li v-if="caData.first_response.sampled">Response times use the most recent conversations only.</li><li>Period: {{ caData.period.label }}. {{ caData.engagement.definition }}</li></ul>
+              </template>
+            </section>
+          </div>
+          </template>
+        </div>
+
+        <div v-if="page === 'channels'" class="space-y-5 lg-page lg-page-channels">
+          <p v-if="!currentBusiness" class="lg-card text-sm">Add a business first.</p>
+          <template v-else>
+          <p v-if="chMessage" class="text-sm" role="status" :style="chError ? 'color:var(--danger)' : 'color:var(--success)'">{{ chMessage }}</p>
+          <section class="lg-card">
+            <div class="lg-section-toolbar">
+              <div><h3 class="lg-h2"><i class="fas fa-plug"></i> Channels</h3>
+                <p class="text-sm mt-2" style="color:var(--text-muted)">Each channel uses your own provider account. A channel only shows as <strong>working</strong> after a real message has been received and sent on it.</p></div>
+              <div class="lg-ag-toolbar"><button v-if="chData && chData.can_manage" class="lg-btn lg-btn-primary" @click="chConnecting = chConnecting ? null : ''"><i class="fas fa-plus"></i> Connect a channel</button></div>
+            </div>
+            <p v-if="!chData" class="text-sm mt-3" style="color:var(--text-muted)">Loading…</p>
+
+            <div v-if="chConnecting !== null && chData" class="lg-ib-panel mt-3">
+              <h4 class="lg-h3">Connect a channel</h4>
+              <div class="lg-sl-tabs mt-2" role="group" aria-label="Provider">
+                <button v-for="p in chData.providers" :key="p.provider" class="lg-btn lg-btn-secondary" :aria-pressed="chConnecting === p.provider ? 'true' : 'false'" @click="chStartConnect(p)"><i :class="chIcon(p.channel_type)" aria-hidden="true"></i> {{ p.label }}</button>
+              </div>
+              <form v-if="chProvider" class="mt-3" @submit.prevent="chCreate()">
+                <p class="text-sm"><strong>What you need</strong></p>
+                <ul class="text-xs" style="list-style:disc;padding-left:18px;color:var(--text-muted)"><li v-for="r in chProvider.requirements" :key="r">{{ r }}</li></ul>
+                <a v-if="chProvider.docs_url" :href="chProvider.docs_url" target="_blank" rel="noopener noreferrer" class="text-xs lg-link-btn">Provider documentation <i class="fas fa-arrow-up-right-from-square"></i></a>
+                <div class="lg-cu-form mt-3">
+                  <div v-for="f in chProvider.config_fields" :key="f.name"><label class="lg-label" :for="'chc-' + f.name">{{ f.label }}{{ f.required ? '' : ' (optional)' }}</label><input :id="'chc-' + f.name" v-model="chForm.config[f.name]" class="lg-input" autocomplete="off"><small v-if="f.help" class="block text-xs" style="color:var(--text-muted)">{{ f.help }}</small><small v-if="chFieldErrors[f.name]" class="lg-field-error">{{ chFieldErrors[f.name] }}</small></div>
+                  <div v-for="f in chProvider.secret_fields" :key="f.name"><label class="lg-label" :for="'chs-' + f.name">{{ f.label }}{{ f.required ? '' : ' (optional)' }}</label><input :id="'chs-' + f.name" v-model="chForm.secrets[f.name]" type="password" class="lg-input" autocomplete="new-password"><small v-if="f.help" class="block text-xs" style="color:var(--text-muted)">{{ f.help }}</small><small v-if="chFieldErrors[f.name]" class="lg-field-error">{{ chFieldErrors[f.name] }}</small></div>
+                </div>
+                <p class="text-xs mt-2" style="color:var(--text-muted)"><i class="fas fa-lock"></i> Keys are encrypted when saved and are never shown again, here or anywhere else.</p>
+                <div class="lg-cu-form-actions mt-3"><button class="lg-btn lg-btn-primary" :disabled="chBusy">Save and test connection</button><button type="button" class="lg-btn lg-btn-ghost" @click="chConnecting = null; chProvider = null">Cancel</button></div>
+              </form>
+            </div>
+
+            <template v-if="chData">
+              <div class="lg-ch-row mt-3">
+                <i :class="chIcon('WEBSITE')" class="lg-ib-ch" aria-hidden="true"></i>
+                <div class="lg-ch-main"><strong>Website chat</strong> <span class="lg-badge" :class="chData.website.status === 'CONNECTED' ? 'lg-badge-success' : 'lg-badge-neutral'">{{ chData.website.status === 'CONNECTED' ? 'Live' : 'Not live' }}</span><small class="block" style="color:var(--text-muted)">{{ chData.website.status_detail }} Built in.</small></div>
+                <button class="lg-btn lg-btn-ghost" @click="page = 'install'">Website chat settings</button>
+              </div>
+              <div v-for="c in chData.channels" :key="c.id" class="lg-ch-row">
+                <i :class="chIcon(c.channel_type)" class="lg-ib-ch" aria-hidden="true"></i>
+                <div class="lg-ch-main">
+                  <strong>{{ c.name }}</strong> <span class="lg-badge" :class="chStateClass(c.integration)">{{ chStateLabel(c.integration) }}</span>
+                  <small class="block" style="color:var(--text-muted)">{{ c.provider_label }}<template v-if="c.config && (c.config.inbound_address || c.config.phone_number || c.config.page_id || c.config.instagram_account_id || c.config.phone_number_id)"> · {{ c.config.inbound_address || c.config.phone_number || c.config.page_id || c.config.instagram_account_id || c.config.phone_number_id }}</template><template v-if="c.location"> · {{ c.location.name }}</template><template v-if="c.department"> · {{ c.department.name }}</template> · AI replies {{ c.ai_enabled ? 'on' : 'off' }}</small>
+                  <small v-if="c.health && c.health.detail" class="block text-xs" :style="c.health.ok ? 'color:var(--text-muted)' : 'color:var(--danger)'">{{ c.health.detail }}<template v-if="c.health.checked_at"> (checked {{ ibWhen(c.health.checked_at) }})</template></small>
+                  <small class="block text-xs" style="color:var(--text-muted)">Last received {{ c.last_inbound_at ? ibWhen(c.last_inbound_at) : 'never' }} · last sent {{ c.last_outbound_at ? ibWhen(c.last_outbound_at) : 'never' }}</small>
+                  <div v-if="chOpen === c.id && chData.can_manage" class="lg-ib-panel mt-2">
+                    <p class="text-sm"><strong>Webhook addresses</strong> <small style="color:var(--text-muted)">Paste these into the provider's settings.</small></p>
+                    <div v-for="(url, key) in c.webhooks" :key="key" class="lg-cu-inline mt-1"><small class="text-xs" style="min-width:70px">{{ key === 'main' ? 'Webhook' : key }}</small><input class="lg-input lg-input-sm" :value="url" readonly style="max-width:none;flex:1" :aria-label="key + ' webhook address'"><button class="lg-link-btn" @click="chCopy(url)">Copy</button></div>
+                    <div v-if="c.config && c.config.verify_token" class="lg-cu-inline mt-1"><small class="text-xs" style="min-width:70px">Verify token</small><input class="lg-input lg-input-sm" :value="c.config.verify_token" readonly style="max-width:none;flex:1" aria-label="Verify token"><button class="lg-link-btn" @click="chCopy(c.config.verify_token)">Copy</button></div>
+                    <p class="text-xs mt-2" style="color:var(--text-muted)">Keys stored: {{ c.secrets_stored.length ? c.secrets_stored.join(', ') : 'none' }}</p>
+                    <div class="lg-cu-form mt-3">
+                      <div><label class="lg-label" :for="'chn-' + c.id">Name</label><input :id="'chn-' + c.id" v-model="chEdit.name" class="lg-input"></div>
+                      <div v-if="ws && ws.locations && ws.locations.length > 1"><label class="lg-label" :for="'chl-' + c.id">Location for new conversations</label><select :id="'chl-' + c.id" v-model="chEdit.location" class="lg-select"><option value="">None</option><option v-for="l in ws.locations" :key="l.id" :value="l.id">{{ l.name }}</option></select></div>
+                      <div v-if="ws && ws.departments && ws.departments.length"><label class="lg-label" :for="'chd-' + c.id">Department</label><select :id="'chd-' + c.id" v-model="chEdit.department" class="lg-select"><option value="">None</option><option v-for="d in ws.departments" :key="d.id" :value="d.id">{{ d.name }}</option></select></div>
+                      <div><label class="lg-label" :for="'cha-' + c.id">Assign new conversations to</label><select :id="'cha-' + c.id" v-model="chEdit.default_assignee" class="lg-select"><option value="">Nobody</option><option v-for="m in ibAssignees" :key="m.id" :value="m.id">{{ m.name }}</option></select></div>
+                      <div><label class="lg-ag-check"><input type="checkbox" v-model="chEdit.ai_enabled"> <span>AI replies on this channel</span></label></div>
+                    </div>
+                    <details class="mt-3"><summary class="text-sm" style="cursor:pointer">Replace keys</summary>
+                      <div class="lg-cu-form mt-2"><div v-for="f in (chProviderFor(c) || {}).secret_fields || []" :key="f.name"><label class="lg-label" :for="'chr-' + c.id + f.name">{{ f.label }}</label><input :id="'chr-' + c.id + f.name" v-model="chEdit.secrets[f.name]" type="password" class="lg-input" autocomplete="new-password" placeholder="Leave empty to keep"></div></div>
+                    </details>
+                    <div class="lg-cu-form-actions mt-3"><button class="lg-btn lg-btn-primary" :disabled="chBusy" @click="chSave(c)">Save</button><button class="lg-btn lg-btn-ghost" @click="chOpen = null">Close</button></div>
+                  </div>
+                </div>
+                <div v-if="chData.can_manage" class="lg-cu-item-actions">
+                  <button v-if="c.status !== 'DISABLED'" class="lg-btn lg-btn-secondary" :disabled="chBusy" @click="chTest(c)">Test</button>
+                  <button class="lg-btn lg-btn-ghost" @click="chOpenEdit(c)">Settings</button>
+                  <button v-if="c.status !== 'DISABLED'" class="lg-btn lg-btn-ghost" :disabled="chBusy" @click="chDisconnect(c)">Disconnect</button>
+                </div>
+              </div>
+              <p v-if="!chData.channels.length" class="text-sm mt-3" style="color:var(--text-muted)">No other channels yet. Connect email first: it is the simplest to set up and test.</p>
+            </template>
+          </section>
+
+          <section v-if="chSettings" class="lg-card">
+            <h3 class="lg-h2"><i class="fas fa-clock"></i> Hours and routing</h3>
+            <p class="text-sm mt-2" style="color:var(--text-muted)">Used for email, WhatsApp, Instagram, Messenger and SMS. Leave every day empty to treat the business as always open.</p>
+            <div class="lg-ch-hours mt-3">
+              <div v-for="d in CH_DAYS" :key="d[0]" class="lg-cu-inline">
+                <span class="text-sm" style="min-width:90px">{{ d[1] }}</span>
+                <label class="lg-ag-check"><input type="checkbox" v-model="chHours[d[0]].open" :disabled="!chData || !chData.can_manage"> <span>Open</span></label>
+                <template v-if="chHours[d[0]].open"><input v-model="chHours[d[0]].from" type="time" class="lg-input lg-input-sm" :aria-label="d[1] + ' opens'" :disabled="!chData || !chData.can_manage"><span>to</span><input v-model="chHours[d[0]].to" type="time" class="lg-input lg-input-sm" :aria-label="d[1] + ' closes'" :disabled="!chData || !chData.can_manage"></template>
+              </div>
+            </div>
+            <small v-if="chFieldErrors.business_hours" class="lg-field-error">{{ chFieldErrors.business_hours }}</small>
+            <div class="lg-ch-hours mt-3">
+                <label class="lg-ag-check"><input type="checkbox" v-model="chSettings.ai_outside_hours" :disabled="!chData || !chData.can_manage"> <span>AI may answer outside hours</span></label>
+                <label class="lg-ag-check"><input type="checkbox" v-model="chSettings.continue_across_channels" :disabled="!chData || !chData.can_manage"> <span>Continue a verified customer's conversation across channels (never merges profiles)</span></label>
+                <label class="lg-ag-check"><input type="checkbox" v-model="chSettings.notify_new_conversations" :disabled="!chData || !chData.can_manage"> <span>Notify the team about new conversations</span></label>
+            </div>
+            <div class="lg-cu-form mt-3">
+              <div style="grid-column:1/-1"><label class="lg-label" for="ch-after">Message sent once outside these hours (optional)</label><textarea id="ch-after" v-model="chSettings.after_hours_message" class="lg-textarea" rows="2" maxlength="500" :disabled="!chData || !chData.can_manage" placeholder="Thanks for your message. We're closed now and will reply when we open."></textarea></div>
+              <div v-if="ws && ws.departments && ws.departments.length"><label class="lg-label" for="ch-dd">Default department</label><select id="ch-dd" v-model="chSettings.default_department" class="lg-select" :disabled="!chData || !chData.can_manage"><option :value="null">None</option><option v-for="d in ws.departments" :key="d.id" :value="d.id">{{ d.name }}</option></select></div>
+              <div><label class="lg-label" for="ch-da">Default person</label><select id="ch-da" v-model="chSettings.default_assignee" class="lg-select" :disabled="!chData || !chData.can_manage"><option :value="null">Nobody</option><option v-for="m in ibAssignees" :key="m.id" :value="m.id">{{ m.name }}</option></select></div>
+            </div>
+            <div v-if="chData && chData.can_manage" class="lg-cu-form-actions mt-3"><button class="lg-btn lg-btn-primary" :disabled="chBusy" @click="chSaveSettings()">Save hours and routing</button></div>
+          </section>
+          </template>
+        </div>
+
         <div v-if="page === 'follow_ups'" class="space-y-5 lg-page lg-page-follow-ups">
           <p v-if="!currentBusiness" class="lg-card text-sm">Add a business first.</p>
           <template v-else>
@@ -1989,7 +2335,10 @@
                   <div><strong>{{ ct.value }}</strong> <span class="lg-badge" :class="ct.verified ? 'lg-badge-success' : 'lg-badge-neutral'">{{ ct.verified ? 'Verified' : 'Not verified' }}</span>
                     <p class="text-xs" style="color:var(--text-muted)">{{ ct.kind === 'EMAIL' ? 'Email' : 'Phone' }} · {{ ct.source === 'CONVERSATION' ? 'given in a chat' : ct.source === 'STAFF' ? 'entered by your team' : 'imported' }}<span v-if="ct.verified"> · {{ ct.verification_method }} ({{ ct.verified_by }})</span></p></div>
                   <div class="lg-cu-item-actions">
-                    <template v-if="!ct.verified"><input v-model="cuVerifyMethod[ct.id]" class="lg-input lg-input-sm" placeholder="How did you verify it?" :aria-label="'How ' + ct.value + ' was verified'"><button class="lg-link-btn" :disabled="cuBusy" @click="verifyContact(ct)">Mark verified</button></template>
+                    <template v-if="!ct.verified">
+                      <template v-if="cuCodeFor[ct.id]"><input v-model="cuCodeFor[ct.id].code" class="lg-input lg-input-sm" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code" :aria-label="'Code the customer received at ' + ct.value"><button class="lg-link-btn" :disabled="cuBusy || !/^\d{6}$/.test(cuCodeFor[ct.id].code)" @click="cuConfirmCode(ct)">Check code</button></template>
+                      <button class="lg-link-btn" :disabled="cuBusy" @click="cuStartVerification(ct)" :title="'Send a code to ' + ct.value">{{ cuCodeFor[ct.id] ? 'Send a new code' : 'Send a code' }}</button>
+                      <input v-model="cuVerifyMethod[ct.id]" class="lg-input lg-input-sm" placeholder="Or: how did you verify it?" :aria-label="'How ' + ct.value + ' was verified'"><button class="lg-link-btn" :disabled="cuBusy" @click="verifyContact(ct)">Mark verified</button></template>
                     <button v-if="cuSelected.can_manage" class="lg-link-btn" :disabled="cuBusy" @click="removeContact(ct)">Remove</button>
                   </div>
                 </div>
@@ -3756,7 +4105,7 @@
     data() {
       return {
         page: 'home',
-        pageDescriptions: {customers:'Everyone who has contacted your business, in one place.',sales:'Your deals, pipeline and sales figures from your own records.',follow_ups:'What your team needs to do next, and what is overdue.',performance:'Compare your businesses and find customers who need attention.',pipeline:'Manage enquiries and keep the next follow-up in view.',knowledge:'Manage the website information your bots use automatically.',chatbot:'Set up your bots and test how they answer customers.',install:'Connect your website and manage your receptionist’s availability.',settings:'Manage account security, team access and notifications.',billing:'Your current subscription and available plans.'},
+        pageDescriptions: {inbox:'Every customer conversation, from your website chat and connected channels.',channels:'Connect email, WhatsApp, Instagram, Messenger and SMS, and set your hours.',customers:'Everyone who has contacted your business, in one place.',sales:'Your deals, pipeline and sales figures from your own records.',follow_ups:'What your team needs to do next, and what is overdue.',performance:'Compare your businesses and find customers who need attention.',pipeline:'Manage enquiries and keep the next follow-up in view.',knowledge:'Manage the website information your bots use automatically.',chatbot:'Set up your bots and test how they answer customers.',install:'Connect your website and manage your receptionist’s availability.',settings:'Manage account security, team access and notifications.',billing:'Your current subscription and available plans.'},
         // Milestone 5: agents and business setup
         // Milestone 6: workspace (navigation, plan, capabilities), dashboard, requests, organisation, onboarding
         ws: null, dbWidgets: [], dbLoading: false,
@@ -3775,6 +4124,19 @@
         fuCompleting: null, fuDone: {notes: '', nextTitle: '', nextDue: ''}, fuRescheduling: null, fuNewDue: '',
         fuAlerts: null, fuNavOverdue: 0,
         FU_KINDS: [['CALL', 'Phone call'], ['EMAIL', 'Email'], ['MEETING', 'Meeting'], ['APPOINTMENT', 'Appointment'], ['CHECK_IN', 'Customer check-in'], ['PROPOSAL', 'Proposal follow-up'], ['TASK', 'General task']],
+        ibTab: 'conversations', ibData: null, ibLoading: false, ibMessage: '', ibError: false, ibBusy: false,
+        ibFilter: {status: 'OPEN', channel: '', assignee: '', priority: '', location: '', department: '', q: '', unread: false},
+        ibConv: null, ibConvId: null, ibReply: '', ibFiles: [], ibTemplate: '', ibTemplateParams: '', ibNote: '', ibLinkCustomer: '',
+        ibAssignees: [], ibChannels: null, ibTick: 0,
+        caData: null, caFilter: {days: 30, channel: '', location: ''},
+        chData: null, chSettings: null, chHours: {}, chAlwaysOpen: true, chMessage: '', chError: false, chFieldErrors: {}, chBusy: false,
+        chConnecting: null, chProvider: null, chForm: {config: {}, secrets: {}}, chOpen: null, chEdit: {secrets: {}},
+        cuCodeFor: {},
+        CH_TYPES: {WEBSITE: {label: 'Website chat', icon: 'fas fa-globe'}, EMAIL: {label: 'Email', icon: 'fas fa-envelope'},
+                   WHATSAPP: {label: 'WhatsApp', icon: 'fab fa-whatsapp'}, INSTAGRAM: {label: 'Instagram', icon: 'fab fa-instagram'},
+                   MESSENGER: {label: 'Messenger', icon: 'fab fa-facebook-messenger'}, SMS: {label: 'SMS', icon: 'fas fa-comment-sms'}},
+        CH_TYPE_ORDER: ['WEBSITE', 'EMAIL', 'WHATSAPP', 'INSTAGRAM', 'MESSENGER', 'SMS'],
+        CH_DAYS: [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']],
         FU_VIEWS: [['overdue', 'Overdue'], ['today', 'Due today'], ['upcoming', 'Upcoming'], ['open', 'All open'], ['completed', 'Completed']],
         cuMessage: '', cuError: false, cuFieldErrors: {}, cuNew: {name: '', email: '', phone: ''},
         cuContact: {kind: 'EMAIL', value: ''}, cuVerifyMethod: {}, cuMemory: {key: '', fact: '', kind: 'STATED'},
@@ -3794,7 +4156,7 @@
         pageTitles: {
           home: 'Home', performance: 'Business performance', pipeline: 'Lead Pipeline', knowledge: 'Knowledge Bases',
           chatbot: 'Chatbot Manager', install: 'Connect Website', settings: 'Settings',
-          billing: 'Billing', leads: 'Leads', campaigns: 'Campaigns', meetings: 'Meetings', agents: 'AI Agents', setup: 'Business setup', requests: 'Requests', customers: 'Customers', sales: 'Sales', follow_ups: 'Follow-ups',
+          billing: 'Billing', leads: 'Leads', campaigns: 'Campaigns', meetings: 'Meetings', agents: 'AI Agents', setup: 'Business setup', requests: 'Requests', customers: 'Customers', sales: 'Sales', follow_ups: 'Follow-ups', inbox: 'Inbox', channels: 'Channels',
         },
         pipelineColumns: ['NEW', 'CONTACTED', 'QUALIFIED', 'BOOKED', 'WON', 'LOST'],
         leads: [],
@@ -4043,6 +4405,8 @@
       };
     },
     computed: {
+      ibMe() { return this.ws && this.ws.user ? this.ws.user.id : null; },
+      caChannels() { if (!this.caData) return []; return this.CH_TYPE_ORDER.filter(t => this.caData.conversations.by_channel[t] || this.caData.messages.incoming[t] || this.caData.messages.outgoing[t]); },
       settingsTabs() {
         const tabs = [{id:'security',label:'Security',icon:'fa-shield-halved'},{id:'notifications',label:'Notifications',icon:'fa-bell'},{id:'ai',label:'AI providers',icon:'fa-microchip'},{id:'actions',label:'AI actions',icon:'fa-wand-magic-sparkles'},{id:'sessions',label:'Sessions',icon:'fa-desktop'},{id:'team',label:'Team',icon:'fa-users'}];
         // Organisation tabs come from the server's navigation (plan, role, what is in use).
@@ -4368,6 +4732,8 @@
         if (p === 'customers') { this.cuSelected = null; this.cuMessage = ''; this.loadCustomers(); }
         if (p === 'sales') { this.slMessage = ''; this.loadSales(); }
         if (p === 'follow_ups') { this.fuMessage = ''; this.loadFollowUps(); this.loadAlerts(); }
+        if (p === 'inbox') { this.ibMessage = ''; this.loadInbox(); this.loadInboxSupport(); if (this.ibTab === 'analytics') this.loadCommAnalytics(); }
+        if (p === 'channels') { this.chMessage = ''; this.chData = null; this.loadChannelsPage(); }
         if (p === 'setup') this.loadOnboarding();
         if (['home','performance'].includes(p)) this.loadOverview();
         if (p === 'home') this.loadQuickActions();
@@ -4753,6 +5119,11 @@
         if (this.page === 'customers') this.$nextTick(() => this.loadCustomers());
         if (this.page === 'sales') this.$nextTick(() => { this.slDeal = null; this.slOverview = null; this.loadSales(); });
         if (this.page === 'follow_ups') this.$nextTick(() => { this.loadFollowUps(); this.loadAlerts(); });
+        this.ibData = null; this.ibConv = null; this.ibConvId = null; this.ibAssignees = []; this.ibChannels = null; this.caData = null; this.ibMessage = '';
+        this.chData = null; this.chSettings = null; this.chMessage = ''; this.chOpen = null; this.chConnecting = null; this.chProvider = null; this.cuCodeFor = {};
+        this.$nextTick(() => this.loadInbox(false, true));
+        if (this.page === 'inbox') this.$nextTick(() => { this.loadInboxSupport(); if (this.ibTab === 'analytics') this.loadCommAnalytics(); });
+        if (this.page === 'channels') this.$nextTick(() => this.loadChannelsPage());
         if (this.page === 'setup') this.$nextTick(() => this.loadOnboarding());
         if (this.page === 'settings' && ['locations', 'departments', 'access'].includes(this.settingsCategory)) this.$nextTick(() => this.loadOrganisation(this.settingsCategory));
         if (this.page === 'agents') this.$nextTick(() => this.loadAgents());
@@ -5924,7 +6295,7 @@
           if (businessId !== this.businessId) return;
           this.ws = res.data;
           this.pageTitles.requests = this.navLabel('requests', 'Requests');
-          const pageNav = {performance: 'reports', pipeline: 'leads', requests: 'requests', customers: 'customers', sales: 'sales', follow_ups: 'follow_ups', leads: 'outbound_leads', campaigns: 'campaigns', meetings: 'meetings', knowledge: 'knowledge', chatbot: 'chatbots', agents: 'ai_agents', setup: 'business_setup', install: 'install'};
+          const pageNav = {performance: 'reports', pipeline: 'leads', requests: 'requests', customers: 'customers', sales: 'sales', follow_ups: 'follow_ups', inbox: 'inbox', channels: 'channels', leads: 'outbound_leads', campaigns: 'campaigns', meetings: 'meetings', knowledge: 'knowledge', chatbot: 'chatbots', agents: 'ai_agents', setup: 'business_setup', install: 'install'};
           if (pageNav[this.page] && !this.navShows(pageNav[this.page])) this.page = 'home';
           if (['locations', 'departments', 'access'].includes(this.settingsCategory) && !this.settingsTabs.some(t => t.id === this.settingsCategory)) this.settingsCategory = 'security';
         } catch (err) {
@@ -5955,7 +6326,7 @@
       openWidget(w) {
         const pages = {leads: 'pipeline', inbox: 'pipeline', reports: 'performance', knowledge: 'knowledge', requests: 'requests', sales: 'sales', follow_ups: 'follow_ups'};
         if (w.link === 'approvals') return this.openActionsSettings();
-        if (w.link === 'inbox') return this.openNotifications();
+        if (w.link === 'inbox') { if (this.ws && this.navShows('inbox')) { this.ibFilter.status = 'WAITING'; this.page = 'inbox'; return; } return this.openNotifications(); }
         if (pages[w.link]) this.page = pages[w.link];
       },
       // ── Sales and follow-ups (LeadGenius 3.0 Phase 2) ──
@@ -6163,6 +6534,263 @@
       fuWhen(iso) { return iso ? new Date(iso).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}) : ''; },
       fuIso(local) { return local ? new Date(local).toISOString() : ''; },
       fuLocal(iso) { const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16); },
+      // ── Unified inbox and channels (LeadGenius 3.0 Phase 4) ──
+      chIcon(t) { return (this.CH_TYPES[t] || this.CH_TYPES.WEBSITE).icon; },
+      chLabel(t) { return (this.CH_TYPES[t] || {label: t}).label; },
+      ibWhen(iso, full) {
+        if (!iso) return '';
+        const d = new Date(iso), now = new Date();
+        if (!full && d.toDateString() === now.toDateString()) return d.toLocaleTimeString(undefined, {timeStyle: 'short'});
+        return d.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'});
+      },
+      ibSize(n) { return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; },
+      ibStatusLabel(s) {
+        return {QUEUED: 'Waiting to send', SENDING: 'Sending', SENT: 'Sent (provider accepted it)', DELIVERED: 'Delivered',
+                READ: 'Read', FAILED: 'Not delivered', UNKNOWN: 'Delivery unknown: the provider did not confirm it was sent',
+                CANCELLED: 'Not sent'}[s] || s;
+      },
+      ibStatusIcon(s) {
+        return {QUEUED: 'fas fa-clock', SENDING: 'fas fa-spinner', SENT: 'fas fa-check', DELIVERED: 'fas fa-check-double',
+                READ: 'fas fa-eye', FAILED: 'fas fa-circle-exclamation', UNKNOWN: 'fas fa-circle-question', CANCELLED: 'fas fa-ban'}[s] || 'fas fa-circle';
+      },
+      ibHistory(h) {
+        const who = h.actor ? h.actor.name : 'LeadGenius';
+        const to = h.detail && h.detail.to ? String(h.detail.to).toLowerCase() : '';
+        return {ASSIGNED: `${who} assigned it to ${h.assigned_to ? h.assigned_to.name : 'someone'}`, UNASSIGNED: `${who} removed the assignment`,
+                TAKEN_OVER: `${who} took over from the AI`, RELEASED: `${who} handed it back to the AI`, STATUS: `${who} set it to ${to === 'closed' ? 'closed' : to === 'escalated' ? 'with the team' : to}`,
+                PRIORITY: `${who} set priority to ${to}`, ROUTED: 'Routed automatically', IDENTITY: `${who} linked it to a customer`,
+                CHANNEL_JOINED: `The customer continued here from another channel`}[h.kind] || h.kind;
+      },
+      ibFail(err, fallback) { this.ibError = true; this.ibMessage = this.extractApiError(err.response?.data, fallback); },
+      ibOk(message) { this.ibError = false; this.ibMessage = message; },
+      ibParams() {
+        const p = {status: this.ibFilter.status};
+        for (const k of ['channel', 'assignee', 'priority', 'location', 'department']) if (this.ibFilter[k]) p[k] = this.ibFilter[k];
+        if (this.ibFilter.q.trim()) p.q = this.ibFilter.q.trim();
+        if (this.ibFilter.unread) p.unread = 1;
+        return p;
+      },
+      async loadInbox(more = false, quiet = false) {
+        const businessId = this.businessId;
+        if (!businessId) return;
+        if (!quiet) this.ibLoading = true;
+        try {
+          const params = this.ibParams();
+          if (more && this.ibData) params.offset = this.ibData.next_offset;
+          const res = await axios.get(this.wsUrl('inbox/'), {params});
+          if (businessId !== this.businessId) return;
+          if (more && this.ibData) this.ibData = {...res.data, results: [...this.ibData.results, ...res.data.results]};
+          else if (!(quiet && this.ibData && this.ibData.results.length > res.data.results.length)) this.ibData = res.data;
+          if (!quiet) this.ibMessage = '';
+        } catch (err) { if (!quiet) this.ibFail(err, 'Could not load the inbox.'); }
+        finally { this.ibLoading = false; }
+      },
+      async loadInboxSupport() {
+        const businessId = this.businessId;
+        if (!businessId) return;
+        const [people, channels] = await Promise.all([
+          axios.get(this.wsUrl('inbox/assignees/')).catch(() => null),
+          axios.get(this.wsUrl('channels/')).catch(() => null)]);
+        if (businessId !== this.businessId) return;
+        if (people) this.ibAssignees = people.data;
+        if (channels) this.ibChannels = channels.data;
+      },
+      async openInboxConversation(id, quiet = false) {
+        const businessId = this.businessId;
+        const changed = this.ibConvId !== id;
+        this.ibConvId = id;
+        if (changed) { this.ibReply = ''; this.ibFiles = []; this.ibTemplate = ''; this.ibTemplateParams = ''; this.ibNote = ''; this.ibLinkCustomer = ''; }
+        try {
+          const res = await axios.get(this.wsUrl(`inbox/${id}/`), {params: {mark_read: 1}});
+          if (businessId !== this.businessId || this.ibConvId !== id) return;
+          const grew = !this.ibConv || this.ibConv.id !== id || this.ibConv.messages.length !== res.data.messages.length;
+          this.ibConv = res.data;
+          const row = this.ibData && this.ibData.results.find(r => r.id === id);
+          if (row) row.unread = false;
+          if (grew) this.$nextTick(() => { const el = this.$refs.ibMessages; if (el) el.scrollTop = el.scrollHeight; });
+        } catch (err) {
+          if (!quiet) { this.ibFail(err, 'This conversation is unavailable.'); this.ibConv = null; this.ibConvId = null; }
+        }
+      },
+      async ibAct(fn, ok, fallback) {
+        if (this.ibBusy) return;
+        this.ibBusy = true;
+        try {
+          const res = await fn();
+          if (res && res.data && res.data.messages) this.ibConv = res.data;
+          else if (this.ibConvId) await this.openInboxConversation(this.ibConvId);
+          this.ibOk(ok);
+          this.loadInbox(false, true);
+        } catch (err) { this.ibFail(err, fallback); }
+        finally { this.ibBusy = false; }
+      },
+      ibTakeOver() { return this.ibAct(() => axios.post(this.wsUrl(`inbox/${this.ibConvId}/takeover/`)), 'You are handling this conversation. The AI will not reply.', 'Could not take over.'); },
+      ibRelease() { return this.ibAct(() => axios.post(this.wsUrl(`inbox/${this.ibConvId}/release/`)), 'Handed back to the AI.', 'Could not hand it back.'); },
+      ibPatch(changes) { return this.ibAct(() => axios.patch(this.wsUrl(`inbox/${this.ibConvId}/`), changes), 'Saved.', 'Could not save that change.'); },
+      ibRetry(m) { return this.ibAct(() => axios.post(this.wsUrl(`inbox/messages/${m.id}/retry/`)), 'Queued to send again.', 'Could not send it again.'); },
+      ibLink() { return this.ibAct(() => axios.post(this.wsUrl(`inbox/${this.ibConvId}/link-customer/`), {customer_id: Number(this.ibLinkCustomer)}), 'Linked to that customer.', 'Could not link the conversation.'); },
+      async ibAddNote() {
+        const text = this.ibNote.trim();
+        if (!text) return;
+        await this.ibAct(() => axios.post(this.wsUrl(`inbox/${this.ibConvId}/notes/`), {text}), 'Note added.', 'Could not add the note.');
+        if (!this.ibError) this.ibNote = '';
+      },
+      async ibSend(close) {
+        const text = this.ibReply.trim();
+        if (!text) return;
+        let body;
+        if (this.ibFiles.length) {
+          body = new FormData();
+          body.append('message', text);
+          if (close) body.append('resolve', 'true');
+          this.ibFiles.forEach(f => body.append('attachments', f));
+        } else body = {message: text, resolve: !!close};
+        await this.ibAct(() => axios.post(this.wsUrl(`inbox/${this.ibConvId}/reply/`), body),
+          this.ibConv.channel_type === 'WEBSITE' ? 'Reply sent.' : 'Reply queued. Its delivery status shows under the message.', 'Your reply was not sent.');
+        if (!this.ibError) { this.ibReply = ''; this.ibFiles = []; }
+      },
+      async ibSendTemplate() {
+        const parameters = this.ibTemplateParams.split('|').map(s => s.trim()).filter(Boolean);
+        await this.ibAct(() => axios.post(this.wsUrl(`inbox/${this.ibConvId}/reply/`), {template: {name: this.ibTemplate, parameters}}),
+          'Template queued.', 'The template was not sent.');
+        if (!this.ibError) { this.ibTemplate = ''; this.ibTemplateParams = ''; }
+      },
+      async ibDownload(a) {
+        try {
+          const res = await axios.get(this.wsUrl(`inbox/attachments/${a.id}/`), {responseType: 'blob'});
+          const url = URL.createObjectURL(res.data);
+          const link = document.createElement('a');
+          link.href = url; link.download = a.filename; link.rel = 'noopener';
+          document.body.appendChild(link); link.click(); link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 10000);
+        } catch (err) { this.ibFail(err, 'Could not download that file.'); }
+      },
+      caDuration(s) {
+        if (s === null || s === undefined) return '—';
+        if (s < 90) return `${Math.round(s)} s`;
+        if (s < 5400) return `${Math.round(s / 60)} min`;
+        if (s < 172800) return `${(s / 3600).toFixed(1)} h`;
+        return `${(s / 86400).toFixed(1)} days`;
+      },
+      async loadCommAnalytics() {
+        const businessId = this.businessId;
+        if (!businessId) return;
+        try {
+          const params = {days: this.caFilter.days};
+          if (this.caFilter.channel) params.channel = this.caFilter.channel;
+          if (this.caFilter.location) params.location = this.caFilter.location;
+          const res = await axios.get(this.wsUrl('communication/analytics/'), {params});
+          if (businessId === this.businessId) this.caData = res.data;
+        } catch (err) { this.ibFail(err, 'Could not load communication analytics.'); }
+      },
+      // channels page
+      chFail(err, fallback) { this.chError = true; this.chFieldErrors = err.response?.data?.fields || {}; this.chMessage = this.extractApiError(err.response?.data, fallback); },
+      chOk(message) { this.chError = false; this.chFieldErrors = {}; this.chMessage = message; },
+      chStateLabel(s) {
+        return {messages_verified: 'Working: messages received and sent', connected_untested: 'Connected: no messages yet',
+                awaiting_credentials: 'Awaiting credentials', error: 'Problem', disconnected: 'Disconnected'}[s] || s;
+      },
+      chStateClass(s) { return {messages_verified: 'lg-badge-success', connected_untested: 'lg-badge-accent', error: 'lg-badge-danger', awaiting_credentials: 'lg-badge-warning'}[s] || 'lg-badge-neutral'; },
+      chProviderFor(c) { return this.chData && this.chData.providers.find(p => p.provider === c.provider); },
+      async loadChannelsPage() {
+        const businessId = this.businessId;
+        if (!businessId) return;
+        try {
+          const [channels, settings, people] = await Promise.all([
+            axios.get(this.wsUrl('channels/')), axios.get(this.wsUrl('communication-settings/')),
+            axios.get(this.wsUrl('inbox/assignees/')).catch(() => ({data: []}))]);
+          if (businessId !== this.businessId) return;
+          this.chData = channels.data; this.ibChannels = channels.data; this.ibAssignees = people.data;
+          this.chSettings = settings.data;
+          const hours = settings.data.business_hours || {};
+          this.chHours = Object.fromEntries(this.CH_DAYS.map(([d]) => {
+            const r = (hours[d] || [])[0];
+            return [d, r ? {open: true, from: r[0], to: r[1]} : {open: false, from: '09:00', to: '17:00'}];
+          }));
+          this.chAlwaysOpen = !Object.keys(hours).length;
+        } catch (err) { this.chFail(err, 'Could not load channels.'); }
+      },
+      chStartConnect(p) {
+        this.chConnecting = p.provider; this.chProvider = p; this.chFieldErrors = {};
+        this.chForm = {config: Object.fromEntries(p.config_fields.map(f => [f.name, ''])), secrets: Object.fromEntries(p.secret_fields.map(f => [f.name, '']))};
+      },
+      async chRun(fn, ok, fallback) {
+        if (this.chBusy) return null;
+        this.chBusy = true;
+        try { const res = await fn(); this.chOk(ok(res)); await this.loadChannelsPage(); return res; }
+        catch (err) { this.chFail(err, fallback); return null; }
+        finally { this.chBusy = false; }
+      },
+      async chCreate() {
+        const secrets = Object.fromEntries(Object.entries(this.chForm.secrets).filter(([, v]) => v));
+        const res = await this.chRun(() => axios.post(this.wsUrl('channels/'), {provider: this.chProvider.provider, config: this.chForm.config, secrets, ai_enabled: true}),
+          r => r.data.status === 'CONNECTED' ? 'Connected. The connection test passed; send a real test message to confirm it works end to end.'
+            : r.data.status === 'AWAITING_CREDENTIALS' ? 'Saved. Add the missing keys to finish connecting.'
+            : `Saved, but the connection test failed: ${r.data.health?.detail || 'check the details.'}`,
+          'Could not connect that channel.');
+        if (res) { this.chForm = {config: {}, secrets: {}}; this.chConnecting = null; this.chProvider = null; this.chOpen = res.data.id; this.chOpenEdit(res.data); }
+      },
+      chTest(c) {
+        return this.chRun(() => axios.post(this.wsUrl(`channels/${c.id}/test/`)),
+          r => r.data.health?.ok ? `Connection test passed: ${r.data.health.detail}` : `Connection test failed: ${r.data.health?.detail || 'no details.'}`,
+          'Could not run the test.');
+      },
+      chOpenEdit(c) {
+        this.chOpen = this.chOpen === c.id ? null : c.id;
+        this.chEdit = {name: c.name, ai_enabled: c.ai_enabled, location: c.location ? c.location.id : '', department: c.department ? c.department.id : '',
+                       default_assignee: c.default_assignee ? c.default_assignee.id : '', secrets: {}};
+      },
+      chSave(c) {
+        const body = {name: this.chEdit.name, ai_enabled: this.chEdit.ai_enabled, location: this.chEdit.location || null,
+                      department: this.chEdit.department || null, default_assignee: this.chEdit.default_assignee || null};
+        const secrets = Object.fromEntries(Object.entries(this.chEdit.secrets).filter(([, v]) => v));
+        if (Object.keys(secrets).length) body.secrets = secrets;
+        return this.chRun(() => axios.patch(this.wsUrl(`channels/${c.id}/`), body), () => 'Channel saved.', 'Could not save the channel.');
+      },
+      chDisconnect(c) {
+        if (!confirm(`Disconnect ${c.name}? Its stored keys are deleted. Past conversations stay in the inbox.`)) return null;
+        return this.chRun(() => axios.delete(this.wsUrl(`channels/${c.id}/`)), () => 'Disconnected. The stored keys were deleted.', 'Could not disconnect.');
+      },
+      async chCopy(text) {
+        try { await navigator.clipboard.writeText(text); this.chOk('Copied.'); } catch (e) { this.chFail({}, 'Copy it by selecting the text.'); }
+      },
+      chSaveSettings() {
+        const business_hours = {};
+        for (const [d] of this.CH_DAYS) if (this.chHours[d].open) business_hours[d] = [[this.chHours[d].from, this.chHours[d].to]];
+        const s = this.chSettings;
+        return this.chRun(() => axios.put(this.wsUrl('communication-settings/'), {
+          business_hours, after_hours_message: s.after_hours_message, ai_outside_hours: s.ai_outside_hours,
+          continue_across_channels: s.continue_across_channels, notify_new_conversations: s.notify_new_conversations,
+          default_department: s.default_department, default_assignee: s.default_assignee}), () => 'Hours and routing saved.', 'Could not save hours and routing.');
+      },
+      // contact verification on the customer page
+      async cuStartVerification(ct) {
+        if (this.cuBusy) return;
+        this.cuBusy = true;
+        try {
+          const res = await axios.post(this.cuUrl(`${this.cuSelected.id}/contacts/${ct.id}/verification/`));
+          this.cuCodeFor = {...this.cuCodeFor, [ct.id]: {id: res.data.id, code: ''}};
+          this.cuError = false;
+          this.cuMessage = `A code was sent to ${ct.value} by ${res.data.channel_type === 'EMAIL' ? 'email' : 'SMS'}. Ask the customer to read it to you, or to press the link in the message.`;
+        } catch (err) {
+          this.cuError = true;
+          this.cuMessage = this.extractApiError(err.response?.data, 'The code could not be sent.');
+        } finally { this.cuBusy = false; }
+      },
+      async cuConfirmCode(ct) {
+        const pending = this.cuCodeFor[ct.id];
+        if (!pending || this.cuBusy) return;
+        this.cuBusy = true;
+        try {
+          await axios.post(this.cuUrl(`${this.cuSelected.id}/contacts/${ct.id}/verification/${pending.id}/confirm/`), {code: pending.code});
+          const rest = {...this.cuCodeFor}; delete rest[ct.id]; this.cuCodeFor = rest;
+          this.cuError = false; this.cuMessage = `${ct.value} is verified.`;
+          await this.openCustomer(this.cuSelected.id);
+        } catch (err) {
+          this.cuError = true;
+          this.cuMessage = this.extractApiError(err.response?.data, 'That code could not be checked.');
+        } finally { this.cuBusy = false; }
+      },
       fuFail(err, fallback) {
         this.fuError = true;
         this.fuFieldErrors = err.response?.data?.fields || {};
@@ -7186,7 +7814,7 @@
       // WordPress connect, a shared conversation link) intentionally still
       // override this when present, since those reflect where the user
       // should land right now, not where they happened to leave off.
-      const validPages = ['home','performance','pipeline','knowledge','chatbot','install','settings','billing','leads','campaigns','meetings','agents','setup','requests','customers','sales','follow_ups'];
+      const validPages = ['home','performance','pipeline','knowledge','chatbot','install','settings','billing','leads','campaigns','meetings','agents','setup','requests','customers','sales','follow_ups','inbox','channels'];
       if (validPages.includes(params.get('page'))) this.page = params.get('page');
       // Approval notifications link to ?business=…&page=settings&settings=actions.
       if (this.page === 'settings' && ['actions', 'ai'].includes(params.get('settings'))) {
@@ -7213,6 +7841,11 @@
       setInterval(() => {
         if (this.activeConversationId && !this.sendingReply) this.openConversation(this.activeConversationId).catch(() => {});
         if (this.businessId && this.page === 'home') this.loadSummary().catch(() => {});
+        this.ibTick++;
+        if (this.businessId && this.page === 'inbox' && this.ibTab === 'conversations') {
+          if (this.ibConvId && !this.ibBusy) this.openInboxConversation(this.ibConvId, true);
+          if (this.ibTick % 3 === 0 && !this.ibLoading) this.loadInbox(false, true);
+        } else if (this.businessId && this.ws && this.navShows('inbox') && this.ibTick % 12 === 0) this.loadInbox(false, true);
         if (this.businessId && this.page === 'install' && !this.connectBusy) this.loadWebsiteConnection().catch(() => {});
       }, 5000);
       if (params.get('billing') === 'success' || params.get('billing') === 'cancelled') {

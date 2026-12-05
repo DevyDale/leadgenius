@@ -38,6 +38,7 @@ _ITEMS = (
     ('ai_agents', 'ai', 'AI agents', 'ai_receptionist', 'all'),
     ('chatbots', 'ai', 'Chat bots', 'ai_receptionist', 'all'),
     ('install', 'ai', 'Website chat', 'ai_receptionist', 'all'),
+    ('channels', 'settings', 'Channels', 'communication_integrations', 'managers'),
     ('reports', 'main', 'Reports', 'reports', 'all'),
     ('outbound_leads', 'outbound', 'Prospects', 'outbound_prospecting', 'all'),
     ('campaigns', 'outbound', 'Campaigns', 'outbound_prospecting', 'all'),
