@@ -190,4 +190,5 @@ def sweep():
     for pk in ChatMessage.objects.filter(delivery_status='QUEUED', created_at__lt=now - timedelta(minutes=2),
                                          created_at__gte=now - timedelta(days=2)).values_list('pk', flat=True)[:200]:
         requeued += 1 if tasks.enqueue(tasks.deliver_message, pk) else 0
-    return {'unknown': stale, 'requeued': requeued}
+    from . import attachments
+    return {'unknown': stale, 'requeued': requeued, 'rescanned': attachments.rescan_held()}

@@ -129,7 +129,10 @@ def _complete(verification, user, via):
               else f'Customer confirmed the link sent by {verification.get_channel_type_display().lower()}')
     try:
         with transaction.atomic():
-            customer_identity.verify_contact(verification.contact, user, method)
+            # Phase 5 sign-in codes go to contacts that may already be verified;
+            # their original verification record is kept as it is.
+            if not verification.contact.verified:
+                customer_identity.verify_contact(verification.contact, user, method)
     except customer_identity.IdentityError as exc:
         # Kept open: the team can resolve the duplicate and the customer can try again.
         raise VerificationError(exc.message, exc.code, exc.status)

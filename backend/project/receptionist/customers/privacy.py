@@ -156,6 +156,18 @@ def erase(customer, user):
             row.file.delete(save=False)
     counts['attachments'] = files.delete()[0]
     counts['channel_identities'] = ChannelIdentity.objects.filter(customer=customer).delete()[0]
+    # Phase 5 (docs/CUSTOMER_EXPERIENCE.md §17): requests keep their kind,
+    # status and dates; what the customer typed goes; customer access ends;
+    # notification texts and sign-in codes go.
+    from ..models import ContactVerification, CustomerAccess, CustomerNotification, CustomerRequest, \
+        CustomerRequestEvent
+    reqs = CustomerRequest.objects.filter(customer=customer)
+    counts['requests_anonymised'] = reqs.update(name='', email='', phone='', message='', fields={}, response_note='',
+                                                category='', idempotency_key='')
+    CustomerRequestEvent.objects.filter(request__customer=customer).update(note='')
+    counts['customer_access_revoked'] = CustomerAccess.objects.filter(customer=customer).delete()[0]
+    CustomerNotification.objects.filter(customer=customer).update(title='Update', body='', detail='')
+    ContactVerification.objects.filter(customer=customer).delete()
     customer.display_name, customer.tags, customer.status = '', [], 'ERASED'
     customer.preferred_channel = ''
     customer.save(update_fields=['display_name', 'tags', 'status', 'preferred_channel', 'updated_at'])

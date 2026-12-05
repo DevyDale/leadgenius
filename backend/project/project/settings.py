@@ -625,6 +625,18 @@ CHANNEL_MAX_ATTACHMENT_BYTES = int(os.environ.get("CHANNEL_MAX_ATTACHMENT_BYTES"
 # The public https address providers call (webhook URLs shown to owners and
 # used to check Twilio signatures). Empty = derived from the request.
 PUBLIC_WEBHOOK_BASE_URL = os.environ.get("PUBLIC_WEBHOOK_BASE_URL", "").rstrip("/")
+# Phase 5 (docs/CUSTOMER_EXPERIENCE.md §21): the public https address customer
+# pages are served from, used for links in customer emails/SMS. Empty = links
+# are built from the incoming request (sign-in) or left out (notifications).
+PUBLIC_SITE_URL = os.environ.get("PUBLIC_SITE_URL", "").rstrip("/")
+# Optional malware scanning of uploaded files with a ClamAV daemon (clamd).
+# "none" (default) = files are type-checked only and marked NOT_SCANNED.
+# "clamd" = every file is scanned before it can be downloaded; when the
+# scanner is unreachable files are held (SCAN_PENDING), never treated as safe.
+ATTACHMENT_SCANNER = os.environ.get("ATTACHMENT_SCANNER", "none").lower()
+CLAMD_HOST = os.environ.get("CLAMD_HOST", "clamav")
+CLAMD_PORT = int(os.environ.get("CLAMD_PORT", "3310"))
+CLAMD_TIMEOUT = float(os.environ.get("CLAMD_TIMEOUT", "20"))
 META_GRAPH_VERSION = os.environ.get("META_GRAPH_VERSION", "v25.0")
 # Provider API hosts (overridable so the adapters can be exercised against a
 # local stand-in; never changed in production).

@@ -928,6 +928,14 @@ class PlatformActions:
                 lead.recommended_action = ''
                 fields.append('recommended_action')
             lead.save(update_fields=fields)
+            # Phase 5: the linked customer request follows (the customer sees it).
+            from .experience import requests as customer_requests
+            from .models import CustomerRequest
+            target = {'CONFIRMED': 'ACCEPTED', 'DECLINED': 'DECLINED', 'REQUESTED': 'UNDER_REVIEW'}[new_status]
+            for linked in CustomerRequest.objects.select_for_update().filter(lead=lead).exclude(kind='ENQUIRY'):
+                if linked.status != target and target in customer_requests.STAFF_TRANSITIONS.get(linked.status, ()):
+                    customer_requests.transition(linked, target, user=request.user, actor='STAFF',
+                                                 note=note.strip())
             word = {'CONFIRMED': 'confirmed', 'DECLINED': 'declined', 'REQUESTED': 'reopened'}[new_status]
             LeadNote.objects.create(business=business, lead=lead, author=request.user,
                                     text=(f'{kind.title()} request {word} by {_person(request.user)["name"]}.'

@@ -6,6 +6,7 @@ from django.views.static import serve
 import os
 from accounts import views
 from . import health
+from receptionist import experience_views
 
 urlpatterns = [
     # Admin
@@ -24,7 +25,11 @@ urlpatterns = [
     path('api/auth/', include('accounts.urls')),
     path('api/dale/', include('daleai.urls')),  # Dale AI endpoints
     path('api/receptionist/', include('receptionist.urls')),
-    path('api/channels/', include('receptionist.channel_urls')),  # Phase 4: provider webhooks  # AI receptionist: Businesses, knowledge base, etc.
+    path('api/channels/', include('receptionist.channel_urls')),
+    # Phase 5: public customer pages (docs/CUSTOMER_EXPERIENCE.md)
+    path('api/public/', include('receptionist.experience_urls')),
+    path('b/<slug:slug>/', experience_views.page_shell),
+    re_path(r'^b/(?P<slug>[a-z0-9-]+)/(?P<rest>[a-z0-9/-]*)$', experience_views.page_shell),  # Phase 4: provider webhooks  # AI receptionist: Businesses, knowledge base, etc.
 
     # Root index page (optional if you want / to render index.html via view)
     path('', views.index, name='index'),

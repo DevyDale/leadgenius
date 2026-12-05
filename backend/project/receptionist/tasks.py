@@ -391,3 +391,49 @@ def fetch_channel_attachment(attachment_id):
 def channel_sweep():
     from .messaging import outbound
     return outbound.sweep()
+
+
+# ── Phase 5: customer experience (docs/CUSTOMER_EXPERIENCE.md) ───────────
+
+@shared_task(ignore_result=True)
+def send_customer_sign_in_code(verification_id, portal_url):
+    """Generate and send a customer-portal sign-in code. Runs in the
+    background so the sign-in answer is the same, and as fast, for known and
+    unknown contacts. Only keyed hashes are stored; the code never appears in
+    logs or task results."""
+    import secrets as _secrets
+    from .experience import access
+    from .messaging import credentials, registry, verification
+    from .messaging.base import AmbiguousSend, Outbound, ProviderError
+    from .models import ContactVerification
+    row = (ContactVerification.objects.select_related('business', 'contact', 'channel')
+           .filter(pk=verification_id, purpose='LOGIN', status='PENDING').first())
+    if row is None or row.channel is None or row.channel.status != 'CONNECTED':
+        if row is not None:
+            row.status, row.send_error = 'NOT_SENT', 'No connected channel'
+            row.save(update_fields=['status', 'send_error'])
+        return
+    code, token = f'{_secrets.randbelow(10 ** 6):06d}', _secrets.token_urlsafe(32)
+    row.code_hash, row.token_hash = verification._hash(code), verification._hash(token)
+    row.save(update_fields=['code_hash', 'token_hash'])
+    minutes = int(verification.CODE_TTL.total_seconds() // 60)
+    link = f"{portal_url}{'&' if '?' in portal_url else '?'}signin={token}"
+    email_text, sms_text = access.sign_in_text(row.business, code, link, minutes)
+    is_email = row.channel.channel_type == 'EMAIL'
+    outbound = Outbound(to=row.contact.normalized, text=email_text if is_email else sms_text,
+                        subject=f'Your sign-in code for {row.business.name}' if is_email else '')
+    try:
+        result = registry.get(row.channel.provider).send(row.channel, credentials.read(row.channel), outbound)
+    except (ProviderError, AmbiguousSend) as exc:
+        row.status, row.send_error = 'NOT_SENT', str(getattr(exc, 'message', exc))[:300]
+        row.save(update_fields=['status', 'send_error'])
+        logger.warning('Customer sign-in code %s could not be sent', row.pk)
+        return
+    row.provider_message_id = (result.external_id or '')[:255]
+    row.save(update_fields=['provider_message_id'])
+
+
+@shared_task(ignore_result=True)
+def send_customer_notification(notification_id):
+    from .experience import notifications
+    notifications.deliver(notification_id)

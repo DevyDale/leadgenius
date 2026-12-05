@@ -329,6 +329,10 @@ def create_appointment_request(context, args):
     details = ' — '.join(filter(None, [args.get('service', ''), args['requested_time'], args.get('notes', '')]))
     LeadNote.objects.create(business=context.business, lead=lead, author=context.user,
                             text=f'Appointment requested (not confirmed): {details}'[:2000])
+    # Phase 5: the same request in the customer request queue (status REQUESTED;
+    # only a person can accept it).
+    from ..experience import requests as customer_requests
+    customer_requests.record_from_ai(lead, 'APPOINTMENT', note=f'Requested time: {details}')
     return {'summary': 'Appointment request passed to the team. It is not confirmed until they reply.',
             'data': {'lead_id': lead.pk, 'requested_time': lead.preferred_time, 'confirmed': False}, 'lead': lead}
 

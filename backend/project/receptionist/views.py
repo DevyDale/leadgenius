@@ -63,12 +63,27 @@ def _enforce_connected_origin(request, business):
     if not connection or connection.state != 'CONNECTED':
         return
     supplied_origin = request.headers.get('Origin', '')
+    if supplied_origin and _own_customer_page(request, business, supplied_origin):
+        return
     try:
         matched = supplied_origin and installations.origin(supplied_origin) == installations.origin(connection.site_url)
     except ValidationError:
         matched = False
     if not matched:
         raise PermissionDenied('This chatbot is not enabled for this website.')
+
+
+def _own_customer_page(request, business, supplied_origin):
+    """Phase 5: the business's own LeadGenius-hosted customer page (same
+    origin as this server), published with chat switched on."""
+    try:
+        own = installations.origin(request.build_absolute_uri('/'))
+        if installations.origin(supplied_origin) != own:
+            return False
+    except ValidationError:
+        return False
+    from .models import CustomerExperienceSettings
+    return CustomerExperienceSettings.objects.filter(business=business, published=True, chat_enabled=True).exists()
 
 
 from .installation_views import InstallationActions
@@ -81,6 +96,7 @@ from .platform_views import PlatformActions
 from .customer_views import CustomerActions
 from .crm_views import CrmActions
 from .communication_views import CommunicationActions
+from .experience_views import ExperienceActions
 
 
 # Cooldown between crawl attempts for the same business (in addition to
@@ -143,7 +159,7 @@ class ChatGlobalIPThrottle(SimpleRateThrottle):
         return self.cache_format % {'scope': self.scope, 'ident': self.get_ident(request)}
 
 
-class BusinessViewSet(CommunicationActions, PlatformActions, CustomerActions, CrmActions, InstallationActions, KnowledgeCentreActions, AISettingsActions, ToolActions, AgentActions, viewsets.ModelViewSet):
+class BusinessViewSet(ExperienceActions, CommunicationActions, PlatformActions, CustomerActions, CrmActions, InstallationActions, KnowledgeCentreActions, AISettingsActions, ToolActions, AgentActions, viewsets.ModelViewSet):
     """
     CRUD for Businesses under the authenticated user's Client account(s).
     Phase 1: "an authenticated user creates a Client account, adds

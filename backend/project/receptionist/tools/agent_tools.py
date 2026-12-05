@@ -232,6 +232,11 @@ def create_reservation_request(context, args):
                             text=f"Table request (not confirmed): {args['party_size']} guests, {when}"
                                  f"{' — ' + extra if extra else ''}. Contact: {args['name']}, {args['phone']}"[:2000],
                             execution_id=context._lead_cache.get('execution_id'))
+    # Phase 5: the same request in the customer request queue (status REQUESTED;
+    # only a person can accept it).
+    from ..experience import requests as customer_requests
+    customer_requests.record_from_ai(lead, 'BOOKING', preferred_date=day, preferred_time=_clock(at),
+                                     party_size=args['party_size'], note=extra)
     from .. import tasks
     conversation_id = context.conversation.pk
     transaction.on_commit(lambda: tasks.enqueue(

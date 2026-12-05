@@ -417,6 +417,11 @@ class ChatConversation(models.Model):
     # empty - the website chat is a built-in channel, not a Channel record.
     channel = models.ForeignKey('Channel', null=True, blank=True, on_delete=models.SET_NULL, related_name='conversations')
     channel_type = models.CharField(max_length=12, choices=CHANNEL_TYPE_CHOICES, default='WEBSITE', db_default='WEBSITE')
+    # Phase 5: where a WEBSITE conversation started. '' = the chat widget (all
+    # conversations before Phase 5); CUSTOMER_PAGE = an enquiry or request
+    # from the business's LeadGenius customer page.
+    origin = models.CharField(max_length=15, blank=True, db_default='',
+                              choices=[('', 'Chat widget or channel'), ('CUSTOMER_PAGE', 'Customer page')])
     external_thread_id = models.CharField(max_length=255, blank=True, db_default='',
                                           help_text='Provider thread reference, e.g. the first email Message-ID.')
     contact_address = models.CharField(max_length=255, blank=True, db_default='',
@@ -748,6 +753,13 @@ class KnowledgeEntry(models.Model):
     title = models.CharField(max_length=300, help_text="The question for an FAQ; the name for everything else.")
     body = models.TextField(blank=True, max_length=20000)
     data = models.JSONField(default=dict, blank=True)
+    # Phase 5 (docs/CUSTOMER_EXPERIENCE.md §5): an entry is shown on the
+    # business's public page only when someone chose to publish it. Nothing in
+    # the Knowledge Centre is public by default.
+    is_public = models.BooleanField(default=False, db_default=False)
+    category = models.CharField(max_length=100, blank=True, db_default='',
+                                help_text='Catalogue category for products and services, e.g. "Mains".')
+    sort_order = models.IntegerField(default=0, db_default=0)
     created_from_gap = models.ForeignKey(KnowledgeGap, on_delete=models.SET_NULL, null=True, blank=True,
                                          related_name='entries')
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
@@ -860,7 +872,11 @@ class AISettingsChange(models.Model):
                ('DEPARTMENT_UPDATED', 'Department changed'), ('ACCESS_UPDATED', 'Team member access changed'), ('CHANNEL_CONNECTED', 'Channel connected'),
                ('CHANNEL_UPDATED', 'Channel settings changed'), ('CHANNEL_DISCONNECTED', 'Channel disconnected'),
                ('COMMUNICATION_UPDATED', 'Communication settings changed'),
-               ('ONBOARDING_UPDATED', 'Workspace setup answered')]
+               ('ONBOARDING_UPDATED', 'Workspace setup answered'),
+               # Phase 5
+               ('EXPERIENCE_UPDATED', 'Customer page settings changed'),
+               ('EXPERIENCE_PUBLISHED', 'Customer page published or unpublished'),
+               ('CATALOGUE_UPDATED', 'Catalogue or public information changed')]
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='ai_settings_changes')
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     action = models.CharField(max_length=30, choices=ACTIONS)
@@ -1191,7 +1207,7 @@ class Customer(models.Model):
                        ('INSTAGRAM', 'Instagram'), ('MESSENGER', 'Facebook Messenger')]
     SOURCE_CHOICES = [('WEBSITE_CHAT', 'Website chat'), ('STAFF', 'Added by staff'), ('IMPORT', 'Import'),
                       ('OTHER', 'Other'), ('EMAIL', 'Email'), ('WHATSAPP', 'WhatsApp'), ('INSTAGRAM', 'Instagram'),
-                      ('MESSENGER', 'Facebook Messenger'), ('SMS', 'SMS')]
+                      ('MESSENGER', 'Facebook Messenger'), ('SMS', 'SMS'), ('CUSTOMER_PAGE', 'Customer page')]
 
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customers')
     display_name = models.CharField(max_length=150, blank=True)
@@ -1222,7 +1238,7 @@ class CustomerContact(models.Model):
     typed. A verified value belongs to at most one customer per business."""
     KIND_CHOICES = [('EMAIL', 'Email'), ('PHONE', 'Phone')]
     SOURCE_CHOICES = [('CONVERSATION', 'Given in a conversation'), ('STAFF', 'Entered by staff'),
-                      ('IMPORT', 'Import')]
+                      ('IMPORT', 'Import'), ('CUSTOMER_PAGE', 'Given on the customer page')]
 
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customer_contacts')
     customer = models.ForeignKey(Customer, on_delete=models.CASCADE, related_name='contacts')
@@ -1344,7 +1360,10 @@ class CustomerEvent(models.Model):
                ('MEMORY_REJECTED', 'Memory rejected'), ('MEMORY_REMOVED', 'Memory removed'),
                ('CONSENT_RECORDED', 'Consent recorded'), ('NOTE_ADDED', 'Note added'), ('MERGED', 'Merged'),
                ('MERGE_REVERTED', 'Merge reverted'), ('EXPORTED', 'Data exported'), ('ERASED', 'Data erased'),
-               ('LINKED', 'Conversation linked'), ('DEAL_DELETED', 'Deal deleted')]
+               ('LINKED', 'Conversation linked'), ('DEAL_DELETED', 'Deal deleted'),
+               # Phase 5: the customer's own actions in the customer portal
+               ('PORTAL_SIGN_IN', 'Signed in to the customer portal'),
+               ('PRIVACY_REQUEST', 'Privacy request from the customer')]
 
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customer_events')
     customer = models.ForeignKey(Customer, null=True, on_delete=models.SET_NULL, related_name='events')
@@ -1510,7 +1529,8 @@ class FollowUp(models.Model):
                     ('CHECK_IN', 'Customer check-in'), ('PROPOSAL', 'Proposal follow-up'), ('TASK', 'General task')]
     STATUS_CHOICES = [('OPEN', 'Open'), ('DONE', 'Done'), ('CANCELLED', 'Cancelled')]
     PRIORITY_CHOICES = Deal.PRIORITY_CHOICES
-    SOURCE_CHOICES = [('STAFF', 'Team'), ('AI', 'AI'), ('LEGACY', 'Earlier follow-up date')]
+    SOURCE_CHOICES = [('STAFF', 'Team'), ('AI', 'AI'), ('LEGACY', 'Earlier follow-up date'),
+                      ('PAGE', 'Customer page request')]
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='follow_ups')
     title = models.CharField(max_length=200)
     description = models.TextField(blank=True, max_length=2000)
@@ -1758,7 +1778,7 @@ class MessageAttachment(models.Model):
     """A file on a channel message. Stored outside MEDIA_ROOT, served only
     through the scoped download endpoint, always as a download."""
     STATUS_CHOICES = [('STORED', 'Stored'), ('PENDING', 'Waiting to be fetched'), ('REJECTED', 'Rejected'),
-                      ('FAILED', 'Could not be fetched')]
+                      ('FAILED', 'Could not be fetched'), ('HELD', 'Held until the virus scan finishes')]
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='message_attachments')
     message = models.ForeignKey(ChatMessage, on_delete=models.CASCADE, related_name='attachment_files')
     file = models.FileField(storage=_attachment_storage, upload_to=_attachment_path, blank=True)
@@ -1794,8 +1814,237 @@ class ContactVerification(models.Model):
     provider_message_id = models.CharField(max_length=255, blank=True)
     verified_at = models.DateTimeField(null=True, blank=True)
     verified_via = models.CharField(max_length=10, blank=True, help_text='code or link')
+    # Phase 5: VERIFY = staff asked the customer to confirm a contact (Phase 4);
+    # LOGIN = the customer asked for a code to open their customer portal.
+    purpose = models.CharField(max_length=8, default='VERIFY', db_default='VERIFY',
+                               choices=[('VERIFY', 'Contact verification'), ('LOGIN', 'Customer portal sign-in')])
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['-created_at']
         indexes = [models.Index(fields=['contact', '-created_at'], name='verification_contact')]
+
+
+# ── Phase 5: customer experience (docs/CUSTOMER_EXPERIENCE.md) ───────────
+
+def _public_image_path(instance, filename):
+    return f'public/{instance.business_id}/{uuid.uuid4().hex}'
+
+
+class CustomerExperienceSettings(models.Model):
+    """The business's customer page and portal: address (slug), branding and
+    what is shown. Unpublished until an owner or admin publishes it."""
+    BUTTON_CHOICES = [('rounded', 'Rounded'), ('pill', 'Pill'), ('square', 'Square')]
+    business = models.OneToOneField(Business, on_delete=models.CASCADE, related_name='experience')
+    slug = models.SlugField(max_length=60, unique=True)
+    published = models.BooleanField(default=False)
+    published_at = models.DateTimeField(null=True, blank=True)
+    display_name = models.CharField(max_length=150, blank=True)
+    tagline = models.CharField(max_length=200, blank=True)
+    about = models.TextField(max_length=3000, blank=True)
+    welcome_message = models.CharField(max_length=300, blank=True)
+    primary_color = models.CharField(max_length=7, default='#0e7490')
+    secondary_color = models.CharField(max_length=7, default='#f59e0b')
+    button_style = models.CharField(max_length=8, choices=BUTTON_CHOICES, default='rounded')
+    public_phone = models.CharField(max_length=40, blank=True)
+    public_email = models.EmailField(blank=True)
+    website_url = models.URLField(blank=True, max_length=500)
+    social_links = models.JSONField(default=dict, blank=True, help_text='{"facebook": "https://...", ...}')
+    show_prices = models.BooleanField(default=True)
+    show_hours = models.BooleanField(default=True)
+    show_locations = models.BooleanField(default=False, help_text='Show active locations (name, address, phone).')
+    enquiries_enabled = models.BooleanField(default=True)
+    requests_enabled = models.BooleanField(default=True, help_text='Booking/appointment/service requests.')
+    chat_enabled = models.BooleanField(default=True)
+    portal_enabled = models.BooleanField(default=True)
+    enquiry_categories = models.JSONField(default=list, blank=True,
+                                          help_text='Extra categories offered on the enquiry form.')
+    form_templates = models.JSONField(default=list, blank=True,
+                                      help_text='Enquiry form templates switched on (ids from experience/forms.py).')
+    notify_customers = models.BooleanField(default=True, help_text='Send customers service updates when possible.')
+    notify_events = models.JSONField(default=list, blank=True,
+                                     help_text='Events customers are told about; empty = every service event.')
+    acknowledgement_note = models.CharField(max_length=300, blank=True,
+                                            help_text='Extra line on the confirmation, e.g. when to expect a reply.')
+    logo = models.ForeignKey('PublicImage', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    cover = models.ForeignKey('PublicImage', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class PublicImage(models.Model):
+    """An image meant for the public page: logo, cover or catalogue photo.
+    Re-encoded on upload (metadata stripped), stored privately, served only
+    while the thing it belongs to is published."""
+    ROLE_CHOICES = [('LOGO', 'Logo'), ('COVER', 'Cover'), ('ITEM', 'Catalogue image')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='public_images')
+    role = models.CharField(max_length=5, choices=ROLE_CHOICES)
+    entry = models.ForeignKey(KnowledgeEntry, null=True, blank=True, on_delete=models.CASCADE, related_name='images')
+    file = models.FileField(storage=_attachment_storage, upload_to=_public_image_path)
+    content_type = models.CharField(max_length=30)
+    width = models.PositiveIntegerField(default=0)
+    height = models.PositiveIntegerField(default=0)
+    size = models.PositiveIntegerField(default=0)
+    alt_text = models.CharField(max_length=200, blank=True)
+    position = models.PositiveSmallIntegerField(default=0)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['position', 'pk']
+
+
+class CustomerRequest(models.Model):
+    """Something a customer asked for through the customer page: an enquiry,
+    or a booking / appointment / service request. It sits on top of the
+    existing CRM records (customer, conversation, lead); it is a request,
+    never a confirmed booking. ACCEPTED is only set by an authorised person
+    (or, later, a real operational system), never by the AI."""
+    KIND_CHOICES = [('ENQUIRY', 'Enquiry'), ('BOOKING', 'Booking request'), ('APPOINTMENT', 'Appointment request'),
+                    ('SERVICE', 'Service request')]
+    STATUS_CHOICES = [('REQUESTED', 'Received'), ('UNDER_REVIEW', 'Under review'), ('ACCEPTED', 'Accepted'),
+                      ('DECLINED', 'Declined'), ('CANCELLED', 'Cancelled'), ('CLOSED', 'Closed')]
+    SOURCE_CHOICES = [('CUSTOMER_PAGE', 'Customer page'), ('PORTAL', 'Customer portal'), ('AI', 'AI receptionist'),
+                      ('STAFF', 'Staff')]
+    CONTACT_CHOICES = [('', 'No preference'), ('EMAIL', 'Email'), ('PHONE', 'Phone'), ('SMS', 'SMS'),
+                       ('WHATSAPP', 'WhatsApp')]
+
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customer_requests')
+    reference = models.CharField(max_length=12, unique=True)
+    kind = models.CharField(max_length=12, choices=KIND_CHOICES)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='REQUESTED')
+    source = models.CharField(max_length=14, choices=SOURCE_CHOICES, default='CUSTOMER_PAGE')
+    customer = models.ForeignKey(Customer, null=True, blank=True, on_delete=models.SET_NULL, related_name='requests')
+    conversation = models.ForeignKey(ChatConversation, null=True, blank=True, on_delete=models.SET_NULL,
+                                     related_name='customer_requests')
+    lead = models.ForeignKey(CapturedLead, null=True, blank=True, on_delete=models.SET_NULL,
+                             related_name='customer_requests')
+    item = models.ForeignKey(KnowledgeEntry, null=True, blank=True, on_delete=models.SET_NULL, related_name='+',
+                             help_text='The product or service it is about, when the customer chose one.')
+    template = models.CharField(max_length=40, blank=True, help_text='Form template id (experience/forms.py).')
+    category = models.CharField(max_length=100, blank=True)
+    name = models.CharField(max_length=150, blank=True)
+    email = models.CharField(max_length=254, blank=True)
+    phone = models.CharField(max_length=40, blank=True)
+    message = models.TextField(max_length=5000, blank=True)
+    fields = models.JSONField(default=dict, blank=True, help_text='Answers to the template\'s structured fields.')
+    preferred_contact = models.CharField(max_length=10, choices=CONTACT_CHOICES, blank=True)
+    preferred_date = models.DateField(null=True, blank=True)
+    preferred_time = models.CharField(max_length=20, blank=True)
+    party_size = models.PositiveSmallIntegerField(null=True, blank=True)
+    business_location = models.ForeignKey(BusinessLocation, null=True, blank=True, on_delete=models.SET_NULL,
+                                          related_name='customer_requests')
+    department = models.ForeignKey(Department, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='customer_requests')
+    response_note = models.CharField(max_length=1000, blank=True,
+                                     help_text='What the business told the customer with its decision (shown to them).')
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='+')
+    decided_at = models.DateTimeField(null=True, blank=True)
+    idempotency_key = models.CharField(max_length=64, blank=True)
+    external_ref = models.CharField(max_length=100, blank=True,
+                                    help_text='Reserved for an operational system (Phase 6) that confirms it.')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        constraints = [models.UniqueConstraint(fields=['business', 'idempotency_key'],
+                                               condition=~models.Q(idempotency_key=''),
+                                               name='unique_customer_request_idempotency')]
+        indexes = [models.Index(fields=['business', 'status', '-created_at'], name='customer_request_queue'),
+                   models.Index(fields=['customer', '-created_at'], name='customer_request_customer')]
+
+
+class CustomerRequestEvent(models.Model):
+    """History of a request. Events with visible_to_customer=False (internal
+    notes, who looked at it) are never sent to the customer."""
+    ACTOR_CHOICES = [('CUSTOMER', 'Customer'), ('STAFF', 'Staff'), ('SYSTEM', 'System')]
+    request = models.ForeignKey(CustomerRequest, on_delete=models.CASCADE, related_name='events')
+    kind = models.CharField(max_length=20, help_text='CREATED, STATUS, NOTE, MESSAGE, NOTIFIED')
+    status = models.CharField(max_length=12, blank=True)
+    actor = models.CharField(max_length=8, choices=ACTOR_CHOICES)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                             related_name='+')
+    note = models.CharField(max_length=1000, blank=True)
+    visible_to_customer = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at', 'pk']
+
+
+class CustomerAccess(models.Model):
+    """A customer's access to their own information with one business. Only a
+    keyed hash of the bearer token is stored. REQUEST access comes with a
+    submitted request (that request and its conversation only); PORTAL access
+    comes from a one-time code or link to a contact of the customer's (their
+    requests, conversations and preferences with this business only)."""
+    SCOPE_CHOICES = [('REQUEST', 'One request'), ('PORTAL', 'Customer portal')]
+    VIA_CHOICES = [('SUBMISSION', 'Submitted a request'), ('CODE', 'One-time code'), ('LINK', 'One-time link')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customer_access')
+    customer = models.ForeignKey(Customer, null=True, blank=True, on_delete=models.CASCADE, related_name='access')
+    request = models.ForeignKey(CustomerRequest, null=True, blank=True, on_delete=models.CASCADE, related_name='access')
+    scope = models.CharField(max_length=8, choices=SCOPE_CHOICES)
+    created_via = models.CharField(max_length=10, choices=VIA_CHOICES)
+    token_hash = models.CharField(max_length=64, unique=True)
+    expires_at = models.DateTimeField()
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_reason = models.CharField(max_length=30, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['customer', 'revoked_at'], name='customer_access_customer')]
+
+
+class CustomerNotification(models.Model):
+    """A service update for a customer (never marketing). Shown in their
+    portal whatever happens; sent by email/SMS only when a channel is
+    connected, they have not opted out and the business allows it. The status
+    is what really happened: SENT means the provider accepted it."""
+    EVENT_CHOICES = [('REQUEST_RECEIVED', 'Request received'), ('REQUEST_UPDATED', 'Request updated'),
+                     ('REQUEST_ACCEPTED', 'Request accepted'), ('REQUEST_DECLINED', 'Request declined'),
+                     ('REQUEST_CANCELLED', 'Request cancelled'), ('STAFF_REPLY', 'Reply from the team')]
+    STATUS_CHOICES = [('PENDING', 'Waiting to send'), ('SENT', 'Sent (provider accepted it)'), ('FAILED', 'Failed'),
+                      ('UNKNOWN', 'Delivery unknown'), ('NO_CHANNEL', 'No email/SMS channel connected'),
+                      ('NO_CONTACT', 'No contact details'), ('OPTED_OUT', 'Customer opted out'),
+                      ('DISABLED', 'Business turned these off'), ('PORTAL_ONLY', 'Shown in the portal only')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customer_notifications')
+    customer = models.ForeignKey(Customer, null=True, blank=True, on_delete=models.CASCADE,
+                                 related_name='notifications')
+    request = models.ForeignKey(CustomerRequest, null=True, blank=True, on_delete=models.CASCADE,
+                                related_name='notifications')
+    event = models.CharField(max_length=20, choices=EVENT_CHOICES)
+    title = models.CharField(max_length=200)
+    body = models.CharField(max_length=1000, blank=True)
+    channel_type = models.CharField(max_length=12, blank=True)
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default='PENDING')
+    detail = models.CharField(max_length=300, blank=True)
+    provider_message_id = models.CharField(max_length=255, blank=True)
+    idempotency_key = models.CharField(max_length=100, unique=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+
+
+class CustomerExperienceStat(models.Model):
+    """Daily counters for the customer page. Counts only: no IP address,
+    browser or person is stored."""
+    METRIC_CHOICES = [('PAGE_VIEW', 'Page views'), ('ITEM_VIEW', 'Product/service views'),
+                      ('ENQUIRY', 'Enquiries submitted'), ('REQUEST', 'Requests submitted'),
+                      ('PORTAL_SIGN_IN', 'Portal sign-ins'), ('PORTAL_VIEW', 'Portal visits')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='experience_stats')
+    day = models.DateField()
+    metric = models.CharField(max_length=15, choices=METRIC_CHOICES)
+    ref = models.PositiveIntegerField(default=0, help_text='Catalogue entry id for ITEM_VIEW; 0 otherwise.')
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['business', 'day', 'metric', 'ref'],
+                                               name='unique_experience_stat')]

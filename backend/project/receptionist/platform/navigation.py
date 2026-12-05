@@ -32,6 +32,7 @@ _ITEMS = (
     ('customers', 'main', 'Customers', 'customer_management', 'all'),
     ('sales', 'main', 'Sales', 'deal_management', 'all'),
     ('follow_ups', 'main', 'Follow-ups', 'follow_ups', 'all'),
+    ('customer_requests', 'main', 'Customer requests', 'customer_experience', 'all'),
     ('requests', 'operations', 'Requests', None, 'all'),            # label/capability depend on the industry
     ('menu', 'operations', 'Menu', 'restaurant_menu', 'all'),
     ('knowledge', 'ai', 'Knowledge Centre', 'knowledge_centre', 'all'),
@@ -39,6 +40,7 @@ _ITEMS = (
     ('chatbots', 'ai', 'Chat bots', 'ai_receptionist', 'all'),
     ('install', 'ai', 'Website chat', 'ai_receptionist', 'all'),
     ('channels', 'settings', 'Channels', 'communication_integrations', 'managers'),
+    ('customer_page', 'settings', 'Customer page', 'customer_experience', 'all'),
     ('reports', 'main', 'Reports', 'reports', 'all'),
     ('outbound_leads', 'outbound', 'Prospects', 'outbound_prospecting', 'all'),
     ('campaigns', 'outbound', 'Campaigns', 'outbound_prospecting', 'all'),

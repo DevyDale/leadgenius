@@ -365,6 +365,10 @@ class CommunicationActions:
                     return _bad('The website chat cannot carry files or templates.')
                 message = conversation.messages.create(role='STAFF', text=text, sent_by=request.user)
                 self._take_over(business, conversation, request.user)
+                if conversation.origin == 'CUSTOMER_PAGE':
+                    # Phase 5: the reply is in their customer portal; tell them.
+                    from .experience import notifications as customer_notifications
+                    customer_notifications.staff_reply(conversation)
             else:
                 if checked:
                     channel, _ = outbound.policy.reply_target(conversation)

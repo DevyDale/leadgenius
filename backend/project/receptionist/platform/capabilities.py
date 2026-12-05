@@ -165,6 +165,14 @@ register(Capability(
     'sales_forecasting', 'Sales forecasting', 'Forecasts of future sales.', 'core', 'planned',
     note='Planned. Today reports show the weighted pipeline from your own probabilities, not a forecast.'))
 register(Capability(
+    'customer_experience', 'Customer page', 'A public page for your business with your products and services, '
+    'enquiry and request forms, and a customer portal where customers follow up on what they asked.', 'core',
+    'partial', depends_on=('inbox', 'knowledge_centre'),
+    configuration='Choose what to publish, then publish the page from Customer page settings.',
+    implemented_by='receptionist/experience/, experience_views.py, customer.html',
+    note='Customer sign-in by code needs a connected email or SMS channel. Requests are requests: nothing is '
+         'booked until your team accepts it.'))
+register(Capability(
     'communication_integrations', 'Channels', 'Email, WhatsApp, Instagram, Facebook Messenger and SMS conversations '
     'in the same inbox as the website chat.', 'core', 'partial', depends_on=('inbox',),
     configuration='Connect each channel with your own provider account (Mailgun, Meta, Twilio).',

@@ -7,9 +7,10 @@ Channel attachments (docs/OMNICHANNEL.md §15).
 * Size limit CHANNEL_MAX_ATTACHMENT_BYTES (10 MB by default).
 * Stored outside MEDIA_ROOT under a random name, served only by the scoped
   download endpoint with Content-Disposition: attachment and nosniff.
-* Malware scanning: not run yet (scan_status NOT_SCANNED is shown to staff).
-  The intended scanner is a ClamAV sidecar called before a file becomes
-  downloadable; see docs/OMNICHANNEL.md §15.
+* Malware scanning (Phase 5, messaging/scanner.py): optional ClamAV. Off,
+  files are marked NOT_SCANNED (shown to staff). On, a file is downloadable
+  only after a CLEAN scan; infected files are refused and not kept; when the
+  scanner is down files are HELD and rescanned by the sweep.
 """
 import hashlib
 import os
@@ -109,10 +110,57 @@ def store(message, filename, claimed_type, content, external_ref=''):
         row.save()
         return row
     row.sha256 = hashlib.sha256(content).hexdigest()
-    row.file.save('f', ContentFile(content), save=False)
-    row.status = 'STORED'
+    _scan_and_keep(row, content)
     row.save()
     return row
+
+
+def _scan_and_keep(row, content):
+    """Set status/scan_status from the scanner and keep the bytes unless
+    they are infected. Does not save the row."""
+    from . import scanner
+    if not scanner.enabled():
+        row.file.save('f', ContentFile(content), save=False)
+        row.status, row.scan_status = 'STORED', 'NOT_SCANNED'
+        return
+    verdict, detail = scanner.scan(content)
+    if verdict == 'INFECTED':
+        row.status, row.scan_status = 'REJECTED', 'INFECTED'
+        row.reject_reason = 'A virus scan found malware in this file.'
+        return
+    row.file.save('f', ContentFile(content), save=False)
+    if verdict == 'CLEAN':
+        row.status, row.scan_status = 'STORED', 'CLEAN'
+    else:
+        row.status, row.scan_status = 'HELD', 'SCAN_PENDING'
+        row.reject_reason = 'Waiting for the virus scan.'
+
+
+def rescan_held(limit=50):
+    """Sweep: scan files held while the scanner was unavailable."""
+    from . import scanner
+    from ..models import MessageAttachment
+    if not scanner.enabled():
+        return 0
+    done = 0
+    for row in MessageAttachment.objects.filter(status='HELD').order_by('pk')[:limit]:
+        try:
+            with row.file.open('rb') as handle:
+                content = handle.read()
+        except (OSError, ValueError):
+            continue
+        verdict, _ = scanner.scan(content)
+        if verdict == 'ERROR':
+            break                      # still down: try again next sweep
+        if verdict == 'CLEAN':
+            row.status, row.scan_status, row.reject_reason = 'STORED', 'CLEAN', ''
+        else:
+            row.file.delete(save=False)
+            row.status, row.scan_status = 'REJECTED', 'INFECTED'
+            row.reject_reason = 'A virus scan found malware in this file.'
+        row.save(update_fields=['status', 'scan_status', 'reject_reason', 'file'])
+        done += 1
+    return done
 
 
 def pending(message, filename, claimed_type, external_ref):
@@ -131,7 +179,7 @@ def fill(row, content, claimed_type, filename=''):
     if reason:
         row.status, row.reject_reason = 'REJECTED', reason
     else:
-        row.content_type, row.sha256, row.status = content_type, hashlib.sha256(content).hexdigest(), 'STORED'
-        row.file.save('f', ContentFile(content), save=False)
+        row.content_type, row.sha256 = content_type, hashlib.sha256(content).hexdigest()
+        _scan_and_keep(row, content)
     row.save()
     return row

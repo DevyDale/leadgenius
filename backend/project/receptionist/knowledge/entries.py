@@ -76,6 +76,46 @@ def _string_list(value, field, errors):
     return items[:MAX_LIST_ITEMS]
 
 
+MAX_SPECS = 30
+MAX_VARIANTS = 30
+
+
+def _pairs(value, field, errors):
+    """[{"name": "Size", "value": "30cm"}, ...] - specifications."""
+    if value in (None, '', []):
+        return []
+    if not isinstance(value, list) or len(value) > MAX_SPECS:
+        errors[field] = f'Give up to {MAX_SPECS} specifications as name and value.'
+        return []
+    clean = []
+    for index, item in enumerate(value):
+        item = item if isinstance(item, dict) else {}
+        name = _text(item.get('name'), f'{field}[{index}].name', errors, max_length=80, required=True)
+        val = _text(item.get('value'), f'{field}[{index}].value', errors, max_length=MAX_SHORT, required=True)
+        if name and val:
+            clean.append({'name': name, 'value': val})
+    return clean
+
+
+def _variants(value, errors):
+    """[{"name": "Large", "price": "30000", "available": true}, ...]"""
+    if value in (None, '', []):
+        return []
+    if not isinstance(value, list) or len(value) > MAX_VARIANTS:
+        errors['variants'] = f'Give up to {MAX_VARIANTS} variants.'
+        return []
+    clean = []
+    for index, item in enumerate(value):
+        item = item if isinstance(item, dict) else {}
+        name = _text(item.get('name'), f'variants[{index}].name', errors, max_length=100, required=True)
+        row = {'name': name, 'price': _price(item.get('price'), f'variants[{index}].price', errors)}
+        if item.get('available') is False:
+            row['available'] = False
+        if name:
+            clean.append({k: v for k, v in row.items() if v != ''})
+    return clean
+
+
 def _hours(value, errors):
     """{"mon": [{"open": "09:00", "close": "17:00"}], "sun": []} - a missing
     day means "not stated", an empty list means closed."""
@@ -127,7 +167,17 @@ def validate(kind, title, body, data):
         clean['price_note'] = _text(data.get('price_note'), 'price_note', errors)
         clean['availability'] = _text(data.get('availability'), 'availability', errors)
         clean['duration'] = _text(data.get('duration'), 'duration', errors) if kind == 'SERVICE' else ''
-        if clean['price'] and not clean['currency']:
+        # Phase 5 catalogue (docs/CUSTOMER_EXPERIENCE.md §5): a price range
+        # ("from - to"), specifications and variants. All optional, so entries
+        # saved before Phase 5 validate and render exactly as before.
+        clean['price_max'] = _price(data.get('price_max'), 'price_max', errors)
+        if clean['price_max'] and not clean['price']:
+            errors['price'] = 'Give the lowest price too, or remove the upper price.'
+        elif clean['price_max'] and clean['price'] and Decimal(clean['price_max']) <= Decimal(clean['price']):
+            errors['price_max'] = 'The upper price must be more than the lowest price.'
+        clean['specs'] = _pairs(data.get('specs'), 'specs', errors)
+        clean['variants'] = _variants(data.get('variants'), errors)
+        if (clean['price'] or any(v.get('price') for v in clean['variants'])) and not clean['currency']:
             errors['currency'] = 'Add the currency for this price.'
         if not body and not clean['price'] and not clean['price_note']:
             errors['body'] = 'Describe it or give a price.'
@@ -222,6 +272,15 @@ def render(entry_kind, title, body, data, business_name=''):
             lines.append(f"{title} price: {price}" + (f" ({data['price_note']})" if data.get('price_note') else ''))
         elif data.get('price_note'):
             lines.append(f"{title} price: {data['price_note']}")
+        if data.get('price_max'):
+            lines.append(f"{title} price range: {_money(data.get('price', ''), data.get('currency', ''))} to "
+                         f"{_money(data['price_max'], data.get('currency', ''))}")
+        for variant in data.get('variants', []):
+            vprice = _money(variant.get('price', ''), data.get('currency', ''))
+            state = ' (not available)' if variant.get('available') is False else ''
+            lines.append(f"{title} - {variant['name']}" + (f": {vprice}" if vprice else '') + state)
+        for spec in data.get('specs', []):
+            lines.append(f"{spec['name']}: {spec['value']}")
         if data.get('duration'):
             lines.append(f"Duration: {data['duration']}")
         if data.get('availability'):
