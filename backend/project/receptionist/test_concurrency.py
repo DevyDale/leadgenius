@@ -192,13 +192,19 @@ class SharedCacheThrottleTestCase(TestCase):
 
     @classmethod
     def setUpClass(cls):
-        super().setUpClass()
+        # Check Redis BEFORE TestCase.setUpClass opens its class-wide
+        # transaction: unittest never calls tearDownClass when setUpClass
+        # raises SkipTest, so skipping after super() leaked an open atomic
+        # block. On PostgreSQL that broke every later TransactionTestCase
+        # ("cannot TRUNCATE ... pending trigger events", then "connection
+        # already closed"). See docs/CUSTOMER_EXPERIENCE.md, foundation section.
         import redis
         try:
             cls._redis = redis.Redis.from_url('redis://localhost:6379/0', socket_connect_timeout=1)
             cls._redis.ping()
         except Exception as exc:
             raise unittest.SkipTest(f"Redis not reachable locally: {exc}")
+        super().setUpClass()
 
     def setUp(self):
         from django.core.cache import cache

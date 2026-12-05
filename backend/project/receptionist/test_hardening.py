@@ -368,7 +368,14 @@ class DashboardSocketTests(PlatformTestCase):
                 consumer.close.assert_awaited_once_with(code=4403)
             return accepted, consumer.dashboard_group_name, event
 
-        return async_to_sync(run)()
+        # channels.db.database_sync_to_async calls close_old_connections()
+        # around every query. Inside a TestCase transaction autocommit is off,
+        # so Django treats the test's own connection as obsolete and closes it
+        # mid-transaction; on PostgreSQL that leaves a dead handle that breaks
+        # every later test (SQLite in-memory never really closes). Django's
+        # test client disconnects the same hook for the same reason.
+        with patch('channels.db.close_old_connections'):
+            return async_to_sync(run)()
 
     def test_anonymous_member_and_stranger_are_refused_or_isolated(self):
         self.assertFalse(self.connect(AnonymousUser())[0])
