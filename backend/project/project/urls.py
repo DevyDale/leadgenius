@@ -23,7 +23,8 @@ urlpatterns = [
     path('api/interactions/', include('interaction.urls')),
     path('api/auth/', include('accounts.urls')),
     path('api/dale/', include('daleai.urls')),  # Dale AI endpoints
-    path('api/receptionist/', include('receptionist.urls')),  # AI receptionist: Businesses, knowledge base, etc.
+    path('api/receptionist/', include('receptionist.urls')),
+    path('api/channels/', include('receptionist.channel_urls')),  # Phase 4: provider webhooks  # AI receptionist: Businesses, knowledge base, etc.
 
     # Root index page (optional if you want / to render index.html via view)
     path('', views.index, name='index'),

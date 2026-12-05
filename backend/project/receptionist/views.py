@@ -80,6 +80,7 @@ from .platform import access as platform_access, entitlements
 from .platform_views import PlatformActions
 from .customer_views import CustomerActions
 from .crm_views import CrmActions
+from .communication_views import CommunicationActions
 
 
 # Cooldown between crawl attempts for the same business (in addition to
@@ -142,7 +143,7 @@ class ChatGlobalIPThrottle(SimpleRateThrottle):
         return self.cache_format % {'scope': self.scope, 'ident': self.get_ident(request)}
 
 
-class BusinessViewSet(PlatformActions, CustomerActions, CrmActions, InstallationActions, KnowledgeCentreActions, AISettingsActions, ToolActions, AgentActions, viewsets.ModelViewSet):
+class BusinessViewSet(CommunicationActions, PlatformActions, CustomerActions, CrmActions, InstallationActions, KnowledgeCentreActions, AISettingsActions, ToolActions, AgentActions, viewsets.ModelViewSet):
     """
     CRUD for Businesses under the authenticated user's Client account(s).
     Phase 1: "an authenticated user creates a Client account, adds
@@ -900,31 +901,22 @@ class BusinessViewSet(PlatformActions, CustomerActions, CrmActions, Installation
         return Response(results)
 
     @action(detail=True, methods=['post'], url_path='conversations/(?P<conversation_id>[0-9]+)/reply')
-    @transaction.atomic
     def conversation_reply(self, request, pk=None, conversation_id=None):
         """
         Phase 6: the owner replying to a visitor themselves — the "reply"
         half of "watch leads arrive, reply, book" from the dashboard's
         Unified Inbox. Owner-only (default IsAuthenticated + get_object()
         scoping), unlike the visitor-facing /chat/ endpoint.
+
+        LeadGenius 3.0 Phase 4: the same reply as inbox/{id}/reply/ - on a
+        channel conversation it is delivered through the channel adapter
+        (communication_views.staff_reply); the response shape is unchanged.
         """
         business = self.get_object()
-        conversation = get_object_or_404(ChatConversation.objects.filter(self._scope(business).records_q()),
-                                         pk=conversation_id, business=business)
-        conversation = ChatConversation.objects.select_for_update().get(pk=conversation.pk)
-        text = request.data.get('message')
-        if not isinstance(text, str) or not text.strip() or len(text) > 4000:
-            return Response({"error": "message is required."}, status=status.HTTP_400_BAD_REQUEST)
-
-        message = conversation.messages.create(role='STAFF', text=text)
-        if request.data.get('resolve'):
-            conversation.status = 'CLOSED'
-        else:
-            conversation.status = 'ESCALATED'
-        conversation.handled_by = request.user
-        conversation.save(update_fields=['status', 'handled_by', 'updated_at'])
-
-        return Response(ChatMessageSerializer(message).data, status=status.HTTP_201_CREATED)
+        result = self.staff_reply(business, self._scope(business), conversation_id, request)
+        if isinstance(result, Response):
+            return result
+        return Response(ChatMessageSerializer(result).data, status=status.HTTP_201_CREATED)
 
     def _records_in_scope(self, businesses):
         """Milestone 6: Q() over leads/conversations of these businesses that the

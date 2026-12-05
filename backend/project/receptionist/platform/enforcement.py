@@ -38,6 +38,14 @@ ACTION_CAPABILITY = {
     # inbox
     'priority_queue': 'inbox', 'conversation_reply': 'inbox', 'export_conversations': 'inbox',
     'conversation_placement': 'inbox',
+    # Phase 4: unified inbox (core) and channels
+    'inbox': 'inbox', 'inbox_conversation': 'inbox', 'inbox_read': 'inbox', 'inbox_assignees': 'inbox',
+    'inbox_takeover': 'inbox', 'inbox_release': 'inbox', 'inbox_notes': 'inbox', 'inbox_reply': 'inbox',
+    'inbox_attachment': 'inbox', 'inbox_retry': 'inbox', 'inbox_link_customer': 'inbox',
+    'communication_analytics': 'inbox',
+    'channels': 'communication_integrations', 'channel_detail': 'communication_integrations',
+    'channel_test': 'communication_integrations', 'communication_settings': 'communication_integrations',
+    'contact_verification': 'communication_integrations', 'contact_verification_confirm': 'communication_integrations',
     # organisation
     'departments': 'department_management', 'department_detail': 'department_management',
     'department_members': 'department_management', 'department_member_detail': 'department_management',

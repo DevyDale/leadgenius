@@ -21,6 +21,7 @@ import time
 
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 from .models import CapturedLead
 
 from . import ai_client, ai_policy, ai_providers, ai_usage, services, tone
@@ -321,7 +322,8 @@ def _agent_instructions(selection):
     if selection is None:
         return ''
     return ' '.join(filter(None, [selection.agent.instructions(), selection.agent_context,
-                                  selection.handover_instruction(), selection.customer_instructions]))
+                                  selection.handover_instruction(), selection.customer_instructions,
+                                  selection.channel_instructions]))
 
 
 def answer_question(business, persona, message, history=None, include_unapproved=False, conversation=None):
@@ -354,6 +356,10 @@ def answer_question(business, persona, message, history=None, include_unapproved
         except Exception:
             logger.exception('Customer context failed for conversation %s', conversation.pk)
             customer_context = None
+        # Phase 4: the same agents on every channel, writing to suit it.
+        if getattr(conversation, 'channel_type', 'WEBSITE') != 'WEBSITE':
+            from .messaging import style
+            selection.channel_instructions = style.instructions(conversation.channel_type)
     with ai_usage.agent_scope(selection.agent.id):
         result = _answer(business, persona, message, history, include_unapproved, conversation, selection)
     result['agent'] = selection.agent.id
@@ -510,7 +516,7 @@ def extract_lead_info(conversation):
     return result
 
 
-def route_and_respond(conversation, visitor_text):
+def route_and_respond(conversation, visitor_text, visitor_message=None, no_ai_reason=''):
     """
     Records the visitor's message (with urgency tag), routes it through the
     appropriate tier, records and returns the assistant's reply.
@@ -554,6 +560,12 @@ def route_and_respond(conversation, visitor_text):
     waiting on the network - judged a reasonable trade here; phase 3's
     lock still guarantees the DB write itself is never corrupted, lost,
     or duplicated.
+
+    Phase 4 (docs/OMNICHANNEL.md §11): channel messages arrive already saved
+    by messaging/inbound.py (`visitor_message`); `no_ai_reason` (e.g. the AI is
+    switched off on that channel) sends the conversation straight to the team.
+    On a channel, the assistant's reply is queued for delivery through the
+    channel adapter, under the same policy as staff replies.
     """
     from . import tasks
 
@@ -591,10 +603,13 @@ def route_and_respond(conversation, visitor_text):
     with transaction.atomic():
         conversation = ChatConversation.objects.select_for_update().get(pk=conversation.pk)
         business = conversation.business
-        urgency = classify_urgency(visitor_text)
-        visitor_message = ChatMessage.objects.create(
-            conversation=conversation, role="VISITOR", text=visitor_text, urgency=urgency,
-        )
+        if visitor_message is None:
+            urgency = classify_urgency(visitor_text)
+            visitor_message = ChatMessage.objects.create(
+                conversation=conversation, role="VISITOR", text=visitor_text, urgency=urgency,
+            )
+        else:
+            urgency = visitor_message.urgency or classify_urgency(visitor_text)
         if URGENCY_RANK[urgency] >= URGENCY_RANK[business.push_min_urgency]:
             transaction.on_commit(lambda: tasks.enqueue(
                 tasks.send_priority_push_notification, business.id, conversation.id, urgency, visitor_text))
@@ -602,6 +617,15 @@ def route_and_respond(conversation, visitor_text):
         # Escalation remains sticky until staff resolve the thread. No AI interrupts.
         if conversation.status == 'ESCALATED':
             conversation.save(update_fields=['updated_at'])
+            capture(business, conversation, urgency)
+            return conversation, visitor_message, None
+        if no_ai_reason:
+            from .models import AgentHandover
+            conversation.status = 'ESCALATED'
+            conversation.save(update_fields=['status', 'updated_at'])
+            AgentHandover.objects.create(business=business, conversation=conversation,
+                                         from_agent=conversation.active_agent or 'receptionist', to_agent='human',
+                                         reason=no_ai_reason[:40])
             capture(business, conversation, urgency)
             return conversation, visitor_message, None
 
@@ -624,6 +648,7 @@ def route_and_respond(conversation, visitor_text):
                 text=tone.text('handoff', persona, business), tier_used='TIER3_HUMAN', grounded_sources=[],
                 agent=result.get('agent', ''),
             )
+            _deliver_on_channel(conversation, assistant_message)
             return conversation, visitor_message, assistant_message
         _record_agent_turn(conversation, business, result)
         if result['handoff']:
@@ -656,7 +681,23 @@ def route_and_respond(conversation, visitor_text):
             conversation=conversation, role='ASSISTANT', text=result['reply'],
             tier_used=result['tier_used'], grounded_sources=result['sources'], agent=result.get('agent', ''),
         )
+        _deliver_on_channel(conversation, assistant_message)
     return conversation, visitor_message, assistant_message
+
+
+def _deliver_on_channel(conversation, message):
+    """Phase 4: queue an assistant reply on a channel conversation. When the
+    delivery policy refuses (opted out, outside the provider's window, AI off,
+    a person took over), the reply is kept, marked not sent, with the reason."""
+    if conversation.channel_type == 'WEBSITE':
+        return
+    from .messaging import outbound
+    try:
+        outbound.queue(conversation, message.text, role='ASSISTANT', agent=message.agent, message=message)
+    except outbound.SendRefused as refused:
+        ChatMessage.objects.filter(pk=message.pk).update(
+            channel=conversation.channel, channel_type=conversation.channel_type, delivery_status='CANCELLED',
+            delivery_error=refused.decision.message[:300], status_updated_at=timezone.now())
 
 
 def _record_activity(conversation, business, result):

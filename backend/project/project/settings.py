@@ -363,6 +363,7 @@ AI_INTENT_MODEL_FALLBACK = os.environ.get('AI_INTENT_MODEL_FALLBACK', 'false').l
 CELERY_BEAT_SCHEDULE = {
     "crm-follow-up-alerts": {"task": "receptionist.tasks.crm_follow_up_alerts", "schedule": 300.0},
     "crm-daily-summaries": {"task": "receptionist.tasks.crm_daily_summaries", "schedule": 3600.0},
+    "channel-delivery-sweep": {"task": "receptionist.tasks.channel_sweep", "schedule": 300.0},
 }
 
 # =============================================================================
@@ -613,6 +614,25 @@ WEBFLOW_CLIENT_SECRET = os.environ.get("WEBFLOW_CLIENT_SECRET", "")
 # for connectors that need the plaintext again later (unlike WordPress's
 # hash-only credential). Generate once per environment, never commit it.
 CREDENTIAL_ENCRYPTION_KEY = os.environ.get("CREDENTIAL_ENCRYPTION_KEY", "")
+
+# =============================================================================
+# PHASE 4: CHANNELS (docs/OMNICHANNEL.md)
+# =============================================================================
+# Channel attachments are private: stored outside MEDIA_ROOT and served only
+# through the scoped download endpoint.
+CHANNEL_ATTACHMENT_ROOT = os.environ.get("CHANNEL_ATTACHMENT_ROOT", str(BASE_DIR / "private_media" / "channel_attachments"))
+CHANNEL_MAX_ATTACHMENT_BYTES = int(os.environ.get("CHANNEL_MAX_ATTACHMENT_BYTES", str(10 * 1024 * 1024)))
+# The public https address providers call (webhook URLs shown to owners and
+# used to check Twilio signatures). Empty = derived from the request.
+PUBLIC_WEBHOOK_BASE_URL = os.environ.get("PUBLIC_WEBHOOK_BASE_URL", "").rstrip("/")
+META_GRAPH_VERSION = os.environ.get("META_GRAPH_VERSION", "v25.0")
+# Provider API hosts (overridable so the adapters can be exercised against a
+# local stand-in; never changed in production).
+MAILGUN_API_BASE = os.environ.get("MAILGUN_API_BASE", "")
+META_GRAPH_BASE = os.environ.get("META_GRAPH_BASE", "https://graph.facebook.com")
+INSTAGRAM_GRAPH_BASE = os.environ.get("INSTAGRAM_GRAPH_BASE", "https://graph.instagram.com")
+TWILIO_API_BASE = os.environ.get("TWILIO_API_BASE", "https://api.twilio.com")
+CHANNEL_WEBHOOK_MAX_AGE_SECONDS = 15 * 60
 
 # =============================================================================
 # ERROR MONITORING (Sentry) - inert unless SENTRY_DSN is set

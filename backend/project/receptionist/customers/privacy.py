@@ -83,10 +83,17 @@ def export(customer, user):
         'leads': [{'id': l.pk, 'created_at': l.created_at.isoformat(), 'status': l.status, 'name': l.name,
                    'email': l.email, 'phone': l.phone, 'interest': l.interest, 'notes': l.notes}
                   for l in leads],
-        'conversations': [{'id': c.pk, 'started_at': c.created_at.isoformat(),
-                           'messages': [{'role': m.role, 'text': m.text, 'at': m.created_at.isoformat()}
-                                        for m in c.messages.order_by('created_at')]}
+        'conversations': [{'id': c.pk, 'started_at': c.created_at.isoformat(), 'channel': c.channel_type,
+                           'subject': c.subject, 'address': c.contact_address,
+                           'messages': [{'role': m.role, 'text': m.text, 'at': m.created_at.isoformat(),
+                                         'channel': m.channel_type,
+                                         'files': [a.filename for a in m.attachment_files.all()]}
+                                        for m in c.messages.order_by('created_at')],
+                           'team_notes': [{'text': n.text, 'at': n.created_at.isoformat()} for n in c.notes.all()]}
                           for c in customer.conversations.order_by('created_at')],
+        # Phase 4: the person's addresses on each channel.
+        'channel_identities': [{'channel': i.channel_type, 'address': i.address, 'verified': i.verified,
+                                'first_seen_at': i.first_seen_at.isoformat()} for i in customer.channel_identities.all()],
         'staff_notes': [{'text': n.text, 'at': n.created_at.isoformat()} for n in customer.notes.all()],
         # Phase 2: commercial records about the person.
         'deals': [{'id': d.pk, 'title': d.title, 'status': d.status, 'stage': d.stage.name,
@@ -136,6 +143,19 @@ def erase(customer, user):
     from ..models import AgentActivity
     counts['agent_activity_detached'] = AgentActivity.objects.filter(customer=customer).update(
         customer=None, customer_context={})
+    # Phase 4: channel addresses, subjects, email headers, files and internal
+    # notes on their conversations go too (docs/OMNICHANNEL.md §9).
+    from ..models import ChannelIdentity, ChatConversation, ConversationNote, MessageAttachment
+    ChatMessage.objects.filter(conversation__customer=customer).update(metadata={})
+    ChatConversation.objects.filter(customer=customer).update(contact_address='', contact_name='', subject='',
+                                                              external_thread_id='')
+    counts['conversation_notes'] = ConversationNote.objects.filter(conversation__customer=customer).delete()[0]
+    files = MessageAttachment.objects.filter(message__conversation__customer=customer)
+    for row in files:
+        if row.file:
+            row.file.delete(save=False)
+    counts['attachments'] = files.delete()[0]
+    counts['channel_identities'] = ChannelIdentity.objects.filter(customer=customer).delete()[0]
     customer.display_name, customer.tags, customer.status = '', [], 'ERASED'
     customer.preferred_channel = ''
     customer.save(update_fields=['display_name', 'tags', 'status', 'preferred_channel', 'updated_at'])

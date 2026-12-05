@@ -32,6 +32,10 @@ KNOWLEDGE_STATUS_CHOICES = [
 ]
 
 
+CHANNEL_TYPE_CHOICES = [('WEBSITE', 'Website chat'), ('EMAIL', 'Email'), ('WHATSAPP', 'WhatsApp'),
+                        ('INSTAGRAM', 'Instagram'), ('MESSENGER', 'Facebook Messenger'), ('SMS', 'SMS')]
+
+
 def _generate_visitor_id():
     return str(uuid.uuid4())
 
@@ -408,11 +412,33 @@ class ChatConversation(models.Model):
     # Milestone 5: the specialised agent currently answering (receptionist, sales, support).
     active_agent = models.CharField(max_length=40, blank=True, db_default='')
 
+    # Phase 4 (docs/OMNICHANNEL.md): which channel the conversation runs on.
+    # Existing rows are website chats (db_default), whose channel row stays
+    # empty - the website chat is a built-in channel, not a Channel record.
+    channel = models.ForeignKey('Channel', null=True, blank=True, on_delete=models.SET_NULL, related_name='conversations')
+    channel_type = models.CharField(max_length=12, choices=CHANNEL_TYPE_CHOICES, default='WEBSITE', db_default='WEBSITE')
+    external_thread_id = models.CharField(max_length=255, blank=True, db_default='',
+                                          help_text='Provider thread reference, e.g. the first email Message-ID.')
+    contact_address = models.CharField(max_length=255, blank=True, db_default='',
+                                       help_text="The customer's address on this channel (email, phone, platform user id).")
+    contact_name = models.CharField(max_length=150, blank=True, db_default='')
+    subject = models.CharField(max_length=300, blank=True, db_default='')
+    PRIORITY_CHOICES = [('LOW', 'Low'), ('NORMAL', 'Normal'), ('HIGH', 'High'), ('URGENT', 'Urgent')]
+    priority = models.CharField(max_length=8, choices=PRIORITY_CHOICES, default='NORMAL', db_default='NORMAL')
+    assigned_to = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name='assigned_conversations')
+    taken_over_at = models.DateTimeField(null=True, blank=True)
+    last_message_at = models.DateTimeField(null=True, blank=True)
+    last_customer_message_at = models.DateTimeField(null=True, blank=True,
+                                                    help_text="Start of the provider's reply window (WhatsApp, Messenger, Instagram).")
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ['-updated_at']
+        indexes = [models.Index(fields=['business', 'channel_type', '-updated_at'], name='conversation_channel_recent'),
+                   models.Index(fields=['channel', 'contact_address'], name='conversation_contact')]
 
     def __str__(self):
         return f"Conversation {self.id} - {self.business.name} ({self.status})"
@@ -450,10 +476,28 @@ class ChatMessage(models.Model):
                                          help_text="source_urls of KnowledgeChunks used to ground this reply.")
     agent = models.CharField(max_length=40, blank=True, db_default='', help_text="Agent that wrote this ASSISTANT message.")
 
+    # Phase 4: channel and delivery. Website messages need no delivery (the
+    # widget reads them from the database), so their status stays ''.
+    channel = models.ForeignKey('Channel', null=True, blank=True, on_delete=models.SET_NULL, related_name='messages')
+    channel_type = models.CharField(max_length=12, choices=CHANNEL_TYPE_CHOICES, default='WEBSITE', db_default='WEBSITE')
+    external_id = models.CharField(max_length=255, blank=True, db_default='', help_text='Provider message id.')
+    DELIVERY_CHOICES = [('', 'Not applicable'), ('QUEUED', 'Queued'), ('SENDING', 'Sending'), ('SENT', 'Sent'),
+                        ('DELIVERED', 'Delivered'), ('READ', 'Read'), ('FAILED', 'Failed'),
+                        ('UNKNOWN', 'Unknown'), ('CANCELLED', 'Not sent')]
+    delivery_status = models.CharField(max_length=10, choices=DELIVERY_CHOICES, blank=True, db_default='')
+    delivery_error = models.CharField(max_length=300, blank=True, db_default='')
+    delivery_attempts = models.PositiveSmallIntegerField(default=0, db_default=0)
+    status_updated_at = models.DateTimeField(null=True, blank=True)
+    sent_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    metadata = models.JSONField(default=dict, blank=True, db_default=models.Value({}, output_field=models.JSONField()),
+                                help_text='Channel details, e.g. email message_id/in_reply_to/subject, template name.')
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         ordering = ['created_at']
+        constraints = [models.UniqueConstraint(fields=['channel', 'external_id'], name='unique_channel_message',
+                                               condition=~models.Q(external_id='') & models.Q(channel__isnull=False))]
 
     def __str__(self):
         return f"{self.role}: {self.text[:50]}"
@@ -813,7 +857,9 @@ class AISettingsChange(models.Model):
                ('AGENT_UPDATED', 'Agent settings changed'), ('PROFILE_UPDATED', 'Business profile updated'),
                # Milestone 6
                ('CAPABILITY_UPDATED', 'Feature switched on or off'), ('LOCATION_UPDATED', 'Location changed'),
-               ('DEPARTMENT_UPDATED', 'Department changed'), ('ACCESS_UPDATED', 'Team member access changed'),
+               ('DEPARTMENT_UPDATED', 'Department changed'), ('ACCESS_UPDATED', 'Team member access changed'), ('CHANNEL_CONNECTED', 'Channel connected'),
+               ('CHANNEL_UPDATED', 'Channel settings changed'), ('CHANNEL_DISCONNECTED', 'Channel disconnected'),
+               ('COMMUNICATION_UPDATED', 'Communication settings changed'),
                ('ONBOARDING_UPDATED', 'Workspace setup answered')]
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='ai_settings_changes')
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
@@ -1141,9 +1187,11 @@ class BusinessCapabilitySetting(models.Model):
 class Customer(models.Model):
     STATUS_CHOICES = [('ACTIVE', 'Active'), ('ARCHIVED', 'Archived'), ('MERGED', 'Merged'), ('ERASED', 'Erased')]
     CHANNEL_CHOICES = [('', 'No preference'), ('EMAIL', 'Email'), ('PHONE', 'Phone'), ('SMS', 'SMS'),
-                       ('WHATSAPP', 'WhatsApp'), ('CHAT', 'Website chat')]
+                       ('WHATSAPP', 'WhatsApp'), ('CHAT', 'Website chat'),
+                       ('INSTAGRAM', 'Instagram'), ('MESSENGER', 'Facebook Messenger')]
     SOURCE_CHOICES = [('WEBSITE_CHAT', 'Website chat'), ('STAFF', 'Added by staff'), ('IMPORT', 'Import'),
-                      ('OTHER', 'Other')]
+                      ('OTHER', 'Other'), ('EMAIL', 'Email'), ('WHATSAPP', 'WhatsApp'), ('INSTAGRAM', 'Instagram'),
+                      ('MESSENGER', 'Facebook Messenger'), ('SMS', 'SMS')]
 
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customers')
     display_name = models.CharField(max_length=150, blank=True)
@@ -1238,7 +1286,7 @@ class CustomerConsent(models.Model):
     the current state; no row means consent is unknown (treated as not given
     for marketing)."""
     CHANNEL_CHOICES = [('ANY', 'Any channel'), ('EMAIL', 'Email'), ('PHONE', 'Phone'), ('SMS', 'SMS'),
-                       ('WHATSAPP', 'WhatsApp')]
+                       ('WHATSAPP', 'WhatsApp'), ('INSTAGRAM', 'Instagram'), ('MESSENGER', 'Facebook Messenger')]
     PURPOSE_CHOICES = [('MARKETING', 'Marketing'), ('SERVICE', 'Service updates')]
     STATUS_CHOICES = [('GRANTED', 'Granted'), ('WITHDRAWN', 'Withdrawn')]
     SOURCE_CHOICES = [('CUSTOMER', 'Customer, self-service'), ('STAFF', 'Recorded by staff'),
@@ -1539,3 +1587,215 @@ class CrmAlert(models.Model):
                                     condition=models.Q(period__isnull=False), name='one_digest_per_day'),
         ]
         indexes = [models.Index(fields=['user', 'business', 'read_at'], name='crm_alert_inbox')]
+
+
+# ── Phase 4: omnichannel communication (docs/OMNICHANNEL.md) ──────────────
+
+def _webhook_key():
+    import secrets as _secrets
+    return _secrets.token_urlsafe(24)
+
+
+class Channel(models.Model):
+    """One connected account on one channel (an email address, a WhatsApp
+    number, an Instagram account, a Facebook Page, an SMS number). Secrets
+    live only in credentials_encrypted (Fernet, CREDENTIAL_ENCRYPTION_KEY) and
+    are never returned by the API. The webhook URL carries webhook_key, so a
+    provider event reaches exactly one channel and is checked with that
+    channel's own signing secret."""
+    STATUS_CHOICES = [('AWAITING_CREDENTIALS', 'Awaiting credentials'), ('CONNECTED', 'Connected'),
+                      ('ERROR', 'Connection problem'), ('DISABLED', 'Disconnected')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='channels')
+    channel_type = models.CharField(max_length=12, choices=CHANNEL_TYPE_CHOICES)
+    provider = models.CharField(max_length=30)
+    name = models.CharField(max_length=100)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='AWAITING_CREDENTIALS')
+    business_location = models.ForeignKey('BusinessLocation', null=True, blank=True, on_delete=models.SET_NULL,
+                                          related_name='channels', help_text='New conversations are placed here.')
+    department = models.ForeignKey('Department', null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='channels', help_text='New conversations are routed here.')
+    default_assignee = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                         related_name='+')
+    ai_enabled = models.BooleanField(default=True, help_text='Let the AI agents answer on this channel.')
+    config = models.JSONField(default=dict, blank=True, help_text='Non-secret settings, e.g. from address, phone number id.')
+    credentials_encrypted = models.TextField(blank=True)
+    credential_keys = models.JSONField(default=list, blank=True, help_text='Which secrets are stored (names only).')
+    external_account_id = models.CharField(max_length=255, blank=True)
+    external_channel_id = models.CharField(max_length=255, blank=True,
+                                           help_text='The address/number/page/account id the provider uses.')
+    webhook_key = models.CharField(max_length=64, unique=True, default=_webhook_key)
+    health = models.JSONField(default=dict, blank=True)
+    last_error = models.CharField(max_length=300, blank=True)
+    last_error_at = models.DateTimeField(null=True, blank=True)
+    last_success_at = models.DateTimeField(null=True, blank=True)
+    last_inbound_at = models.DateTimeField(null=True, blank=True)
+    last_outbound_at = models.DateTimeField(null=True, blank=True)
+    live_tested_at = models.DateTimeField(null=True, blank=True,
+                                          help_text='When a real provider round trip last succeeded.')
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    disconnected_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['channel_type', 'name']
+        constraints = [models.UniqueConstraint(
+            fields=['provider', 'external_channel_id'], name='unique_active_channel_account',
+            condition=~models.Q(external_channel_id='') & ~models.Q(status='DISABLED'))]
+
+    def __str__(self):
+        return f'{self.get_channel_type_display()} {self.name} ({self.business_id})'
+
+
+class CommunicationSettings(models.Model):
+    """Business-wide communication settings; channels carry their own routing."""
+    business = models.OneToOneField(Business, on_delete=models.CASCADE, related_name='communication_settings')
+    business_hours = models.JSONField(default=dict, blank=True,
+                                      help_text='{"mon": [["09:00", "17:00"]], ...}; empty means always open.')
+    after_hours_message = models.CharField(max_length=500, blank=True)
+    ai_outside_hours = models.BooleanField(default=True)
+    continue_across_channels = models.BooleanField(
+        default=True, help_text="A customer with a verified contact continues their open conversation on another channel.")
+    default_department = models.ForeignKey('Department', null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    default_assignee = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+                                         related_name='+')
+    notify_new_conversations = models.BooleanField(default=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class ChannelIdentity(models.Model):
+    """Someone's address on a channel (email, phone, WhatsApp id, Instagram or
+    Messenger user id). Linked to a customer; `verified` only when the link
+    rests on proof (a verified contact, a confirmed code, a staff decision) -
+    never because a message arrived from that address."""
+    LINK_CHOICES = [('NEW_PROFILE', 'New profile for a new sender'), ('VERIFIED_CONTACT', 'Matches a verified contact'),
+                    ('STAFF', 'Linked by staff'), ('CODE', 'Confirmed with a code')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='channel_identities')
+    channel_type = models.CharField(max_length=12, choices=CHANNEL_TYPE_CHOICES)
+    address = models.CharField(max_length=255)
+    display_name = models.CharField(max_length=150, blank=True)
+    customer = models.ForeignKey('Customer', null=True, blank=True, on_delete=models.SET_NULL, related_name='channel_identities')
+    verified = models.BooleanField(default=False)
+    link_method = models.CharField(max_length=20, choices=LINK_CHOICES, default='NEW_PROFILE')
+    linked_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    first_seen_at = models.DateTimeField(default=timezone.now)
+    last_seen_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['business', 'channel_type', 'address'], name='unique_channel_identity')]
+
+
+class WebhookEvent(models.Model):
+    """Every accepted provider event, keyed for replay protection: the same
+    (provider, event_key) is processed once however often it is delivered."""
+    STATUS_CHOICES = [('RECEIVED', 'Received'), ('PROCESSED', 'Processed'), ('IGNORED', 'Ignored'), ('FAILED', 'Failed')]
+    provider = models.CharField(max_length=30)
+    channel = models.ForeignKey(Channel, null=True, blank=True, on_delete=models.SET_NULL, related_name='webhook_events')
+    event_key = models.CharField(max_length=255)
+    kind = models.CharField(max_length=20, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='RECEIVED')
+    error = models.CharField(max_length=300, blank=True)
+    received_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['provider', 'event_key'], name='unique_webhook_event')]
+        indexes = [models.Index(fields=['channel', '-received_at'], name='webhook_event_recent')]
+
+
+class ConversationNote(models.Model):
+    """Internal note on a conversation - never a ChatMessage, so it can never
+    reach the customer (the widget reads every message of its conversation)."""
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='conversation_notes')
+    conversation = models.ForeignKey(ChatConversation, on_delete=models.CASCADE, related_name='notes')
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name='+')
+    text = models.CharField(max_length=2000)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at']
+
+
+class ConversationEvent(models.Model):
+    """Assignment, takeover and status history of a conversation."""
+    KIND_CHOICES = [('ASSIGNED', 'Assigned'), ('UNASSIGNED', 'Unassigned'), ('TAKEN_OVER', 'Taken over'),
+                    ('RELEASED', 'Handed back to AI'), ('STATUS', 'Status changed'), ('PRIORITY', 'Priority changed'),
+                    ('ROUTED', 'Routed by channel settings'), ('IDENTITY', 'Customer linked'),
+                    ('CHANNEL_JOINED', 'Continued on another channel')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='conversation_events')
+    conversation = models.ForeignKey(ChatConversation, on_delete=models.CASCADE, related_name='events')
+    kind = models.CharField(max_length=20, choices=KIND_CHOICES)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    assigned_to = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    detail = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['created_at', 'id']
+
+
+class ConversationRead(models.Model):
+    """When a team member last read a conversation (per-person unread state)."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='+')
+    conversation = models.ForeignKey(ChatConversation, on_delete=models.CASCADE, related_name='reads')
+    read_at = models.DateTimeField()
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['user', 'conversation'], name='unique_conversation_read')]
+
+
+def _attachment_storage():
+    from django.core.files.storage import FileSystemStorage
+    return FileSystemStorage(location=settings.CHANNEL_ATTACHMENT_ROOT, base_url=None)
+
+
+def _attachment_path(instance, filename):
+    return f'{instance.business_id}/{uuid.uuid4().hex}'
+
+
+class MessageAttachment(models.Model):
+    """A file on a channel message. Stored outside MEDIA_ROOT, served only
+    through the scoped download endpoint, always as a download."""
+    STATUS_CHOICES = [('STORED', 'Stored'), ('PENDING', 'Waiting to be fetched'), ('REJECTED', 'Rejected'),
+                      ('FAILED', 'Could not be fetched')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='message_attachments')
+    message = models.ForeignKey(ChatMessage, on_delete=models.CASCADE, related_name='attachment_files')
+    file = models.FileField(storage=_attachment_storage, upload_to=_attachment_path, blank=True)
+    filename = models.CharField(max_length=255)
+    content_type = models.CharField(max_length=100)
+    size = models.PositiveIntegerField(default=0)
+    sha256 = models.CharField(max_length=64, blank=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='STORED')
+    reject_reason = models.CharField(max_length=200, blank=True)
+    scan_status = models.CharField(max_length=12, default='NOT_SCANNED')
+    external_ref = models.CharField(max_length=500, blank=True, help_text='Provider media id (never a signed URL).')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ContactVerification(models.Model):
+    """Proof that a customer controls an email address or phone number: a
+    one-time code and link sent to it. Only hashes are stored; the contact is
+    marked verified only after the code or link comes back."""
+    STATUS_CHOICES = [('PENDING', 'Waiting for the customer'), ('VERIFIED', 'Verified'), ('EXPIRED', 'Expired'),
+                      ('FAILED', 'Too many wrong codes'), ('CANCELLED', 'Cancelled'), ('NOT_SENT', 'Could not be sent')]
+    business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='contact_verifications')
+    customer = models.ForeignKey('Customer', on_delete=models.CASCADE, related_name='verifications')
+    contact = models.ForeignKey('CustomerContact', on_delete=models.CASCADE, related_name='verifications')
+    channel = models.ForeignKey(Channel, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    channel_type = models.CharField(max_length=12, choices=CHANNEL_TYPE_CHOICES)
+    code_hash = models.CharField(max_length=64)
+    token_hash = models.CharField(max_length=64, unique=True)
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='PENDING')
+    attempts = models.PositiveSmallIntegerField(default=0)
+    expires_at = models.DateTimeField()
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    send_error = models.CharField(max_length=300, blank=True)
+    provider_message_id = models.CharField(max_length=255, blank=True)
+    verified_at = models.DateTimeField(null=True, blank=True)
+    verified_via = models.CharField(max_length=10, blank=True, help_text='code or link')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['contact', '-created_at'], name='verification_contact')]

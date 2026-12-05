@@ -79,3 +79,6 @@ mobile/android/app/google-services.json
 
 # Celery Beat runtime state
 backend/project/celerybeat-schedule*
+
+# Phase 4: private channel attachments
+backend/project/private_media/

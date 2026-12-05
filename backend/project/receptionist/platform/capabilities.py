@@ -66,7 +66,7 @@ register(Capability(
     'knowledge_centre', 'Knowledge Centre', 'Business information the AI answers from: website, documents and '
     'verified entries.', 'core', 'available', implemented_by='receptionist/knowledge/'))
 register(Capability(
-    'inbox', 'Inbox', 'Customer conversations from the website chat, with human takeover and replies.', 'core',
+    'inbox', 'Inbox', 'Customer conversations from the website chat and connected channels, with human takeover and replies.', 'core',
     'available', implemented_by='ChatConversation, priority-queue, conversation reply'))
 register(Capability(
     'lead_management', 'Leads', 'Captured enquiries, pipeline stages, follow-ups, assignment and export.', 'core',
@@ -165,5 +165,9 @@ register(Capability(
     'sales_forecasting', 'Sales forecasting', 'Forecasts of future sales.', 'core', 'planned',
     note='Planned. Today reports show the weighted pipeline from your own probabilities, not a forecast.'))
 register(Capability(
-    'communication_integrations', 'Channels', 'WhatsApp, Instagram, email and SMS conversations.', 'core',
-    'planned', note='The website chat is the only connected channel today.'))
+    'communication_integrations', 'Channels', 'Email, WhatsApp, Instagram, Facebook Messenger and SMS conversations '
+    'in the same inbox as the website chat.', 'core', 'partial', depends_on=('inbox',),
+    configuration='Connect each channel with your own provider account (Mailgun, Meta, Twilio).',
+    implemented_by='receptionist/messaging/, Channel, communication_views.py',
+    note='Each channel needs your own provider account. A channel shows as working only after a real message has '
+         'been received and sent on it.'))

@@ -21,7 +21,7 @@ from django.utils import timezone
 
 from ..models import (
     CapturedLead, ChatConversation, Customer, CustomerConsent, CustomerContact, CustomerEvent, CustomerMemory,
-    AgentActivity, CustomerMerge, CustomerNote, Deal, FollowUp,
+    AgentActivity, ChannelIdentity, CustomerMerge, CustomerNote, Deal, FollowUp,
 )
 
 logger = logging.getLogger(__name__)
@@ -243,6 +243,7 @@ _MOVABLE = (
     ('memories', CustomerMemory), ('consents', CustomerConsent), ('notes', CustomerNote),
     ('deals', Deal), ('follow_ups', FollowUp),          # Phase 2 (docs/CRM.md)
     ('agent_activities', AgentActivity),                # Phase 3 (docs/AGENT_INTELLIGENCE.md)
+    ('channel_identities', ChannelIdentity),            # Phase 4 (docs/OMNICHANNEL.md)
 )
 
 

@@ -335,3 +335,59 @@ def crm_daily_summaries():
     at their chosen local hour; at most one per person per day."""
     from .crm import alerts
     return {'sent': alerts.daily_summaries()}
+
+
+# ── Phase 4: channels (docs/OMNICHANNEL.md) ──────────────────────────────
+
+@shared_task(ignore_result=True)
+def channel_turn(message_id, ai=True):
+    """Answer a channel message with the same runtime as the widget."""
+    from . import chatbot
+    from .models import ChatMessage
+    message = ChatMessage.objects.select_related('conversation').filter(pk=message_id, role='VISITOR').first()
+    if message is None:
+        return
+    reason = '' if ai else 'channel_ai_off'
+    chatbot.route_and_respond(message.conversation, message.text, visitor_message=message, no_ai_reason=reason)
+
+
+@shared_task(ignore_result=True)
+def deliver_message(message_id):
+    from .messaging import outbound
+    outcome, countdown = outbound.deliver(message_id)
+    if outcome == 'retry' and countdown:
+        try:
+            deliver_message.apply_async(args=[message_id], countdown=countdown)
+        except Exception:
+            logger.exception('Could not schedule a retry for message %s; the sweep will pick it up', message_id)
+    return outcome
+
+
+@shared_task(ignore_result=True)
+def fetch_channel_attachment(attachment_id):
+    """Download a file the provider only referenced (WhatsApp media id, a
+    Messenger/Instagram/Twilio media URL), check it and store it privately."""
+    from .messaging import attachments, credentials, registry
+    from .messaging.base import AmbiguousSend, ProviderError
+    from .models import MessageAttachment
+    row = (MessageAttachment.objects.select_related('message__channel').filter(pk=attachment_id, status='PENDING')
+           .first())
+    if row is None or row.message.channel is None:
+        return
+    channel = row.message.channel
+    adapter = registry.get(channel.provider)
+    try:
+        content, content_type, filename = adapter.fetch_attachment(channel, credentials.read(channel), row.external_ref)
+    except (ProviderError, AmbiguousSend) as exc:
+        row.status, row.reject_reason, row.external_ref = 'FAILED', str(exc)[:200], ''
+        row.save(update_fields=['status', 'reject_reason', 'external_ref'])
+        return
+    if len(content) > attachments.settings.CHANNEL_MAX_ATTACHMENT_BYTES:
+        content = content[:attachments.settings.CHANNEL_MAX_ATTACHMENT_BYTES + 1]
+    attachments.fill(row, content, content_type, filename)
+
+
+@shared_task(ignore_result=True)
+def channel_sweep():
+    from .messaging import outbound
+    return outbound.sweep()
