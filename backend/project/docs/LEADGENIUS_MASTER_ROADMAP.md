@@ -91,6 +91,17 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 | Live API check | Flutter `CustomerApi` against the local backend: page, catalogue, enquiry, portal, request, conversation reply (answered by the AI pipeline) |
 | Builds | The Android debug APK builds. Not installed on the Pixel 9 Pro AVD: its data partition is full (`INSTALL_FAILED_INSUFFICIENT_STORAGE`) |
 
+**After Phase 6 (M12, restaurant operations):**
+
+| Suite | Result |
+|---|---|
+| Backend (PostgreSQL) | **1135 tests OK** (1 skipped: the Redis throttle test). That is the 1045-test Phase 5 baseline plus 90 restaurant tests, including the two threaded concurrency tests (last-table race, walk-in vs booking) |
+| Backend (SQLite settings) | 1135 tests, 7 skipped (the PostgreSQL-only concurrency tests among them). The only failures are the two known SQLite-only ones: the health check and the chat concurrency timing test |
+| Web smoke test (Puppeteer) | Customer page: menu with allergen text, book a table (server times, confirmed), order with a required modifier refused by the server and then a server total, portal booking and order lists with cancel, and no overflow at 360 px. Workspace: Restaurant (Today, Floor & tables, Menu, Settings, Reports with verified revenue), Orders (accept), Kitchen display, and no overflow at 390 px |
+| Flutter `test` | 119 pass (7 new restaurant tests) |
+| Flutter `analyze` | The same 3 known infos |
+| Builds | The Android debug APK builds |
+
 ## 1. What exists
 
 | Area | Implementation | State |
@@ -108,7 +119,7 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 | Hardening (M6.1) | Admin-only changes, scoped notifications, outbound switch, unpaid AI cap, billing safeguard | Working |
 | Outbound (older product) | `lead.Lead`, `campaign`, `interaction` (Klaviyo email), meetings | Working for email only; account-level, not per business |
 | DaleAI (older) | Insights, actions, config; `ask` deprecated, sunset 2027-06-30 | Legacy |
-| Restaurant | Industry template, menu knowledge category, reservation *requests* | Partial |
+| Restaurant (Phase 6) | `receptionist/restaurant/`: menus with modifiers and allergens, areas, tables and combinations, the availability engine (row locks plus a PostgreSQL exclusion constraint), reservations, waitlist, walk-ins, dining sessions, Decimal pricing, orders, kitchen display, offline payment records, reports, AI tools and a Booking Agent; web, customer page and Flutter screens (`docs/RESTAURANT_OPERATIONS.md`) | Working; orders partial (no online payment, no delivery) |
 | Website | `frontend/static/html/receptionist.html`: a single 6,000-line Vue 3 page | Working |
 | Flutter | `mobile/`: dashboard, inbox, leads, knowledge, agents, platform screens | Working |
 
@@ -121,7 +132,7 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 | Follow-up | Phase 2 done: one `FollowUp` queue, completion history, reminders, overdue/escalation alerts, daily summaries (in-app and Web Push) | Native mobile push (owner decision, §5); reminders sent to customers by email or SMS (Phase 4 delivers replies only; outbound reminders need consent rules and approval) |
 | Omnichannel | Phase 4 done in code: unified inbox, Mailgun email, WhatsApp Cloud, Instagram, Messenger, Twilio SMS, identity, verification, delivery tracking, analytics | Real provider accounts and live tests (owner approval); Meta app review; virus scanning (ClamAV sidecar); marketing/broadcast sending; native push |
 | Customer experience | Widget only | Public business pages, booking, ordering, customer portal, customer access tokens |
-| Restaurant operations | Reservation requests | Menu models, tables, availability engine, orders, kitchen workflow, payments |
+| Restaurant operations | Phase 6 done: menu, tables, availability engine, reservations, waitlist, walk-ins, orders, kitchen, offline payment records | Online payment provider (owner decision, §5); delivery orders; live kitchen push (WebSockets); mobile menu editing and settings; deposits |
 | Workflows | None (agents and tools are event-driven, but nothing is configurable) | Trigger/condition/action engine and builder |
 | Analytics | Overview, agent performance, AI usage | A metrics layer, dashboards per role, and an analyst grounded in that layer |
 | Industries | General and restaurant templates; others listed as planned | Hospitality, real estate, retail and others |
@@ -161,7 +172,8 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 - **Channel plan placement.** Channels (`communication_integrations`, partial) are offered on every plan today, like the other non-planned capabilities. Decide whether they stay on all plans.
 - **Attachment virus scanning.** Optional ClamAV scanning is built (Phase 5, `ATTACHMENT_SCANNER=clamd`) and off by default. Running a `clamd` container (2–4 GB RAM, roughly $10–30 a month) is recommended before real customer files arrive; it needs the owner's approval (`docs/CUSTOMER_EXPERIENCE.md` §21).
 - **Customer page domain.** Set `PUBLIC_SITE_URL` to the production HTTPS origin; per-business custom domains are not built.
-- **Payments and POS providers** for restaurant orders.
+- **Payments and POS providers** for restaurant orders. Phase 6 is payment-ready but provider-free: staff record offline payments (unverified), PENDING/FAILED are reserved, and `verified_revenue` stays 0 until a provider sends signed confirmations. Candidates are Flutterwave, Pesapal, MTN/Airtel mobile money, or Stripe. None has been chosen (`docs/RESTAURANT_OPERATIONS.md` §29).
+- **PostgreSQL `btree_gist`.** Migration `0037` runs `CREATE EXTENSION IF NOT EXISTS btree_gist`. The production database role must be allowed to do this, or a DBA must create the extension first.
 - **Staticfiles history.** Whether to remove the 163 tracked collectstatic files from Git.
 
 ## 6. Dependencies between phases
@@ -185,11 +197,11 @@ P11 Security/perf         continuous; full audit before P12
 |---|---|---|---|
 | 0 | Baseline | Clean committed baseline; roadmap; test baseline recorded | ✅ |
 | 1 | Customer intelligence (M7) | Customer profiles per business. Contacts with verification. Memory that separates stated, inferred and verified facts. Consent history. Duplicate detection plus manual, reversible, audited merge. Export and erasure. Scope-filtered directory, profile and timeline on web and Flutter. Existing leads backfilled without data loss. Isolation, scope and role tests. | ✅ done (M7) |
-| 2 | CRM (M8) | Configurable pipelines and stages, deals linked to customers, loss reasons, follow-up queue with overdue alerts, actual vs estimated values, sales analytics from records | ✅ done (M8). Verified revenue awaits a payment/POS integration; forecasting is planned |
-| 3 | Agents | Better Sales qualification and intent detection; justified new agents (Booking, Analytics); agents read customer context only through permitted tools; observability | ✅ done (M9). Intents, qualification, support escalation, follow-up and assistant tools, per-turn records and observability. Booking waits for Phase 6's availability engine; Analytics and Customer Success are covered by existing agents. Cost is estimated only (no provider billing data) |
+| 2 | CRM (M8) | Configurable pipelines and stages, deals linked to customers, loss reasons, follow-up queue with overdue alerts, actual vs estimated values, sales analytics from records | ✅ done (M8). Verified revenue awaits a payment/POS integration (Phase 6 reports show it as 0 with that note); forecasting is planned |
+| 3 | Agents | Better Sales qualification and intent detection; justified new agents (Booking, Analytics); agents read customer context only through permitted tools; observability | ✅ done (M9). Intents, qualification, support escalation, follow-up and assistant tools, per-turn records and observability. Booking was added in Phase 6, on the availability engine. Analytics and Customer Success are covered by existing agents. Cost is estimated only (no provider billing data) |
 | 4 | Omnichannel | Unified inbox with a channel field. Email first, then WhatsApp, Instagram, Messenger and SMS adapters with signature verification, idempotency, delivery status and retries. Honest "awaiting credentials" states. | ✅ (in code; live tests pending) |
 | 5 | Customer experience | Public business pages, customer tokens, self-service portal (bookings, preferences, consent), widget recognition with consent | ✅ done in code (M11). Requests are not bookings until a person accepts them (availability is Phase 6). Live delivery of codes and updates waits for a connected channel. Flutter has customer mode; Phase 5 workspace screens are web only |
-| 6 | Restaurant | Menu, tables, availability engine with database-level double-booking protection, orders, kitchen statuses, notifications | ⏳ |
+| 6 | Restaurant | Menu, tables, availability engine with database-level double-booking protection, orders, kitchen statuses, notifications | ✅ done in code (M12). The menu, tables, reservations, waitlist, walk-ins, orders and kitchen work on the backend, web, customer page and Flutter. **Orders are partial**: there is no online payment (offline records only, `verified_revenue` 0) and no delivery. Customer messages need a connected channel. The kitchen display polls. Mobile has no menu editing or settings. See `docs/RESTAURANT_OPERATIONS.md` |
 | 7 | Workflows | Trigger/condition/action engine on Celery: idempotent, loop-safe, audited, with a simple builder | ⏳ |
 | 8 | Business intelligence | Metrics layer, role dashboards, analyst answers from that layer that state their periods | ⏳ |
 | 9 | Industries | Hospitality, real estate, retail, education, professional services (templates, widgets, workflows) | ⏳ |

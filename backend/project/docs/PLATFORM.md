@@ -26,7 +26,7 @@ Statuses:
 | Status | Meaning |
 |---|---|
 | `available` | Works fully |
-| `partial` | Works, with limits stated in its note (e.g. the restaurant menu is knowledge entries, not an ordering system) |
+| `partial` | Works, with limits stated in its note (e.g. restaurant orders: no online payment and no delivery) |
 | `request_only` | Records requests for the team to confirm. Nothing is ever booked (reservations, appointments) |
 | `planned` | Not built. Never entitled, never in navigation, and shown only as "coming later" |
 
@@ -169,7 +169,7 @@ The items are:
 
 The workspace response also carries `user.id`, so clients can tell "you are handling this" apart from a colleague.
 
-Labels follow the industry: "Reservations" for restaurants and "Appointment requests" otherwise. The leads label uses the template's terminology.
+Labels follow the industry: "Table requests" for restaurants (Phase 6: these are Phase 5 requests; real bookings are on the **Restaurant** page) and "Appointment requests" otherwise. Phase 6 adds the navigation items `restaurant` (capability `restaurant_operations`) and `orders` ("Orders & kitchen", capability `restaurant_orders`, which is `partial`) for restaurants. See `docs/RESTAURANT_OPERATIONS.md`. The leads label uses the template's terminology.
 
 Progressive disclosure: locations, departments and team access appear only when the plan includes them, or once the business already uses them. A one-branch business is not shown enterprise set-up.
 

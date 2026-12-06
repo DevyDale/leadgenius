@@ -78,11 +78,20 @@ Phase 3 (`docs/AGENT_INTELLIGENCE.md`) adds and extends tools. All of them still
 No HIGH-risk tool is registered. `register()` refuses a HIGH-risk tool that
 could run without approval, and the API refuses `AUTO` approval for one.
 
+Phase 6 (`docs/RESTAURANT_OPERATIONS.md` §19) adds the restaurant tools in `tools/restaurant_tools.py`. They are restaurant-only and LOW risk, because every rule is enforced by the restaurant services rather than by the model:
+
+- `get_menu`, `check_table_availability`, `create_reservation`, `get_reservation_status`, `cancel_reservation`, `reschedule_reservation`, `join_waitlist` and `create_order`.
+- A reservation is created only for a slot the availability engine offers, so it is PENDING or CONFIRMED according to the restaurant's mode.
+- Status, cancel and reschedule work only on a reservation from this conversation or this customer.
+- `create_order` takes takeaway or collection orders, priced by the server and left SUBMITTED until staff accept them.
+- `RESTAURANT_SWITCHES` in `engine.py` hides a tool (`feature_off`) while reservations, the waitlist or online orders are switched off.
+- No tool records payments, refunds, discounts or table choices.
+
 ### Deferred, and why
 
 | Tool | Why it is deferred |
 |---|---|
-| Confirmed appointment booking | No availability or calendar integration exists. Claiming a booking would be false. |
+| Confirmed appointment booking (non-restaurant) | There is no calendar integration for appointments, so claiming a booking would be false. Restaurants have real table bookings since Phase 6 |
 | Sending email or SMS to customers | There is no verified outbound channel for receptionist leads yet. That is Milestone 8. |
 | Tools on the outbound `lead.Lead` (tenant-level) | That model is not business-scoped. It needs its own permission model first. |
 | Refunds, payments, arbitrary queries, code or HTTP | Out of scope, and never allowed. |
