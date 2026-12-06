@@ -146,6 +146,9 @@
           <a :href="base" :class="{on: view === 'home'}" @click.prevent="go('')">Home</a>
           <a v-if="page.catalogue.products" :href="base + 'products'" :class="{on: view === 'products'}" @click.prevent="go('products')">Products</a>
           <a v-if="page.catalogue.services" :href="base + 'services'" :class="{on: view === 'services'}" @click.prevent="go('services')">Services</a>
+          <a v-if="rs && rs.menu" :href="base + 'menu'" :class="{on: view === 'menu'}" @click.prevent="go('menu')">Menu</a>
+          <a v-if="rs && rs.reservations.enabled" :href="base + 'reserve'" :class="{on: view === 'reserve'}" @click.prevent="go('reserve')">Book a table</a>
+          <a v-if="rs && rs.orders.enabled" :href="base + 'order'" :class="{on: view === 'order'}" @click.prevent="go('order')">Order</a>
           <a v-if="page.forms.length" :href="base + 'contact'" :class="{on: view === 'contact'}" @click.prevent="go('contact')">Contact us</a>
           <a v-if="page.offers.portal || tokens.length" :href="base + 'portal'" :class="{on: view === 'portal'}" @click.prevent="go('portal')">
             {{ tokens.length ? 'My requests' : 'Sign in' }}</a>
@@ -355,6 +358,166 @@
       </template>
     </main>
 
+    <!-- RESTAURANT: MENU -->
+    <main v-else-if="view === 'menu'" id="main" class="wrap">
+      <h1 style="margin-top:0">Menu</h1>
+      <p v-if="rsError" class="notice bad" role="alert">{{ rsError }}</p>
+      <p v-if="menuData" class="notice small">{{ menuData.allergen_notice }}</p>
+      <p v-if="menuData && !menuData.menus.length" class="muted">The menu is not published yet.</p>
+      <section v-for="m in (menuData ? menuData.menus : [])" :key="m.id" style="margin-bottom:24px">
+        <h2>{{ m.name }}</h2>
+        <p v-if="m.description" class="muted">{{ m.description }}</p>
+        <p v-if="m.service_periods.length" class="small muted">Served: {{ m.service_periods.map(p => p.name).join(', ') }}</p>
+        <div v-for="c in m.categories" :key="c.id">
+          <h3 v-if="c.items.length">{{ c.name }}</h3>
+          <div class="grid">
+            <div v-for="it in c.items" :key="it.id" class="card">
+              <img v-if="it.images.length" :src="it.images[0].url" :alt="it.images[0].alt_text || it.name" loading="lazy" style="width:100%;border-radius:10px;max-height:160px;object-fit:cover">
+              <div class="row" style="justify-content:space-between"><strong>{{ it.name }}</strong>
+                <span class="price" v-if="it.price">{{ money(it.price, menuData.currency) }}</span></div>
+              <p v-if="it.description" class="small">{{ it.description }}</p>
+              <p v-if="it.dietary && it.dietary.length" class="small"><span v-for="d in it.dietary" :key="d" class="pill" style="margin-right:4px">{{ d.replace(/_/g, ' ').toLowerCase() }}</span></p>
+              <p class="small muted">{{ it.allergens.text }}</p>
+              <p v-if="!it.available" class="small"><span class="pill warn">{{ it.availability }}</span></p>
+              <button v-else-if="rs.orders.enabled" class="btn small" @click="startAdd(it)">Add to order</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- RESTAURANT: BOOK A TABLE -->
+    <main v-else-if="view === 'reserve'" id="main" class="wrap" style="max-width:760px">
+      <h1 style="margin-top:0">Book a table</h1>
+      <div v-if="booked" class="card">
+        <h2 style="margin-top:0">{{ booked.reservation.confirmed ? 'Your table is booked' : 'Your table is held' }}</h2>
+        <p>{{ booked.message }}</p>
+        <p><strong>Reference:</strong> {{ booked.reservation.reference }} · {{ booked.reservation.date }} {{ booked.reservation.time }} · {{ booked.reservation.party_size }} guests</p>
+        <p class="pill" :class="booked.reservation.confirmed ? 'ok' : 'warn'">{{ booked.reservation.status_label }}</p>
+        <p v-if="booked.reservation.cancellation_policy" class="small muted">{{ booked.reservation.cancellation_policy }}</p>
+        <div class="row"><button class="btn" @click="go('portal')">See my bookings</button>
+          <button class="btn ghost" @click="booked = null; resetBooking()">Book another</button></div>
+      </div>
+      <form v-else class="card" @submit.prevent="reserve" novalidate>
+        <p v-if="rs.reservations.policy" class="small">{{ rs.reservations.policy }}</p>
+        <div class="form-grid">
+          <div class="field"><label for="r-date">Date *</label>
+            <input id="r-date" type="date" v-model="bk.date" :min="rs.today" @change="loadTimes"><span class="err" v-if="bkErrors.date">{{ bkErrors.date }}</span></div>
+          <div class="field"><label for="r-party">Guests *</label>
+            <input id="r-party" type="number" min="1" :max="rs.reservations.max_party_size" v-model.number="bk.party_size" @change="loadTimes">
+            <span class="err" v-if="bkErrors.party_size">{{ bkErrors.party_size }}</span></div>
+          <div class="field" v-if="rs.areas.length"><label for="r-area">Seating area</label>
+            <select id="r-area" v-model="bk.area" @change="loadTimes"><option value="">No preference</option>
+              <option v-for="a in rs.areas" :key="a.id" :value="a.id">{{ a.name }}</option></select></div>
+        </div>
+        <fieldset class="field" style="border:0;padding:0">
+          <legend>Time *</legend>
+          <p v-if="timesLoading" class="muted small">Checking free tables…</p>
+          <p v-else-if="times && !times.length" class="muted small">No table is free for that party on this day.
+            <a v-if="rs.waitlist.enabled" href="#" @click.prevent="wlOpen = true">Join the waitlist</a></p>
+          <div class="row" v-else-if="times"><button v-for="t in times" :key="t.start" type="button" class="btn small"
+              :class="bk.time === t.time ? '' : 'ghost'" :aria-pressed="bk.time === t.time" @click="bk.time = t.time">{{ t.time }}</button></div>
+          <span class="err" v-if="bkErrors.time">{{ bkErrors.time }}</span>
+        </fieldset>
+        <div class="form-grid">
+          <div class="field"><label for="r-name">Name *</label><input id="r-name" v-model="bk.name" maxlength="150" autocomplete="name">
+            <span class="err" v-if="bkErrors.name">{{ bkErrors.name }}</span></div>
+          <div class="field"><label for="r-phone">Phone</label><input id="r-phone" v-model="bk.phone" maxlength="40" autocomplete="tel">
+            <span class="err" v-if="bkErrors.phone">{{ bkErrors.phone }}</span></div>
+          <div class="field"><label for="r-email">Email</label><input id="r-email" type="email" v-model="bk.email" maxlength="254" autocomplete="email">
+            <span class="err" v-if="bkErrors.email">{{ bkErrors.email }}</span></div>
+          <div class="field"><label for="r-occ">Occasion</label><input id="r-occ" v-model="bk.occasion" maxlength="100"></div>
+        </div>
+        <div class="field"><label for="r-req">Special requests</label><textarea id="r-req" v-model="bk.special_requests" maxlength="500"></textarea>
+          <span class="small muted">Tell us about allergies here and to the staff when you arrive.</span></div>
+        <p v-if="rs.reservations.cancellation_policy" class="small muted">{{ rs.reservations.cancellation_policy }}</p>
+        <p v-if="bkError" class="notice bad" role="alert">{{ bkError }}</p>
+        <div v-if="alternatives.length" class="row"><span class="small">Free times:</span>
+          <button v-for="a in alternatives" :key="a.start" type="button" class="btn small ghost" @click="bk.time = a.time; alternatives = []">{{ a.time }}</button></div>
+        <div style="margin-top:12px"><button class="btn" :disabled="sending || !bk.time">{{ sending ? 'Booking…' : 'Book' }}</button></div>
+      </form>
+      <form v-if="wlOpen && !booked" class="card" style="margin-top:16px" @submit.prevent="joinWaitlist">
+        <h2 style="margin-top:0">Waitlist</h2>
+        <p class="small muted">Being on the waitlist is not a reservation. The restaurant will contact you if a table frees up.</p>
+        <p v-if="wlDone" class="notice">{{ wlDone }}</p>
+        <template v-else>
+          <p class="small">For {{ bk.party_size }} guests on {{ bk.date }}. Uses the name and contact details above.</p>
+          <p v-if="wlError" class="notice bad" role="alert">{{ wlError }}</p>
+          <button class="btn" :disabled="sending">Join the waitlist</button>
+        </template>
+      </form>
+    </main>
+
+    <!-- RESTAURANT: ORDER -->
+    <main v-else-if="view === 'order'" id="main" class="wrap" style="max-width:900px">
+      <h1 style="margin-top:0">Order</h1>
+      <div v-if="ordered" class="card">
+        <h2 style="margin-top:0">Order {{ ordered.order.reference }} sent</h2>
+        <p>{{ ordered.message }}</p>
+        <p><span class="pill warn">{{ ordered.order.status_label }}</span> <span class="pill">{{ ordered.order.payment_label }}</span></p>
+        <p><strong>Total:</strong> {{ money(ordered.order.total, ordered.order.currency) }}</p>
+        <div class="row"><button class="btn" @click="go('portal')">Follow my order</button>
+          <button class="btn ghost" @click="ordered = null">New order</button></div>
+      </div>
+      <template v-else>
+        <p class="notice small">{{ rs.orders.payment }} Online payment is not available. Orders are for {{ rs.orders.types.map(t => t.toLowerCase()).join(' or ') }}.</p>
+        <section v-if="adding" class="card" style="margin-bottom:16px">
+          <h2 style="margin-top:0">{{ adding.name }}</h2>
+          <p class="small muted">{{ adding.allergens.text }}</p>
+          <fieldset v-for="g in adding.modifier_groups" :key="g.id" style="border:0;padding:0;margin-bottom:10px">
+            <legend><strong>{{ g.name }}</strong> <span class="small muted">{{ g.min_select ? 'choose ' + g.min_select + (g.max_select > g.min_select ? '–' + g.max_select : '') : 'optional, up to ' + g.max_select }}</span></legend>
+            <label v-for="o in g.options" :key="o.id" class="check"><input :type="g.max_select === 1 ? 'radio' : 'checkbox'" :name="'g' + g.id"
+                :checked="addOpts.includes(o.id)" @change="toggleOpt(g, o)"> <span>{{ o.name }}<span v-if="o.price_delta && Number(o.price_delta)"> (+{{ money(o.price_delta, menuData.currency) }})</span></span></label>
+          </fieldset>
+          <div class="row"><label for="o-qty">Quantity</label><input id="o-qty" type="number" min="1" max="50" v-model.number="addQty" style="width:80px">
+            <button class="btn small" @click="addToCart">Add</button><button class="btn small ghost" @click="adding = null">Cancel</button></div>
+        </section>
+        <div class="two">
+          <div>
+            <p v-if="!menuData" class="muted">Loading the menu…</p>
+            <template v-for="m in (menuData ? menuData.menus : [])" :key="m.id">
+              <template v-for="c in m.categories" :key="c.id">
+                <h3 v-if="c.items.length">{{ c.name }}</h3>
+                <div v-for="it in c.items" :key="it.id" class="list-row" style="cursor:default">
+                  <div><strong>{{ it.name }}</strong> <span v-if="it.price" class="small">{{ money(it.price, menuData.currency) }}</span>
+                    <div class="small muted">{{ it.allergens.text }}</div></div>
+                  <button v-if="it.available" class="btn small" @click="startAdd(it)">Add</button>
+                  <span v-else class="pill warn">{{ it.availability }}</span>
+                </div>
+              </template>
+            </template>
+          </div>
+          <aside class="card" style="align-self:start">
+            <h2 style="margin-top:0">Your order</h2>
+            <p v-if="!cart.length" class="muted small">Nothing added yet.</p>
+            <div v-for="(l, i) in cart" :key="i" class="row" style="justify-content:space-between">
+              <span>{{ l.quantity }} × {{ l.name }}<span v-if="l.optionNames.length" class="small muted"> ({{ l.optionNames.join(', ') }})</span></span>
+              <button class="btn small ghost" :aria-label="'Remove ' + l.name" @click="cart.splice(i, 1); requote()">✕</button></div>
+            <template v-if="quoteData">
+              <hr>
+              <div class="small">Subtotal: {{ money(quoteData.subtotal, quoteData.currency) }}</div>
+              <div class="small" v-if="Number(quoteData.service_charge)">Service charge: {{ money(quoteData.service_charge, quoteData.currency) }}</div>
+              <div class="small" v-if="Number(quoteData.tax_total)">Tax: {{ money(quoteData.tax_total, quoteData.currency) }}</div>
+              <div><strong>Total: {{ money(quoteData.total, quoteData.currency) }}</strong></div>
+              <p class="small muted">Prices are calculated by the restaurant.</p>
+            </template>
+            <form v-if="cart.length" @submit.prevent="placeOrder" novalidate>
+              <div class="field" v-if="rs.orders.types.length > 1"><label for="o-type">Type</label>
+                <select id="o-type" v-model="od.order_type" @change="requote"><option v-for="t in rs.orders.types" :key="t" :value="t">{{ t.charAt(0) + t.slice(1).toLowerCase() }}</option></select></div>
+              <div class="field"><label for="o-name">Name *</label><input id="o-name" v-model="od.name" maxlength="150"><span class="err" v-if="odErrors.name">{{ odErrors.name }}</span></div>
+              <div class="field"><label for="o-phone">Phone</label><input id="o-phone" v-model="od.phone" maxlength="40"><span class="err" v-if="odErrors.phone">{{ odErrors.phone }}</span></div>
+              <div class="field"><label for="o-email">Email</label><input id="o-email" type="email" v-model="od.email" maxlength="254"><span class="err" v-if="odErrors.email">{{ odErrors.email }}</span></div>
+              <div class="field"><label for="o-pick">Pick-up time (optional)</label><input id="o-pick" type="datetime-local" v-model="od.pickup_at">
+                <span class="err" v-if="odErrors.pickup_at">{{ odErrors.pickup_at }}</span></div>
+              <div class="field"><label for="o-notes">Notes</label><textarea id="o-notes" v-model="od.notes" maxlength="500"></textarea></div>
+              <p v-if="odError" class="notice bad" role="alert">{{ odError }}</p>
+              <button class="btn" :disabled="sending">{{ sending ? 'Sending…' : 'Send order (pay at the restaurant)' }}</button>
+            </form>
+          </aside>
+        </div>
+      </template>
+    </main>
+
     <!-- PORTAL -->
     <main v-else-if="view === 'portal'" id="main" class="wrap" style="max-width:900px">
       <template v-if="!tokens.length">
@@ -427,6 +590,41 @@
         </section>
 
         <template v-else>
+          <section class="card" style="margin-top:16px" v-if="portal.reservations.length">
+            <h2>Table bookings</h2>
+            <div v-for="r in portal.reservations" :key="r.reference" class="list-row" style="cursor:default;flex-wrap:wrap">
+              <div><strong>{{ r.date }} {{ r.time }}</strong> · {{ r.party_size }} guests <span class="muted small">{{ r.reference }}</span>
+                <div class="small muted" v-if="r.special_requests">{{ r.special_requests }}</div>
+                <form v-if="changing === r.reference" class="row" style="margin-top:6px" @submit.prevent="changeReservation(r)">
+                  <input type="date" v-model="chg.date" :aria-label="'New date'"><input type="time" v-model="chg.time" step="900" aria-label="New time">
+                  <input type="number" min="1" v-model.number="chg.party_size" style="width:70px" aria-label="Guests">
+                  <button class="btn small" :disabled="sending">Save</button><button type="button" class="btn small ghost" @click="changing = ''">Cancel</button></form>
+                <p v-if="rsActionError && rsActionRef === r.reference" class="err">{{ rsActionError }}</p></div>
+              <div class="row"><span class="pill" :class="r.confirmed ? 'ok' : (['CANCELLED','DECLINED','NO_SHOW'].includes(r.status) ? 'bad' : 'warn')">{{ r.status_label }}</span>
+                <button v-if="r.can_change" class="btn small ghost" @click="startChange(r)">Change</button>
+                <button v-if="r.can_cancel" class="btn small ghost" :disabled="sending" @click="cancelReservation(r)">Cancel</button></div>
+            </div>
+          </section>
+          <section class="card" v-if="portal.orders.length">
+            <h2>Orders</h2>
+            <div v-for="o in portal.orders" :key="o.reference" class="list-row" style="cursor:default">
+              <div><strong>{{ o.reference }}</strong> <span class="muted small">{{ when(o.created_at) }} · {{ money(o.total, o.currency) }}</span>
+                <div class="small muted">{{ o.lines.map(l => l.quantity + ' × ' + l.name).join(', ') }}</div>
+                <div class="small muted">{{ o.payment_label }} — {{ o.payment_note }}</div>
+                <p v-if="rsActionError && rsActionRef === o.reference" class="err">{{ rsActionError }}</p></div>
+              <div class="row"><span class="pill" :class="o.status === 'CANCELLED' || o.status === 'REJECTED' ? 'bad' : (o.status === 'READY' || o.status === 'COMPLETED' ? 'ok' : 'warn')">{{ o.status_label }}</span>
+                <button v-if="o.can_cancel" class="btn small ghost" :disabled="sending" @click="cancelOrder(o)">Cancel</button></div>
+            </div>
+          </section>
+          <section class="card" v-if="portal.waitlist.length">
+            <h2>Waitlist</h2>
+            <div v-for="w in portal.waitlist" :key="w.id" class="list-row" style="cursor:default">
+              <div><strong>{{ w.date }}</strong> · {{ w.party_size }} guests <span v-if="w.ahead !== null" class="small muted">· {{ w.ahead }} ahead</span>
+                <div class="small muted">{{ w.note }}</div></div>
+              <div class="row"><span class="pill warn">{{ w.status_label }}</span>
+                <button v-if="['WAITING','NOTIFIED'].includes(w.status) && portal.customer" class="btn small ghost" :disabled="sending" @click="leaveWaitlist(w)">Leave</button></div>
+            </div>
+          </section>
           <section class="card" style="margin-top:16px">
             <h2>Requests</h2>
             <p v-if="!portal.requests.length" class="muted">No requests yet.</p>
@@ -530,11 +728,15 @@ createApp({
       cat: { items: [], next: null, q: '', category: '', loading: false, kind: 'PRODUCT' },
       item: null, itemError: '', itemOptions: [],
       form: this.blankForm(), files: [], errors: {}, formError: '', sending: false, submitted: null,
-      tokens: loadTokens(), portal: { requests: [], conversations: [], updates: [], customer: null }, portalError: '',
+      tokens: loadTokens(), portal: { requests: [], conversations: [], updates: [], customer: null, reservations: [], orders: [], waitlist: [] }, portalError: '',
       openRequest: null, openConversation: null, reply: '', me: { name: '' },
       prefs: { service: {}, marketing: {} }, privacyMessage: '',
       signIn: { contact: '', ticket: '', code: '', message: '' }, signInError: '',
       signInLink: new URLSearchParams(location.search).get('signin') || '', poll: null,
+      rs: null, rsError: '', menuData: null, bk: {}, bkErrors: {}, bkError: '', booked: null, times: null, timesLoading: false,
+      alternatives: [], wlOpen: false, wlDone: '', wlError: '',
+      cart: [], adding: null, addOpts: [], addQty: 1, quoteData: null, od: {}, odErrors: {}, odError: '', ordered: null,
+      changing: '', chg: {}, rsActionError: '', rsActionRef: '',
     };
   },
   computed: {
@@ -573,6 +775,7 @@ createApp({
     this.state = 'ready';
     if (this.page.forms.length) this.form.template = this.page.forms[0].id;
     this.loadFeatured();
+    if (this.page.offers.restaurant) await this.loadRestaurant();
     this.route();
   },
   beforeUnmount() { clearInterval(this.poll); },
@@ -590,6 +793,9 @@ createApp({
       } else if (first === 'item' && /^\d+$/.test(rest[1] || '')) { this.view = 'item'; this.loadItem(rest[1]); }
       else if (first === 'contact') { this.view = 'contact'; this.loadItemOptions(); }
       else if (first === 'portal') { this.view = 'portal'; this.loadPortal(); }
+      else if (this.rs && first === 'menu' && this.rs.menu) { this.view = 'menu'; this.loadMenu(); }
+      else if (this.rs && first === 'reserve' && this.rs.reservations.enabled) { this.view = 'reserve'; if (!this.bk.date) this.resetBooking(); this.loadTimes(); }
+      else if (this.rs && first === 'order' && this.rs.orders.enabled) { this.view = 'order'; this.loadMenu(); if (!this.od.idempotency_key) this.resetOrder(); }
       else this.view = 'home';
     },
     money(price, currency) {
@@ -663,14 +869,17 @@ createApp({
     dropToken(token) { this.tokens = this.tokens.filter(t => t.token !== token); this.saveTokens(); },
     async loadPortal(quiet) {
       if (!this.tokens.length) return;
-      const merged = { requests: [], conversations: [], updates: [], customer: null };
-      const seenReq = new Set(), seenConv = new Set(), seenUpd = new Set();
+      const merged = { requests: [], conversations: [], updates: [], customer: null, reservations: [], orders: [], waitlist: [] };
+      const seenReq = new Set(), seenConv = new Set(), seenUpd = new Set(), seenRs = new Set(), seenOr = new Set(), seenWl = new Set();
       for (const t of [...this.tokens]) {
         try {
           const data = await call('portal/', { token: t.token });
           data.requests.forEach(r => { if (!seenReq.has(r.reference)) { seenReq.add(r.reference); merged.requests.push({ ...r, _token: t.token }); } });
           data.conversations.forEach(c => { if (!seenConv.has(c.id)) { seenConv.add(c.id); merged.conversations.push({ ...c, _token: t.token }); } });
           data.updates.forEach(u => { if (!seenUpd.has(u.id)) { seenUpd.add(u.id); merged.updates.push(u); } });
+          (data.reservations || []).forEach(r => { if (!seenRs.has(r.reference)) { seenRs.add(r.reference); merged.reservations.push({ ...r, _token: t.token }); } });
+          (data.orders || []).forEach(o => { if (!seenOr.has(o.reference)) { seenOr.add(o.reference); merged.orders.push({ ...o, _token: t.token }); } });
+          (data.waitlist || []).forEach(w => { if (!seenWl.has(w.id)) { seenWl.add(w.id); merged.waitlist.push({ ...w, _token: t.token }); } });
           if (data.customer && !merged.customer) { merged.customer = data.customer; merged._portalToken = t.token; }
         } catch (e) { if (e.status === 401) this.dropToken(t.token); }
       }
@@ -729,7 +938,7 @@ createApp({
     },
     async signOut() {
       for (const t of this.tokens) { try { await call('portal/sign-out/', { method: 'POST', token: t.token }); } catch (e) { /* already ended */ } }
-      this.tokens = []; this.saveTokens(); this.portal = { requests: [], conversations: [], updates: [], customer: null };
+      this.tokens = []; this.saveTokens(); this.portal = { requests: [], conversations: [], updates: [], customer: null, reservations: [], orders: [], waitlist: [] };
       this.openRequest = this.openConversation = null; clearInterval(this.poll);
     },
     async startSignIn() {
@@ -751,6 +960,116 @@ createApp({
       catch (e) { this.signInError = e.message; }
       this.sending = false;
     },
+    // ---- Restaurant: every rule (free tables, prices, totals, what may be
+    // cancelled) is decided by the backend; this page only shows its answers.
+    newKey() { return crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2); },
+    ownerToken() { const t = this.tokens.find(x => x.scope === 'PORTAL') || this.tokens[0]; return t && t.token; },
+    async loadRestaurant() {
+      try { this.rs = await call('restaurant/'); } catch (e) { this.rs = null; return; }
+      try { this.menuData = await call('menu/'); this.rs.menu = true; } catch (e) { this.rs.menu = false; }
+    },
+    async loadMenu() {
+      if (this.menuData) return;
+      this.rsError = '';
+      try { this.menuData = await call('menu/'); } catch (e) { this.rsError = e.message; }
+    },
+    resetBooking() {
+      this.bk = { date: this.rs.today, party_size: 2, area: '', time: '', name: '', phone: '', email: '', occasion: '',
+                  special_requests: '', idempotency_key: this.newKey() };
+      this.bkErrors = {}; this.bkError = ''; this.alternatives = []; this.wlOpen = false; this.wlDone = '';
+    },
+    async loadTimes() {
+      if (!this.bk.date || !this.bk.party_size) return;
+      this.timesLoading = true; this.bkErrors = {}; this.bk.time = '';
+      const q = new URLSearchParams({ date: this.bk.date, party_size: this.bk.party_size });
+      if (this.bk.area) q.set('area', this.bk.area);
+      try { this.times = (await call('availability/?' + q)).times; }
+      catch (e) { this.times = []; this.bkErrors = e.data.fields || {}; this.bkError = e.data.fields ? '' : e.message; }
+      this.timesLoading = false;
+    },
+    async reserve() {
+      this.bkErrors = {}; this.bkError = ''; this.alternatives = []; this.sending = true;
+      const body = { ...this.bk }; if (!body.area) delete body.area;
+      try {
+        const r = await call('reservations/', { method: 'POST', body, token: this.ownerToken() });
+        if (r.access) { this.tokens = [r.access, ...this.tokens.filter(t => t.token !== r.access.token)].slice(0, 10); this.saveTokens(); }
+        this.booked = r;
+      } catch (e) {
+        this.bkErrors = e.data.fields || {};
+        this.bkError = e.status === 429 ? 'Too many attempts. Please wait a minute and try again.' : e.message;
+        this.alternatives = e.data.alternatives || [];
+        if (e.data.code === 'no_table') { this.bk.idempotency_key = this.newKey(); if (this.rs.waitlist.enabled) this.wlOpen = true; }
+      }
+      this.sending = false;
+    },
+    async joinWaitlist() {
+      this.wlError = ''; this.sending = true;
+      const body = { name: this.bk.name, phone: this.bk.phone, email: this.bk.email, party_size: this.bk.party_size,
+                     date: this.bk.date, time: this.bk.time || undefined };
+      try { const r = await call('waitlist/', { method: 'POST', body, token: this.ownerToken() });
+        this.wlDone = `You are on the waitlist (${r.waitlist.ahead} ahead of you). ${r.waitlist.note}`; }
+      catch (e) { this.wlError = e.data.fields ? Object.values(e.data.fields).join(' ') : e.message; }
+      this.sending = false;
+    },
+    resetOrder() {
+      this.od = { order_type: (this.rs.orders.types[0] || 'TAKEAWAY'), name: '', phone: '', email: '', pickup_at: '', notes: '',
+                  idempotency_key: this.newKey() };
+      this.odErrors = {}; this.odError = '';
+    },
+    startAdd(it) {
+      if (this.view !== 'order') this.go('order');
+      this.adding = it; this.addQty = 1;
+      this.addOpts = [];   // nothing pre-selected: the customer chooses
+    },
+    toggleOpt(g, o) {
+      const inGroup = g.options.map(x => x.id);
+      if (g.max_select === 1) this.addOpts = this.addOpts.filter(id => !inGroup.includes(id)).concat([o.id]);
+      else if (this.addOpts.includes(o.id)) this.addOpts = this.addOpts.filter(id => id !== o.id);
+      else this.addOpts = this.addOpts.concat([o.id]);
+    },
+    addToCart() {
+      const it = this.adding;
+      const names = it.modifier_groups.flatMap(g => g.options.filter(o => this.addOpts.includes(o.id)).map(o => o.name));
+      this.cart.push({ item: it.id, name: it.name, quantity: this.addQty || 1, options: [...this.addOpts], optionNames: names });
+      this.adding = null; this.requote();
+    },
+    cartLines() { return this.cart.map(l => ({ item: l.item, quantity: l.quantity, options: l.options })); },
+    async requote() {
+      this.odError = '';
+      if (!this.cart.length) { this.quoteData = null; return; }
+      try { this.quoteData = await call('orders/quote/', { method: 'POST', body: { order_type: this.od.order_type, lines: this.cartLines() } }); }
+      catch (e) { this.quoteData = null; this.odError = e.message; }
+    },
+    async placeOrder() {
+      this.odErrors = {}; this.odError = ''; this.sending = true;
+      const body = { ...this.od, lines: this.cartLines() }; if (!body.pickup_at) delete body.pickup_at;
+      try {
+        const r = await call('orders/', { method: 'POST', body, token: this.ownerToken() });
+        if (r.access) { this.tokens = [r.access, ...this.tokens.filter(t => t.token !== r.access.token)].slice(0, 10); this.saveTokens(); }
+        this.ordered = r; this.cart = []; this.quoteData = null; this.resetOrder();
+      } catch (e) {
+        this.odErrors = e.data.fields || {};
+        this.odError = e.status === 429 ? 'Too many attempts. Please wait a minute and try again.' : e.message;
+      }
+      this.sending = false;
+    },
+    async rsPortalAction(ref, path, body, token) {
+      this.rsActionError = ''; this.rsActionRef = ref; this.sending = true;
+      try { await call(path, { method: 'POST', body: body || {}, token }); this.changing = ''; await this.loadPortal(true); }
+      catch (e) { this.rsActionError = e.data.fields ? Object.values(e.data.fields).join(' ') : e.message; }
+      this.sending = false;
+    },
+    cancelReservation(r) {
+      if (!confirm('Cancel this table booking?')) return;
+      this.rsPortalAction(r.reference, `portal/reservations/${r.reference}/cancel/`, {}, r._token);
+    },
+    startChange(r) { this.changing = r.reference; this.chg = { date: r.date, time: r.time, party_size: r.party_size }; this.rsActionError = ''; },
+    changeReservation(r) { this.rsPortalAction(r.reference, `portal/reservations/${r.reference}/change/`, this.chg, r._token); },
+    cancelOrder(o) {
+      if (!confirm('Cancel this order?')) return;
+      this.rsPortalAction(o.reference, `portal/orders/${o.reference}/cancel/`, {}, o._token);
+    },
+    leaveWaitlist(w) { this.rsPortalAction(String(w.id), `portal/waitlist/${w.id}/cancel/`, {}, this.portalToken()); },
     gotAccess(access) { this.tokens = [access, ...this.tokens].slice(0, 10); this.saveTokens(); this.signIn = { contact: '', ticket: '', code: '', message: '' }; this.loadPortal(); },
   },
 }).mount('#app');

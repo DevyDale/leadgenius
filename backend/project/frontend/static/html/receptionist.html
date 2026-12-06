@@ -8,6 +8,7 @@
   <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css" rel="stylesheet">
   <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
   <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+  <script src="/static/js/restaurant-workspace.js"></script>
   <script src="https://unpkg.com/@lottiefiles/dotlottie-wc@0.8.5/dist/dotlottie-wc.js" type="module"></script>
   <link rel="stylesheet" href="/static/css/design-system.css">
   <style>
@@ -882,6 +883,9 @@
         <button v-if="ws && navShows('sales')" @click="page='sales'" class="lg-nav-link" :class="page==='sales' ? 'active' : ''"><i class="fas fa-chart-line"></i> {{ navLabel('sales', 'Sales') }}</button>
         <button v-if="ws && navShows('follow_ups')" @click="page='follow_ups'" class="lg-nav-link" :class="page==='follow_ups' ? 'active' : ''"><i class="fas fa-list-check"></i> {{ navLabel('follow_ups', 'Follow-ups') }}<span v-if="fuNavOverdue" class="lg-badge lg-badge-danger" style="margin-left:auto" :aria-label="fuNavOverdue + ' overdue'">{{ fuNavOverdue }}</span></button>
         <button v-if="ws && navShows('customer_requests')" @click="page='customer_requests'" class="lg-nav-link" :class="page==='customer_requests' ? 'active' : ''"><i class="fas fa-envelope-open-text"></i> {{ navLabel('customer_requests', 'Customer requests') }}<span v-if="cxReq && cxReq.open" class="lg-badge lg-badge-accent" style="margin-left:auto" :aria-label="cxReq.open + ' open'">{{ cxReq.open }}</span></button>
+        <button v-if="ws && navShows('restaurant')" @click="page='restaurant'; rsEnter('today')" class="lg-nav-link" :class="page==='restaurant' && rsTab !== 'menu' ? 'active' : ''"><i class="fas fa-utensils"></i> {{ navLabel('restaurant', 'Restaurant') }}</button>
+        <button v-if="ws && navShows('orders')" @click="page='orders'" class="lg-nav-link" :class="page==='orders' ? 'active' : ''"><i class="fas fa-receipt"></i> {{ navLabel('orders', 'Orders & kitchen') }}</button>
+        <button v-if="ws && navShows('menu')" @click="page='restaurant'; rsEnter('menu')" class="lg-nav-link" :class="page==='restaurant' && rsTab === 'menu' ? 'active' : ''"><i class="fas fa-book-open"></i> {{ navLabel('menu', 'Menu') }}</button>
         <button v-if="ws && navShows('requests')" @click="page='requests'" class="lg-nav-link" :class="page==='requests' ? 'active' : ''"><i class="fas fa-calendar-day"></i> {{ navLabel('requests', 'Requests') }}</button>
         <template v-if="navShows('outbound_leads')">
         <div class="lg-nav-divider" style="margin:6px 14px;padding-top:6px;border-top:1px solid var(--border);font-size:10px;font-weight:700;letter-spacing:0.06em;color:var(--text-faint);text-transform:uppercase">Outbound</div>
@@ -2269,6 +2273,385 @@
         </div>
 
         <!-- CUSTOMER REQUESTS (Phase 5) -->
+        <!-- Phase 6: restaurant operations (docs/RESTAURANT_OPERATIONS.md). Everything shown comes from the API. -->
+        <div v-if="page === 'restaurant'" class="space-y-5 lg-page lg-page-restaurant">
+          <p v-if="!currentBusiness" class="lg-card text-sm">Add a business first.</p>
+          <template v-else>
+          <section class="lg-card">
+            <h3 class="lg-h2"><i class="fas fa-utensils"></i> Restaurant</h3>
+            <p class="text-sm mt-2" style="color:var(--text-muted)">Reservations, walk-ins, the waitlist and the floor. Availability comes from your service periods, tables and bookings - LeadGenius never double-books a table.</p>
+            <div class="lg-sl-tabs mt-3" role="group" aria-label="Restaurant sections">
+              <button v-for="t in [['today','Today','fas fa-calendar-day'],['floor','Floor & tables','fas fa-border-all'],['menu','Menu','fas fa-book-open'],['settings','Settings','fas fa-sliders'],['reports','Reports','fas fa-chart-column']]" :key="t[0]" v-show="t[0] !== 'reports' || rsCan('reports')" class="lg-btn lg-btn-secondary" :aria-pressed="rsTab === t[0] ? 'true' : 'false'" @click="rsTab = t[0]; rsLoadTab()"><i :class="t[2]"></i> {{ t[1] }}</button>
+            </div>
+          </section>
+          <p v-if="rsMsg" class="text-sm" role="status" :style="rsErr ? 'color:var(--danger)' : 'color:var(--success)'">{{ rsMsg }}</p>
+          <p v-if="rsMe && !rsMe.reservations_enabled && rsTab === 'today'" class="lg-card text-sm">Reservations are off: customers and the AI cannot book. Turn them on in <button class="lg-btn lg-btn-ghost" @click="rsTab='settings'; rsLoadTab()">Settings</button> after adding service periods and tables.</p>
+
+          <!-- Today -->
+          <template v-if="rsTab === 'today' && rsMe">
+            <section class="lg-card">
+              <div class="lg-cu-inline" style="flex-wrap:wrap">
+                <label class="text-sm">Date <input type="date" v-model="rsDay" class="lg-input lg-input-sm" @change="rsLoadDay(); rsLoadFloor()"></label>
+                <span v-if="rsRes" class="text-sm" style="color:var(--text-muted)">{{ rsRes.counts.reservations }} reservations · {{ rsRes.counts.covers }} guests</span>
+                <button v-if="rsCan('front')" class="lg-btn lg-btn-primary" @click="rsStartNew()"><i class="fas fa-plus"></i> New reservation</button>
+                <button v-if="rsCan('front') && rsMe.walk_ins_enabled" class="lg-btn lg-btn-secondary" @click="rsShowWalk = !rsShowWalk"><i class="fas fa-person-walking"></i> Walk-in</button>
+                <button v-if="rsCan('front') && rsMe.waitlist_enabled" class="lg-btn lg-btn-secondary" @click="rsShowWait = !rsShowWait"><i class="fas fa-hourglass-half"></i> Add to waitlist</button>
+              </div>
+              <form v-if="rsShowNew" class="mt-3 space-y-2" @submit.prevent>
+                <div class="lg-cu-inline" style="flex-wrap:wrap">
+                  <input type="date" v-model="rsNew.date" class="lg-input lg-input-sm" aria-label="Date">
+                  <input type="number" min="1" v-model="rsNew.party_size" class="lg-input lg-input-sm" style="width:90px" aria-label="Guests">
+                  <button class="lg-btn lg-btn-secondary" @click="rsCheck()">Check availability</button>
+                </div>
+                <div v-if="rsSlots" class="text-sm">
+                  <p v-if="!rsSlots.length" style="color:var(--text-muted)">No table is free that day for this party.</p>
+                  <div v-else class="lg-cu-inline" style="flex-wrap:wrap"><button v-for="s in rsSlots" :key="s.start" class="lg-btn lg-btn-ghost" :aria-pressed="rsNew.time === s.time ? 'true' : 'false'" @click="rsNew.time = s.time">{{ s.time }} <small style="color:var(--text-muted)">{{ s.options[0] ? s.options[0].label : '' }}</small></button></div>
+                </div>
+                <div class="lg-cu-inline" style="flex-wrap:wrap">
+                  <input v-model="rsNew.time" class="lg-input lg-input-sm" placeholder="HH:MM" style="width:90px" aria-label="Time">
+                  <input v-model="rsNew.name" class="lg-input lg-input-sm" placeholder="Name" aria-label="Name">
+                  <input v-model="rsNew.phone" class="lg-input lg-input-sm" placeholder="Phone" aria-label="Phone">
+                  <input v-model="rsNew.email" class="lg-input lg-input-sm" placeholder="Email" aria-label="Email">
+                </div>
+                <div class="lg-cu-inline" style="flex-wrap:wrap">
+                  <input v-model="rsNew.occasion" class="lg-input lg-input-sm" placeholder="Occasion" aria-label="Occasion">
+                  <input v-model="rsNew.special_requests" class="lg-input lg-input-sm" placeholder="Customer requests" aria-label="Special requests" style="min-width:220px">
+                  <input v-model="rsNew.staff_notes" class="lg-input lg-input-sm" placeholder="Staff notes" aria-label="Staff notes">
+                </div>
+                <button class="lg-btn lg-btn-primary" :disabled="rsBusy || !rsNew.time || !rsNew.name" @click="rsCreate()">Book</button>
+                <button class="lg-btn lg-btn-ghost" @click="rsShowNew = false">Cancel</button>
+              </form>
+              <form v-if="rsShowWalk" class="mt-3 lg-cu-inline" style="flex-wrap:wrap" @submit.prevent="rsWalkIn()">
+                <input type="number" min="1" v-model="rsWalk.party_size" class="lg-input lg-input-sm" style="width:90px" aria-label="Guests">
+                <input v-model="rsWalk.name" class="lg-input lg-input-sm" placeholder="Name (optional)" aria-label="Name">
+                <select v-model="rsWalk.tables" multiple class="lg-input lg-input-sm" aria-label="Tables (optional)"><option v-for="t in rsAllTables.filter(x => x.status === 'AVAILABLE')" :key="t.id" :value="t.id">Table {{ t.number }} ({{ t.max_seats }})</option></select>
+                <button class="lg-btn lg-btn-primary" :disabled="rsBusy">Seat now</button>
+                <small style="color:var(--text-muted)">No table chosen: the best free one is used. Tables promised to reservations are never used.</small>
+              </form>
+              <form v-if="rsShowWait" class="mt-3 lg-cu-inline" style="flex-wrap:wrap" @submit.prevent="rsAddWait()">
+                <input v-model="rsWaitForm.name" class="lg-input lg-input-sm" placeholder="Name" aria-label="Name" required>
+                <input v-model="rsWaitForm.phone" class="lg-input lg-input-sm" placeholder="Phone" aria-label="Phone">
+                <input type="number" min="1" v-model="rsWaitForm.party_size" class="lg-input lg-input-sm" style="width:90px" aria-label="Guests">
+                <input v-model="rsWaitForm.time" class="lg-input lg-input-sm" placeholder="Preferred HH:MM" style="width:130px" aria-label="Preferred time">
+                <button class="lg-btn lg-btn-primary" :disabled="rsBusy">Add</button>
+              </form>
+            </section>
+            <div class="lg-cx-req" :class="{'lg-cx-has-open': rsOpenRes}">
+              <section class="lg-card">
+                <h4 class="lg-h3">Reservations</h4>
+                <p v-if="!rsRes" class="text-sm" style="color:var(--text-muted)">Loading…</p>
+                <p v-else-if="!rsRes.results.length" class="text-sm" style="color:var(--text-muted)">No reservations on this day.</p>
+                <button v-for="r in (rsRes ? rsRes.results : [])" :key="r.id" class="lg-cx-row" :aria-current="rsOpenRes && rsOpenRes.id === r.id ? 'true' : 'false'" @click="rsOpen(r)">
+                  <span class="lg-badge" :class="rsBadge(r.status)">{{ r.status_label }}</span> <strong>{{ r.time }}</strong> · {{ r.name }} · {{ r.party_size }} guests
+                  <small class="block" style="color:var(--text-muted)">#{{ r.reference }} · {{ r.tables.map(t => 'T' + t.number).join('+') || 'no table' }} · {{ r.source }}<template v-if="r.special_requests"> · {{ r.special_requests }}</template></small>
+                </button>
+                <h4 class="lg-h3 mt-4" v-if="rsSessions.length">Seated now</h4>
+                <div v-for="s in rsSessions" :key="'s' + s.id" class="lg-cx-row">
+                  <strong>{{ s.tables.map(t => 'T' + t.number).join('+') }}</strong> · {{ s.name }} · {{ s.party_size }} · since {{ rsLocal(s.seated_at) }}, until {{ rsLocal(s.expected_end_at) }}
+                  <span v-if="rsCan('front')" class="lg-cu-inline" style="flex-wrap:wrap">
+                    <button class="lg-btn lg-btn-ghost" @click="rsSession(s, 'extend', {minutes: 30})">+30 min</button>
+                    <select class="lg-input lg-input-sm" aria-label="Move to table" @change="rsSession(s, 'move', {tables: [Number($event.target.value)]}); $event.target.value=''"><option value="">Move to…</option><option v-for="t in rsAllTables.filter(x => x.status === 'AVAILABLE')" :key="t.id" :value="t.id">Table {{ t.number }}</option></select>
+                    <button class="lg-btn lg-btn-secondary" @click="rsSession(s, 'end')">Party left</button>
+                  </span>
+                </div>
+                <h4 class="lg-h3 mt-4" v-if="rsWait.length">Waitlist</h4>
+                <div v-for="w in rsWait" :key="'w' + w.id" class="lg-cx-row">
+                  <span class="lg-badge" :class="rsBadge(w.status)">{{ w.status_label }}</span> {{ w.name }} · {{ w.party_size }} · waiting {{ w.waiting_minutes }} min<template v-if="w.time"> · wants {{ w.time }}</template>
+                  <small class="block" style="color:var(--text-muted)" v-if="w.options">Free now: {{ w.options.free_now.map(u => u.label).join(', ') || 'none' }} · Bookable: {{ w.options.times.map(t => t.time).join(', ') || 'none' }}</small>
+                  <span v-if="rsCan('front')" class="lg-cu-inline">
+                    <button v-if="w.options && w.options.free_now.length" class="lg-btn lg-btn-secondary" @click="rsSeatWaiting(w, w.options.free_now[0].tables)">Seat at {{ w.options.free_now[0].label }}</button>
+                    <button v-if="w.allowed.includes('NOTIFIED')" class="lg-btn lg-btn-ghost" @click="rsWaitStatus(w, 'NOTIFIED')" title="Records that you told them; a message is sent only if a channel is connected">Tell them</button>
+                    <button class="lg-btn lg-btn-ghost" @click="rsWaitStatus(w, 'CANCELLED')">Remove</button>
+                  </span>
+                </div>
+              </section>
+              <section v-if="rsOpenRes" class="lg-card" aria-live="polite">
+                <div class="lg-section-toolbar"><h4 class="lg-h3">#{{ rsOpenRes.reference }} · {{ rsOpenRes.name }}</h4><button class="lg-btn lg-btn-ghost" @click="rsOpenRes = null">Close</button></div>
+                <p><span class="lg-badge" :class="rsBadge(rsOpenRes.status)">{{ rsOpenRes.status_label }}</span> {{ rsOpenRes.date }} {{ rsOpenRes.time }} · {{ rsOpenRes.party_size }} guests · {{ rsOpenRes.period || 'outside a period' }}</p>
+                <dl class="text-sm mt-2" style="display:grid;grid-template-columns:auto 1fr;gap:4px 12px">
+                  <dt>Tables</dt><dd>{{ rsOpenRes.tables.map(t => t.number).join(' + ') || 'none held' }}</dd>
+                  <dt>Phone</dt><dd>{{ rsOpenRes.phone || '—' }}</dd><dt>Email</dt><dd>{{ rsOpenRes.email || '—' }}</dd>
+                  <dt>Requests</dt><dd>{{ rsOpenRes.special_requests || '—' }}</dd><dt>Occasion</dt><dd>{{ rsOpenRes.occasion || '—' }}</dd>
+                  <dt>Staff notes</dt><dd style="white-space:pre-wrap">{{ rsOpenRes.staff_notes || '—' }}</dd><dt>Source</dt><dd>{{ rsOpenRes.source }}</dd>
+                </dl>
+                <div v-if="rsCan('front')" class="lg-cu-inline mt-3" style="flex-wrap:wrap">
+                  <button v-if="rsOpenRes.allowed.includes('CONFIRMED')" class="lg-btn lg-btn-primary" @click="rsAction('confirm')">Confirm</button>
+                  <button v-if="rsOpenRes.allowed.includes('CHECKED_IN')" class="lg-btn lg-btn-secondary" @click="rsAction('check_in')">Arrived</button>
+                  <button v-if="rsOpenRes.can_seat" class="lg-btn lg-btn-primary" @click="rsAction('seat', rsSeatTables.length ? {tables: rsSeatTables.map(Number)} : {})">Seat</button>
+                  <select v-if="rsOpenRes.can_seat" v-model="rsSeatTables" multiple class="lg-input lg-input-sm" aria-label="Seat at other tables"><option v-for="t in rsAllTables" :key="t.id" :value="t.id">T{{ t.number }} ({{ t.status_label }})</option></select>
+                  <button v-if="rsOpenRes.can_complete" class="lg-btn lg-btn-secondary" @click="rsAction('complete')">Party left</button>
+                  <button v-if="rsOpenRes.allowed.includes('NO_SHOW')" class="lg-btn lg-btn-ghost" @click="rsAction('no_show')">No-show</button>
+                  <button v-if="rsOpenRes.allowed.includes('DECLINED')" class="lg-btn lg-btn-ghost" @click="rsAction('decline')">Decline</button>
+                  <button v-if="rsOpenRes.allowed.includes('CANCELLED')" class="lg-btn lg-btn-ghost" style="color:var(--danger)" @click="rsAction('cancel')">Cancel</button>
+                </div>
+                <details v-if="rsCan('front') && ['REQUESTED','PENDING','CONFIRMED','CHECKED_IN'].includes(rsOpenRes.status)" class="mt-3"><summary class="text-sm">Change date, time, guests or tables</summary>
+                  <form class="lg-cu-inline mt-2" style="flex-wrap:wrap" @submit.prevent="rsReschedule({date: $event.target.d.value, time: $event.target.t.value, party_size: Number($event.target.p.value)})">
+                    <input name="d" type="date" :value="rsOpenRes.date" class="lg-input lg-input-sm"><input name="t" :value="rsOpenRes.time" class="lg-input lg-input-sm" style="width:80px"><input name="p" type="number" min="1" :value="rsOpenRes.party_size" class="lg-input lg-input-sm" style="width:80px">
+                    <button class="lg-btn lg-btn-secondary" :disabled="rsBusy">Change</button>
+                  </form>
+                  <form class="lg-cu-inline mt-2" @submit.prevent="rsAction('tables', {tables: [...$event.target.tb.selectedOptions].map(o => Number(o.value))})">
+                    <select name="tb" multiple class="lg-input lg-input-sm" aria-label="Tables"><option v-for="t in rsAllTables" :key="t.id" :value="t.id">T{{ t.number }} ({{ t.max_seats }})</option></select>
+                    <button class="lg-btn lg-btn-secondary">Move tables</button>
+                  </form>
+                  <form class="lg-cu-inline mt-2" @submit.prevent="rsAction('note', {note: $event.target.n.value}); $event.target.n.value=''"><input name="n" class="lg-input lg-input-sm" placeholder="Add a staff note"><button class="lg-btn lg-btn-ghost">Add note</button></form>
+                </details>
+                <h5 class="text-sm mt-3" style="font-weight:600">History</h5>
+                <ul class="text-xs" style="color:var(--text-muted)"><li v-for="(e, i) in (rsOpenRes.events || [])" :key="i">{{ ibWhen(e.at) }} · {{ e.kind }} <template v-if="e.to">{{ e.from }} → {{ e.to }}</template> · {{ e.user || e.actor }}<template v-if="e.note"> · {{ e.note }}</template></li></ul>
+              </section>
+            </div>
+          </template>
+
+          <!-- Floor -->
+          <template v-if="rsTab === 'floor'">
+            <section v-for="a in (rsFloor ? rsFloor.areas : [])" :key="a.id" class="lg-card">
+              <h4 class="lg-h3">{{ a.name }} <small v-if="!a.active" style="color:var(--text-muted)">(inactive)</small></h4>
+              <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px" class="mt-2">
+                <div v-for="t in a.tables" :key="t.id" class="lg-card" style="padding:10px" :style="t.status === 'OCCUPIED' ? 'border-color:var(--accent)' : ''">
+                  <strong>Table {{ t.number }}</strong> <small>{{ t.min_seats }}–{{ t.max_seats }} seats</small>
+                  <p><span class="lg-badge" :class="rsBadge(t.status)">{{ t.status_label }}</span> <small v-if="!t.reservable" style="color:var(--text-muted)">walk-in only</small></p>
+                  <small class="block" v-if="t.now">Now: {{ t.now.name }} ({{ t.now.party_size }})</small>
+                  <small class="block" v-if="t.next">Next: {{ rsLocal(t.next.start_at) }} {{ t.next.name }}<template v-if="t.later_today > 1"> +{{ t.later_today - 1 }}</template></small>
+                  <div v-if="rsCan('service')" class="lg-cu-inline mt-1" style="flex-wrap:wrap"><button v-for="s in t.allowed_status" :key="s" class="lg-btn lg-btn-ghost" style="font-size:11px;padding:2px 6px" @click="rsTableStatus(t, s)">{{ s.replace(/_/g, ' ').toLowerCase() }}</button></div>
+                  <button v-if="rsFloor.can_configure" class="lg-btn lg-btn-ghost" style="font-size:11px;color:var(--danger)" @click="rsDeleteTable(t)">Remove</button>
+                </div>
+              </div>
+            </section>
+            <p v-if="rsFloor && !rsFloor.areas.length" class="lg-card text-sm">No dining areas yet.</p>
+            <section v-if="rsFloor && rsFloor.combinations.length" class="lg-card"><h4 class="lg-h3">Combinations</h4>
+              <p v-for="c in rsFloor.combinations" :key="c.id" class="text-sm">{{ c.name }} · {{ c.min_seats }}–{{ c.max_seats }} seats <button v-if="rsFloor.can_configure" class="lg-btn lg-btn-ghost" @click="rsDeleteCombo(c)">Remove</button></p>
+            </section>
+            <section v-if="rsFloor && rsFloor.can_configure" class="lg-card space-y-2"><h4 class="lg-h3">Set up the floor</h4>
+              <form class="lg-cu-inline" @submit.prevent="rsAddArea()"><input v-model="rsArea.name" class="lg-input lg-input-sm" placeholder="Area name, e.g. Terrace" required><button class="lg-btn lg-btn-secondary">Add area</button></form>
+              <form class="lg-cu-inline" style="flex-wrap:wrap" @submit.prevent="rsAddTable()">
+                <select v-model="rsTable.area" class="lg-input lg-input-sm" required aria-label="Area"><option value="" disabled>Area</option><option v-for="a in rsFloor.areas" :key="a.id" :value="a.id">{{ a.name }}</option></select>
+                <input v-model="rsTable.number" class="lg-input lg-input-sm" placeholder="Table number" style="width:110px" required>
+                <label class="text-sm">Seats <input type="number" min="1" v-model="rsTable.min_seats" class="lg-input lg-input-sm" style="width:64px"> – <input type="number" min="1" v-model="rsTable.max_seats" class="lg-input lg-input-sm" style="width:64px"></label>
+                <label class="text-sm"><input type="checkbox" v-model="rsTable.reservable"> bookable</label>
+                <button class="lg-btn lg-btn-secondary">Add table</button>
+              </form>
+              <form class="lg-cu-inline" style="flex-wrap:wrap" @submit.prevent="rsAddCombo()">
+                <input v-model="rsCombo.name" class="lg-input lg-input-sm" placeholder="Combination name" required>
+                <select v-model="rsCombo.tables" multiple class="lg-input lg-input-sm" aria-label="Tables"><option v-for="t in rsAllTables" :key="t.id" :value="t.id">T{{ t.number }}</option></select>
+                <label class="text-sm">Seats <input type="number" v-model="rsCombo.min_seats" class="lg-input lg-input-sm" style="width:64px"> – <input type="number" v-model="rsCombo.max_seats" class="lg-input lg-input-sm" style="width:64px"></label>
+                <button class="lg-btn lg-btn-secondary">Add combination</button>
+              </form>
+            </section>
+          </template>
+
+          <!-- Menu -->
+          <template v-if="rsTab === 'menu'">
+            <section class="lg-card" v-if="rsMenu">
+              <p class="text-sm" style="color:var(--text-muted)">Prices are in {{ rsMenu.currency }}. Allergens you have not stated are shown to customers and the AI as "not stated - check with the restaurant"; nothing is ever assumed safe.</p>
+              <div v-for="m in rsMenu.menus" :key="m.id" class="mt-3">
+                <div class="lg-section-toolbar"><h4 class="lg-h3">{{ m.name }} <span class="lg-badge" :class="m.visible ? 'lg-badge-success' : 'lg-badge-neutral'">{{ m.visible ? 'On customer page' : 'Hidden' }}</span></h4>
+                  <span v-if="rsMenu.can_edit" class="lg-cu-inline"><button class="lg-btn lg-btn-ghost" @click="rsMenuToggle(m, 'visible')">{{ m.visible ? 'Hide' : 'Show' }} on page</button><button class="lg-btn lg-btn-ghost" @click="rsImport(m)">Import catalogue</button></span></div>
+                <div v-for="c in m.categories" :key="c.id" class="mt-2"><h5 class="text-sm" style="font-weight:600">{{ c.name }}</h5>
+                  <div v-for="i in c.items" :key="i.id" class="lg-cx-row" style="cursor:default">
+                    <strong>{{ i.name }}</strong> · {{ i.price }} <span class="lg-badge" :class="i.available ? 'lg-badge-success' : 'lg-badge-warning'">{{ i.availability }}</span>
+                    <small class="block" style="color:var(--text-muted)">{{ i.allergens.text }}<template v-if="i.dietary.length"> · {{ i.dietary.join(', ') }}</template></small>
+                    <span class="lg-cu-inline" style="flex-wrap:wrap">
+                      <template v-if="rsMenu.can_change_availability"><button class="lg-btn lg-btn-ghost" @click="rsQuickAvail(i, i.status === 'AVAILABLE' ? 'UNAVAILABLE' : 'AVAILABLE')">{{ i.status === 'AVAILABLE' ? 'Mark unavailable' : 'Mark available' }}</button><button class="lg-btn lg-btn-ghost" @click="rsQuickAvail(i, null, 60)">Pause 1 h</button></template>
+                      <button class="lg-btn lg-btn-ghost" @click="rsEditItem(i)">{{ rsMenu.can_edit ? 'Edit' : 'Details' }}</button>
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div v-if="rsMenu.can_edit" class="mt-4 space-y-2">
+                <form class="lg-cu-inline" @submit.prevent="rsAddMenu()"><input v-model="rsNewMenu.name" class="lg-input lg-input-sm" placeholder="New menu, e.g. Dinner" required><button class="lg-btn lg-btn-secondary">Add menu</button></form>
+                <form class="lg-cu-inline" @submit.prevent="rsAddCat()"><select v-model="rsNewCat.menu" class="lg-input lg-input-sm" required aria-label="Menu"><option value="" disabled>Menu</option><option v-for="m in rsMenu.menus" :key="m.id" :value="m.id">{{ m.name }}</option></select><input v-model="rsNewCat.name" class="lg-input lg-input-sm" placeholder="Section, e.g. Starters" required><button class="lg-btn lg-btn-secondary">Add section</button></form>
+                <form class="lg-cu-inline" style="flex-wrap:wrap" @submit.prevent="rsAddItem()"><select v-model="rsNewItem.category" class="lg-input lg-input-sm" required aria-label="Section"><option value="" disabled>Section</option><option v-for="c in rsCategories" :key="c.id" :value="c.id">{{ c.label }}</option></select><input v-model="rsNewItem.name" class="lg-input lg-input-sm" placeholder="Dish" required><input v-model="rsNewItem.price" class="lg-input lg-input-sm" placeholder="Price" style="width:100px" required><button class="lg-btn lg-btn-secondary">Add dish</button></form>
+              </div>
+            </section>
+            <section v-if="rsItem" class="lg-card space-y-2" aria-live="polite">
+              <div class="lg-section-toolbar"><h4 class="lg-h3">{{ rsItem.name }}</h4><button class="lg-btn lg-btn-ghost" @click="rsItem = null">Close</button></div>
+              <fieldset :disabled="!rsMenu.can_edit" class="space-y-2">
+                <div class="lg-cu-inline" style="flex-wrap:wrap"><input v-model="rsItemForm.name" class="lg-input lg-input-sm" aria-label="Name"><input v-model="rsItemForm.price" class="lg-input lg-input-sm" style="width:110px" aria-label="Price">
+                  <select v-model="rsItemForm.station" class="lg-input lg-input-sm" aria-label="Kitchen station"><option value="">No station</option><option v-for="s in rsMenu.stations" :key="s.id" :value="s.id">{{ s.name }}</option></select>
+                  <label class="text-sm"><input type="checkbox" v-model="rsItemForm.visible"> on the menu</label></div>
+                <textarea v-model="rsItemForm.description" class="lg-input" rows="2" aria-label="Description"></textarea>
+                <p class="text-sm"><strong>Dietary</strong> <label v-for="d in rsMenu.dietary" :key="d" class="text-sm" style="margin-right:8px"><input type="checkbox" :value="d" v-model="rsItemForm.dietary"> {{ d.replace('_', ' ') }}</label></p>
+                <p class="text-sm"><label><input type="checkbox" v-model="rsItemForm.allergens_known"> I have stated this dish's allergens</label></p>
+                <p v-if="rsItemForm.allergens_known" class="text-sm"><strong>Contains</strong> <label v-for="a in rsMenu.allergens" :key="a" style="margin-right:8px"><input type="checkbox" :value="a" v-model="rsItemForm.allergens"> {{ a.replace('_', ' ') }}</label></p>
+                <input v-model="rsItemForm.allergen_note" class="lg-input lg-input-sm" placeholder="Allergen note, e.g. prepared where nuts are used" style="width:100%">
+                <input v-model="rsItemForm.preparation_note" class="lg-input lg-input-sm" placeholder="Kitchen note (not public)" style="width:100%">
+              </fieldset>
+              <div class="lg-cu-inline"><select v-model="rsItemForm.status" class="lg-input lg-input-sm" aria-label="Status"><option value="AVAILABLE">Available</option><option value="UNAVAILABLE">Unavailable</option></select>
+                <button class="lg-btn lg-btn-primary" :disabled="rsBusy" @click="rsSaveItem()">Save</button><button v-if="rsMenu.can_edit" class="lg-btn lg-btn-ghost" style="color:var(--danger)" @click="rsDeleteItem(rsItem)">Delete</button></div>
+              <h5 class="text-sm" style="font-weight:600">Options</h5>
+              <p v-for="g in rsItem.modifier_groups" :key="g.id" class="text-sm">{{ g.name }} (choose {{ g.min_select }}–{{ g.max_select }}): {{ g.options.map(o => o.name + (o.price_delta !== '0' && o.price_delta !== '0.00' ? ' +' + o.price_delta : '')).join(', ') }} <button v-if="rsMenu.can_edit" class="lg-btn lg-btn-ghost" @click="rsDeleteMod(g)">Remove</button></p>
+              <form v-if="rsMenu.can_edit" class="space-y-1" @submit.prevent="rsAddMod()">
+                <div class="lg-cu-inline"><input v-model="rsMod.name" class="lg-input lg-input-sm" placeholder="Group, e.g. Size" required><label class="text-sm">choose <input type="number" min="0" v-model="rsMod.min_select" class="lg-input lg-input-sm" style="width:56px"> – <input type="number" min="1" v-model="rsMod.max_select" class="lg-input lg-input-sm" style="width:56px"></label></div>
+                <div v-for="(o, idx) in rsMod.options" :key="idx" class="lg-cu-inline"><input v-model="o.name" class="lg-input lg-input-sm" placeholder="Option"><input v-model="o.price_delta" class="lg-input lg-input-sm" placeholder="+ price" style="width:90px"></div>
+                <button type="button" class="lg-btn lg-btn-ghost" @click="rsMod.options.push({name: '', price_delta: '0'})">Another option</button><button class="lg-btn lg-btn-secondary">Add options</button>
+              </form>
+              <p v-if="rsMenu.can_edit" class="text-sm">Photo: <input type="file" accept="image/*" @change="rsUploadImage" aria-label="Add a photo"> <span v-for="im in rsItem.images" :key="im.id"><img :src="im.url" alt="" style="height:40px;display:inline-block;border-radius:6px"></span></p>
+            </section>
+          </template>
+
+          <!-- Settings -->
+          <template v-if="rsTab === 'settings' && rsSettings">
+            <section class="lg-card space-y-2">
+              <h4 class="lg-h3">Reservations and orders</h4>
+              <fieldset :disabled="!rsSettings.can_configure" class="space-y-2">
+                <div class="lg-cu-inline" style="flex-wrap:wrap">
+                  <label class="text-sm"><input type="checkbox" v-model="rsSetForm.reservations_enabled"> Take reservations</label>
+                  <label class="text-sm">Confirmation <select v-model="rsSetForm.confirmation_mode" class="lg-input lg-input-sm"><option value="AUTO">Automatic when a table is free</option><option value="MANUAL">Staff confirm each one</option></select></label>
+                  <label class="text-sm"><input type="checkbox" v-model="rsSetForm.walk_ins_enabled"> Walk-ins</label>
+                  <label class="text-sm"><input type="checkbox" v-model="rsSetForm.waitlist_enabled"> Waitlist</label>
+                </div>
+                <div class="lg-cu-inline" style="flex-wrap:wrap">
+                  <label v-for="f in [['default_duration_minutes','Dining time (min)'],['buffer_minutes','Turnover buffer (min)'],['slot_interval_minutes','Slot every (min)'],['min_advance_minutes','Book at least (min ahead)'],['max_advance_days','Up to (days ahead)'],['max_party_size','Largest group online'],['cancellation_cutoff_minutes','Cancel online until (min before)'],['late_arrival_grace_minutes','Late grace (min)'],['kitchen_delay_minutes','Kitchen target (min)']]" :key="f[0]" class="text-sm">{{ f[1] }} <input type="number" v-model="rsSetForm[f[0]]" class="lg-input lg-input-sm" style="width:80px"></label>
+                </div>
+                <div class="lg-cu-inline" style="flex-wrap:wrap">
+                  <label class="text-sm"><input type="checkbox" v-model="rsSetForm.orders_enabled"> Take orders</label>
+                  <label class="text-sm"><input type="checkbox" v-model="rsSetForm.online_orders_enabled"> Online takeaway / collection orders</label>
+                  <label class="text-sm">Currency <input v-model="rsSetForm.currency" class="lg-input lg-input-sm" style="width:70px"></label>
+                  <label class="text-sm">Tax % <input v-model="rsSetForm.tax_rate" class="lg-input lg-input-sm" style="width:70px"></label>
+                  <label class="text-sm"><input type="checkbox" v-model="rsSetForm.tax_inclusive"> Prices include tax</label>
+                  <label class="text-sm">Service charge % <input v-model="rsSetForm.service_charge_rate" class="lg-input lg-input-sm" style="width:70px"></label>
+                </div>
+                <p class="text-xs" style="color:var(--text-muted)">Tax and service charge stay 0 until you enter your own rates - LeadGenius never assumes a rate.</p>
+                <textarea v-model="rsSetForm.reservation_policy" class="lg-input" rows="2" placeholder="Reservation policy shown to customers"></textarea>
+                <textarea v-model="rsSetForm.cancellation_policy" class="lg-input" rows="2" placeholder="Cancellation policy"></textarea>
+                <button class="lg-btn lg-btn-primary" :disabled="rsBusy" @click="rsSaveSettings()">Save settings</button>
+              </fieldset>
+            </section>
+            <section class="lg-card space-y-2"><h4 class="lg-h3">Service periods</h4>
+              <p v-for="p in rsSettings.periods" :key="p.id" class="text-sm">{{ p.name }} · {{ p.days.join(' ') }} · {{ p.start_time }}–{{ p.end_time }}<template v-if="p.max_covers"> · max {{ p.max_covers }} guests</template> · {{ p.reservable ? 'bookable' : 'walk-in only' }} <span class="lg-badge" :class="p.active ? 'lg-badge-success' : 'lg-badge-neutral'">{{ p.active ? 'on' : 'off' }}</span>
+                <template v-if="rsSettings.can_configure"><button class="lg-btn lg-btn-ghost" @click="rsTogglePeriod(p)">{{ p.active ? 'Turn off' : 'Turn on' }}</button><button class="lg-btn lg-btn-ghost" @click="rsDeletePeriod(p)">Delete</button></template></p>
+              <form v-if="rsSettings.can_configure" class="lg-cu-inline" style="flex-wrap:wrap" @submit.prevent="rsAddPeriod()">
+                <input v-model="rsPeriod.name" class="lg-input lg-input-sm" placeholder="Lunch" required>
+                <label v-for="d in ['mon','tue','wed','thu','fri','sat','sun']" :key="d" class="text-sm"><input type="checkbox" :value="d" v-model="rsPeriod.days"> {{ d }}</label>
+                <input v-model="rsPeriod.start_time" class="lg-input lg-input-sm" style="width:70px"> – <input v-model="rsPeriod.end_time" class="lg-input lg-input-sm" style="width:70px">
+                <input type="number" v-model="rsPeriod.max_covers" class="lg-input lg-input-sm" placeholder="Max guests" style="width:100px">
+                <label class="text-sm"><input type="checkbox" v-model="rsPeriod.reservable"> bookable</label>
+                <button class="lg-btn lg-btn-secondary">Add period</button>
+              </form>
+            </section>
+            <section class="lg-card space-y-2"><h4 class="lg-h3">Closures and special hours</h4>
+              <p v-for="c in rsSettings.closures" :key="c.id" class="text-sm">{{ c.date }} · {{ c.closed ? 'Closed' : c.open_time + '–' + c.close_time }} {{ c.note }} <button v-if="rsSettings.can_configure" class="lg-btn lg-btn-ghost" @click="rsDeleteClosure(c)">Remove</button></p>
+              <form v-if="rsSettings.can_configure" class="lg-cu-inline" style="flex-wrap:wrap" @submit.prevent="rsAddClosure()">
+                <input type="date" v-model="rsClosure.date" class="lg-input lg-input-sm" required>
+                <label class="text-sm"><input type="checkbox" v-model="rsClosure.closed"> closed all day</label>
+                <template v-if="!rsClosure.closed"><input v-model="rsClosure.open_time" class="lg-input lg-input-sm" placeholder="10:00" style="width:70px"> – <input v-model="rsClosure.close_time" class="lg-input lg-input-sm" placeholder="16:00" style="width:70px"></template>
+                <input v-model="rsClosure.note" class="lg-input lg-input-sm" placeholder="Note">
+                <button class="lg-btn lg-btn-secondary">Add</button>
+              </form>
+            </section>
+          </template>
+
+          <!-- Reports -->
+          <template v-if="rsTab === 'reports'">
+            <section class="lg-card">
+              <div class="lg-cu-inline"><label class="text-sm">From <input type="date" v-model="rsRepFrom" class="lg-input lg-input-sm"></label><label class="text-sm">To <input type="date" v-model="rsRepTo" class="lg-input lg-input-sm"></label><button class="lg-btn lg-btn-secondary" @click="rsLoadReport()">Show</button></div>
+              <template v-if="rsReport">
+                <p class="text-sm mt-2" style="color:var(--text-muted)">{{ rsReport.from }} to {{ rsReport.to }}, from your records.</p>
+                <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px" class="mt-2">
+                  <div class="lg-card" style="padding:10px"><small>Reservations</small><p class="lg-h2">{{ rsReport.reservations.total }}</p><small>{{ rsReport.reservations.covers }} guests booked</small></div>
+                  <div class="lg-card" style="padding:10px"><small>No-show rate</small><p class="lg-h2">{{ rsReport.reservations.no_show_rate === null ? '—' : rsReport.reservations.no_show_rate + '%' }}</p></div>
+                  <div class="lg-card" style="padding:10px"><small>Walk-ins</small><p class="lg-h2">{{ rsReport.dining.walk_ins }}</p><small>{{ rsReport.dining.walk_in_covers }} guests</small></div>
+                  <div class="lg-card" style="padding:10px"><small>Orders</small><p class="lg-h2">{{ rsReport.orders.total }}</p><small>avg prep {{ rsReport.orders.average_preparation_minutes === null ? '—' : rsReport.orders.average_preparation_minutes + ' min' }}</small></div>
+                  <div class="lg-card" style="padding:10px"><small>Ordered value</small><p class="lg-h2">{{ rsReport.money.ordered_value }} {{ rsReport.currency }}</p><small>{{ rsReport.money.ordered_value_note }}</small></div>
+                  <div class="lg-card" style="padding:10px"><small>Staff-recorded payments</small><p class="lg-h2">{{ rsReport.money.staff_recorded_payments }} {{ rsReport.currency }}</p><small>{{ rsReport.money.staff_recorded_note }}</small></div>
+                  <div class="lg-card" style="padding:10px"><small>Verified revenue</small><p class="lg-h2">{{ rsReport.money.verified_revenue }} {{ rsReport.currency }}</p><small>{{ rsReport.money.verified_note }}</small></div>
+                </div>
+                <p class="text-sm mt-3" v-if="rsReport.orders.top_items.length"><strong>Most ordered:</strong> {{ rsReport.orders.top_items.map(t => t.name + ' (' + t.quantity + ')').join(', ') }}</p>
+                <p class="text-sm" v-if="Object.keys(rsReport.reservations.covers_by_period).length"><strong>Guests by period:</strong> {{ Object.entries(rsReport.reservations.covers_by_period).map(([k, v]) => k + ' ' + v).join(', ') }}</p>
+              </template>
+            </section>
+          </template>
+          </template>
+        </div>
+
+        <div v-if="page === 'orders'" class="space-y-5 lg-page lg-page-orders">
+          <p v-if="!currentBusiness" class="lg-card text-sm">Add a business first.</p>
+          <template v-else>
+          <section class="lg-card">
+            <h3 class="lg-h2"><i class="fas fa-receipt"></i> Orders &amp; kitchen</h3>
+            <p class="text-sm mt-2" style="color:var(--text-muted)">Totals are calculated by LeadGenius from your menu and rates. There is no online payment: record payments you take at the restaurant.</p>
+            <div class="lg-sl-tabs mt-3" role="group" aria-label="Orders sections">
+              <button class="lg-btn lg-btn-secondary" :aria-pressed="orTab === 'orders' ? 'true' : 'false'" @click="orEnter('orders')"><i class="fas fa-list"></i> Orders</button>
+              <button v-if="rsCan('kitchen')" class="lg-btn lg-btn-secondary" :aria-pressed="orTab === 'kitchen' ? 'true' : 'false'" @click="orEnter('kitchen')"><i class="fas fa-fire-burner"></i> Kitchen display</button>
+            </div>
+          </section>
+          <p v-if="rsMsg" class="text-sm" role="status" :style="rsErr ? 'color:var(--danger)' : 'color:var(--success)'">{{ rsMsg }}</p>
+          <p v-if="rsMe && !rsMe.orders_enabled" class="lg-card text-sm">Orders are off. Turn them on in Restaurant → Settings.</p>
+          <template v-if="orTab === 'orders' && rsMe">
+            <section class="lg-card">
+              <div class="lg-cu-inline" style="flex-wrap:wrap">
+                <select v-model="orFilter" class="lg-input lg-input-sm" @change="orLoad()" aria-label="Status"><option value="">Open and recent</option><option value="SUBMITTED">New</option><option value="ACCEPTED,IN_PREPARATION">In the kitchen</option><option value="READY">Ready</option><option value="COMPLETED">Completed</option><option value="CANCELLED">Cancelled</option></select>
+                <button v-if="rsCan('service') && rsMe.orders_enabled" class="lg-btn lg-btn-primary" @click="orStartNew()"><i class="fas fa-plus"></i> New order</button>
+              </div>
+            </section>
+            <section v-if="orNew" class="lg-card space-y-2">
+              <h4 class="lg-h3">New order</h4>
+              <div class="lg-cu-inline" style="flex-wrap:wrap">
+                <select v-model="orNew.order_type" class="lg-input lg-input-sm" @change="orRequote()" aria-label="Type"><option v-for="t in rsMe.order_types" :key="t" :value="t">{{ t.replace('_', '-').toLowerCase() }}</option></select>
+                <select v-if="orNew.order_type === 'DINE_IN'" v-model="orNew.session" class="lg-input lg-input-sm" aria-label="Table"><option value="">No table</option><option v-for="s in rsSessions" :key="s.id" :value="s.id">{{ s.tables.map(t => 'T' + t.number).join('+') }} · {{ s.name }}</option></select>
+                <input v-model="orNew.name" class="lg-input lg-input-sm" placeholder="Name"><input v-model="orNew.phone" class="lg-input lg-input-sm" placeholder="Phone">
+              </div>
+              <select class="lg-input lg-input-sm" aria-label="Add a dish" @change="orAddLine(rsMenuItems.find(i => i.id === Number($event.target.value))); $event.target.value=''"><option value="">Add a dish…</option><option v-for="i in rsMenuItems.filter(i => i.available)" :key="i.id" :value="i.id">{{ i.name }} · {{ i.price }}</option></select>
+              <div v-for="(l, idx) in orNew.lines" :key="idx" class="lg-cx-row" style="cursor:default">
+                <strong>{{ l.name }}</strong> <input type="number" min="1" v-model="l.quantity" class="lg-input lg-input-sm" style="width:64px" @change="orRequote()" aria-label="Quantity"> <button class="lg-btn lg-btn-ghost" @click="orNew.lines.splice(idx, 1); orRequote()">Remove</button>
+                <div v-for="g in l.groups" :key="g.id" class="text-sm">{{ g.name }}: <label v-for="o in g.options" :key="o.id" style="margin-right:8px"><input :type="g.max_select === 1 ? 'radio' : 'checkbox'" :name="'g' + idx + '-' + g.id" :checked="(l.choices[g.id] || []).includes(o.id)" @change="orToggleOption(l, g, o.id)"> {{ o.name }}<template v-if="o.price_delta && Number(o.price_delta)"> +{{ o.price_delta }}</template></label></div>
+                <input v-model="l.note" class="lg-input lg-input-sm" placeholder="Note for the kitchen">
+              </div>
+              <div v-if="orQuote" class="text-sm"><p>Subtotal {{ orQuote.subtotal }} · Service {{ orQuote.service_charge }} · {{ orQuote.pricing.tax_label }} {{ orQuote.tax_total }}{{ orQuote.pricing.tax_inclusive ? ' (included)' : '' }}</p><p class="lg-h3">Total {{ orQuote.total }} {{ orQuote.currency }}</p></div>
+              <textarea v-model="orNew.notes" class="lg-input" rows="1" placeholder="Order note"></textarea>
+              <button class="lg-btn lg-btn-primary" :disabled="rsBusy || !orNew.lines.length || !orQuote" @click="orSubmit()">Send to the kitchen</button> <button class="lg-btn lg-btn-ghost" @click="orNew = null">Cancel</button>
+            </section>
+            <div class="lg-cx-req" :class="{'lg-cx-has-open': orOpen}">
+              <section class="lg-card">
+                <p v-if="!orList" class="text-sm" style="color:var(--text-muted)">Loading…</p>
+                <p v-else-if="!orList.results.length" class="text-sm" style="color:var(--text-muted)">No orders.</p>
+                <button v-for="o in (orList ? orList.results : [])" :key="o.id" class="lg-cx-row" :aria-current="orOpen && orOpen.id === o.id ? 'true' : 'false'" @click="orOpenOrder(o)">
+                  <span class="lg-badge" :class="rsBadge(o.status)">{{ o.status_label }}</span> <strong>#{{ o.number }}</strong> · {{ o.type_label }} · {{ o.total }} {{ o.currency }} <span class="lg-badge" :class="rsBadge(o.payment_status)">{{ o.payment_label }}</span>
+                  <small class="block" style="color:var(--text-muted)">{{ o.name || 'No name' }}<template v-if="o.tables.length"> · T{{ o.tables.join('+') }}</template> · {{ o.source }} · {{ ibWhen(o.created_at) }}</small>
+                </button>
+              </section>
+              <section v-if="orOpen" class="lg-card space-y-2" aria-live="polite">
+                <div class="lg-section-toolbar"><h4 class="lg-h3">Order #{{ orOpen.number }} <small>{{ orOpen.reference }}</small></h4><button class="lg-btn lg-btn-ghost" @click="orOpen = null">Close</button></div>
+                <p><span class="lg-badge" :class="rsBadge(orOpen.status)">{{ orOpen.status_label }}</span> <span class="lg-badge" :class="rsBadge(orOpen.payment_status)">{{ orOpen.payment_label }}</span> {{ orOpen.type_label }}<template v-if="orOpen.pickup_at"> · collect {{ ibWhen(orOpen.pickup_at) }}</template></p>
+                <p v-for="l in orOpen.lines" :key="l.id" class="text-sm">{{ l.quantity }} × {{ l.name }}<template v-if="l.modifiers.length"> ({{ l.modifiers.map(m => m.name).join(', ') }})</template> · {{ l.line_total }} <span class="lg-badge" :class="rsBadge(l.kitchen_status)">{{ l.kitchen_label }}</span><small v-if="l.note"> · {{ l.note }}</small></p>
+                <p class="text-sm">Subtotal {{ orOpen.subtotal }}<template v-if="Number(orOpen.discount_total)"> · Discount −{{ orOpen.discount_total }} ({{ orOpen.discount_reason }})</template> · Service {{ orOpen.service_charge }} · {{ (orOpen.pricing || {}).tax_label || 'Tax' }} {{ orOpen.tax_total }}{{ (orOpen.pricing || {}).tax_inclusive ? ' incl.' : '' }}</p>
+                <p class="lg-h3">Total {{ orOpen.total }} {{ orOpen.currency }} · paid {{ orOpen.amount_paid }}</p>
+                <div class="lg-cu-inline" style="flex-wrap:wrap">
+                  <button v-for="s in orOpen.allowed" :key="s" class="lg-btn" :class="s === 'CANCELLED' ? 'lg-btn-ghost' : 'lg-btn-secondary'" :style="s === 'CANCELLED' ? 'color:var(--danger)' : ''" @click="orStatus(s)">{{ {SUBMITTED: 'Submit', ACCEPTED: 'Accept', IN_PREPARATION: 'Start preparing', READY: 'Mark ready', SERVED: orOpen.order_type === 'DINE_IN' ? 'Served' : 'Collected', COMPLETED: 'Complete', CANCELLED: 'Cancel order'}[s] }}</button>
+                </div>
+                <div v-if="orList && orList.can_take_payments" class="space-y-1">
+                  <h5 class="text-sm" style="font-weight:600">Record a payment taken at the restaurant</h5>
+                  <form class="lg-cu-inline" style="flex-wrap:wrap" @submit.prevent="orRecord('PAYMENT')">
+                    <select v-model="orPay.method" class="lg-input lg-input-sm" aria-label="Method"><option value="CASH">Cash</option><option value="CARD_TERMINAL">Card (own terminal)</option><option value="MOBILE_MONEY">Mobile money</option><option value="BANK_TRANSFER">Bank transfer</option><option value="OTHER">Other</option></select>
+                    <input v-model="orPay.amount" class="lg-input lg-input-sm" placeholder="Amount" style="width:110px" required><input v-model="orPay.reference" class="lg-input lg-input-sm" placeholder="Receipt / ref"><input v-model="orPay.note" class="lg-input lg-input-sm" placeholder="Note (required for a refund)">
+                    <button class="lg-btn lg-btn-secondary" :disabled="rsBusy">Record payment</button><button type="button" class="lg-btn lg-btn-ghost" :disabled="rsBusy" @click="orRecord('REFUND')">Record refund given</button>
+                  </form>
+                  <p class="text-xs" style="color:var(--text-muted)">A record only - no money moves through LeadGenius and nothing is verified by a payment provider.</p>
+                </div>
+                <p v-for="(p, i) in orOpen.payments" :key="'p' + i" class="text-xs">{{ ibWhen(p.at) }} · {{ p.kind === 'REFUND' ? 'Refund' : 'Payment' }} {{ p.amount }} · {{ p.method_label }} · {{ p.verified ? 'verified by provider' : 'recorded by ' + (p.recorded_by || 'staff') }}<template v-if="p.reference"> · {{ p.reference }}</template></p>
+              </section>
+            </div>
+          </template>
+          <template v-if="orTab === 'kitchen'">
+            <section class="lg-card">
+              <div class="lg-cu-inline"><select v-model="orStation" class="lg-input lg-input-sm" @change="orVersion=''; orPoll()" aria-label="Station"><option value="">All stations</option><option v-for="s in (orKitchen ? orKitchen.stations : [])" :key="s.id" :value="s.id">{{ s.name }}</option></select>
+                <small style="color:var(--text-muted)">Refreshes every 5 seconds.</small></div>
+            </section>
+            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px">
+              <section v-for="o in (orKitchen ? orKitchen.orders : [])" :key="o.id" class="lg-card" :style="o.late ? 'border-color:var(--danger)' : ''">
+                <div class="lg-section-toolbar"><strong>#{{ o.number }} · {{ o.type_label }}<template v-if="o.tables.length"> · T{{ o.tables.join('+') }}</template></strong><span class="lg-badge" :class="o.late ? 'lg-badge-danger' : rsBadge(o.status)">{{ o.minutes }} min</span></div>
+                <p v-if="o.notes" class="text-xs">{{ o.notes }}</p>
+                <div v-for="l in o.lines" :key="l.id" class="mt-2">
+                  <p class="text-sm"><strong>{{ l.quantity }} × {{ l.name }}</strong><template v-if="l.modifiers.length"> — {{ l.modifiers.map(m => m.name).join(', ') }}</template> <span class="lg-badge" :class="rsBadge(l.kitchen_status)">{{ l.kitchen_label }}</span></p>
+                  <p v-if="l.note" class="text-xs" style="color:var(--warning)">{{ l.note }}</p>
+                  <span class="lg-cu-inline"><button v-for="s in l.allowed" :key="s" class="lg-btn lg-btn-ghost" style="font-size:12px" @click="orLine(l, s)">{{ {PREPARING: 'Start', READY: 'Ready', SERVED: 'Served', CANCELLED: 'Cancel'}[s] || s }}</button></span>
+                </div>
+              </section>
+            </div>
+            <p v-if="orKitchen && !orKitchen.orders.length" class="lg-card text-sm">Nothing to prepare.</p>
+          </template>
+          </template>
+        </div>
+
         <div v-if="page === 'customer_requests'" class="space-y-5 lg-page lg-page-customer-requests">
           <p v-if="!currentBusiness" class="lg-card text-sm">Add a business first.</p>
           <template v-else>
@@ -4353,11 +4736,12 @@
 
   const { createApp } = Vue;
   createApp({
+    mixins: [window.LGRestaurant],
     data() {
       return {
         page: 'home',
         pageDescriptions: {
-          customer_page: 'Your public page: branding, catalogue, what customers can see and do.', customer_requests: 'Enquiries and requests from customers. A request is not a booking until your team accepts it.',inbox:'Every customer conversation, from your website chat and connected channels.',channels:'Connect email, WhatsApp, Instagram, Messenger and SMS, and set your hours.',customers:'Everyone who has contacted your business, in one place.',sales:'Your deals, pipeline and sales figures from your own records.',follow_ups:'What your team needs to do next, and what is overdue.',performance:'Compare your businesses and find customers who need attention.',pipeline:'Manage enquiries and keep the next follow-up in view.',knowledge:'Manage the website information your bots use automatically.',chatbot:'Set up your bots and test how they answer customers.',install:'Connect your website and manage your receptionist’s availability.',settings:'Manage account security, team access and notifications.',billing:'Your current subscription and available plans.'},
+          customer_page: 'Your public page: branding, catalogue, what customers can see and do.', customer_requests: 'Enquiries and requests from customers. A request is not a booking until your team accepts it.', restaurant: 'Reservations, walk-ins, the waitlist, your floor and your menu.', orders: 'Orders, the kitchen display and payments taken at the restaurant.',inbox:'Every customer conversation, from your website chat and connected channels.',channels:'Connect email, WhatsApp, Instagram, Messenger and SMS, and set your hours.',customers:'Everyone who has contacted your business, in one place.',sales:'Your deals, pipeline and sales figures from your own records.',follow_ups:'What your team needs to do next, and what is overdue.',performance:'Compare your businesses and find customers who need attention.',pipeline:'Manage enquiries and keep the next follow-up in view.',knowledge:'Manage the website information your bots use automatically.',chatbot:'Set up your bots and test how they answer customers.',install:'Connect your website and manage your receptionist’s availability.',settings:'Manage account security, team access and notifications.',billing:'Your current subscription and available plans.'},
         // Milestone 5: agents and business setup
         // Milestone 6: workspace (navigation, plan, capabilities), dashboard, requests, organisation, onboarding
         ws: null, dbWidgets: [], dbLoading: false,
@@ -4418,7 +4802,7 @@
         pageTitles: {
           home: 'Home', performance: 'Business performance', pipeline: 'Lead Pipeline', knowledge: 'Knowledge Bases',
           chatbot: 'Chatbot Manager', install: 'Connect Website', settings: 'Settings',
-          billing: 'Billing', leads: 'Leads', campaigns: 'Campaigns', meetings: 'Meetings', agents: 'AI Agents', setup: 'Business setup', requests: 'Requests', customers: 'Customers', sales: 'Sales', follow_ups: 'Follow-ups', inbox: 'Inbox', channels: 'Channels', customer_page: 'Customer page', customer_requests: 'Customer requests',
+          billing: 'Billing', leads: 'Leads', campaigns: 'Campaigns', meetings: 'Meetings', agents: 'AI Agents', setup: 'Business setup', requests: 'Requests', customers: 'Customers', sales: 'Sales', follow_ups: 'Follow-ups', inbox: 'Inbox', channels: 'Channels', customer_page: 'Customer page', customer_requests: 'Customer requests', restaurant: 'Restaurant', orders: 'Orders & kitchen',
         },
         pipelineColumns: ['NEW', 'CONTACTED', 'QUALIFIED', 'BOOKED', 'WON', 'LOST'],
         leads: [],
@@ -4998,6 +5382,8 @@
         if (p === 'channels') { this.chMessage = ''; this.chData = null; this.loadChannelsPage(); }
         if (p === 'customer_page') { this.cxMessage = ''; this.cxSettings = null; this.loadCxSettings().then(() => this.cxOpenTab(this.cxTab)); }
         if (p === 'customer_requests') { this.cxMessage = ''; this.cxOpenReq = null; this.loadCxRequests(); }
+        if (p === 'restaurant') this.rsEnter();
+        if (p === 'orders') this.orEnter(); else this.orStopKitchen();
         if (p === 'setup') this.loadOnboarding();
         if (['home','performance'].includes(p)) this.loadOverview();
         if (p === 'home') this.loadQuickActions();
@@ -6559,7 +6945,7 @@
           if (businessId !== this.businessId) return;
           this.ws = res.data;
           this.pageTitles.requests = this.navLabel('requests', 'Requests');
-          const pageNav = {performance: 'reports', pipeline: 'leads', requests: 'requests', customers: 'customers', sales: 'sales', follow_ups: 'follow_ups',  customer_page: 'customer_page', customer_requests: 'customer_requests',inbox: 'inbox', channels: 'channels', leads: 'outbound_leads', campaigns: 'campaigns', meetings: 'meetings', knowledge: 'knowledge', chatbot: 'chatbots', agents: 'ai_agents', setup: 'business_setup', install: 'install'};
+          const pageNav = {performance: 'reports', pipeline: 'leads', requests: 'requests', customers: 'customers', sales: 'sales', follow_ups: 'follow_ups',  customer_page: 'customer_page', customer_requests: 'customer_requests', restaurant: 'restaurant', orders: 'orders',inbox: 'inbox', channels: 'channels', leads: 'outbound_leads', campaigns: 'campaigns', meetings: 'meetings', knowledge: 'knowledge', chatbot: 'chatbots', agents: 'ai_agents', setup: 'business_setup', install: 'install'};
           if (pageNav[this.page] && !this.navShows(pageNav[this.page])) this.page = 'home';
           if (['locations', 'departments', 'access'].includes(this.settingsCategory) && !this.settingsTabs.some(t => t.id === this.settingsCategory)) this.settingsCategory = 'security';
         } catch (err) {
@@ -8273,7 +8659,7 @@
       // WordPress connect, a shared conversation link) intentionally still
       // override this when present, since those reflect where the user
       // should land right now, not where they happened to leave off.
-      const validPages = ['home','performance','pipeline','knowledge','chatbot','install','settings','billing','leads','campaigns','meetings','agents','setup','requests','customers','sales','follow_ups','inbox','channels','customer_page','customer_requests'];
+      const validPages = ['home','performance','pipeline','knowledge','chatbot','install','settings','billing','leads','campaigns','meetings','agents','setup','requests','customers','sales','follow_ups','inbox','channels','customer_page','customer_requests','restaurant','orders'];
       if (validPages.includes(params.get('page'))) this.page = params.get('page');
       // Approval notifications link to ?business=…&page=settings&settings=actions.
       if (this.page === 'settings' && ['actions', 'ai'].includes(params.get('settings'))) {
