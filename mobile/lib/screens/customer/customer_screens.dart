@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/customer_api.dart';
+import 'restaurant_customer.dart';
 
 Color brandColor(Object? hex, [Color fallback = const Color(0xFF0E7490)]) {
   final text = '$hex';
@@ -195,7 +196,12 @@ class _BusinessPageScreenState extends State<BusinessPageScreen> {
     final offers = Map<String, dynamic>.from(page['offers'] ?? {});
     final canContact = (page['forms'] as List? ?? []).isNotEmpty;
     final tabs = [
-      _HomeTab(page: page, api: widget.api, onContact: canContact ? () => _goTo(2) : null),
+      _HomeTab(
+        page: page,
+        api: widget.api,
+        onContact: canContact ? () => _goTo(2) : null,
+        restaurant: offers['restaurant'] == true ? RestaurantHomeCard(slug: widget.slug, api: widget.api, onMine: () => _goTo(3)) : null,
+      ),
       _CatalogueTab(slug: widget.slug, api: widget.api, page: page, onAsk: _askAbout),
       _ContactTab(slug: widget.slug, api: widget.api, page: page, onSent: () => _goTo(3)),
       _MineTab(key: _mineKey, slug: widget.slug, api: widget.api, page: page),
@@ -258,10 +264,11 @@ class _BusinessPageScreenState extends State<BusinessPageScreen> {
 }
 
 class _HomeTab extends StatelessWidget {
-  const _HomeTab({required this.page, required this.api, this.onContact});
+  const _HomeTab({required this.page, required this.api, this.onContact, this.restaurant});
   final Map<String, dynamic> page;
   final CustomerApi api;
   final VoidCallback? onContact;
+  final Widget? restaurant;
 
   @override
   Widget build(BuildContext context) {
@@ -306,6 +313,7 @@ class _HomeTab extends StatelessWidget {
               ),
               if ('${page['welcome_message'] ?? ''}'.isNotEmpty) ...[const SizedBox(height: 12), Text('${page['welcome_message']}')],
               if ('${page['about'] ?? ''}'.isNotEmpty) ...[const SizedBox(height: 12), Text('${page['about']}')],
+              ?restaurant,
               if (onContact != null) ...[
                 const SizedBox(height: 16),
                 FilledButton.icon(onPressed: onContact, icon: const Icon(Icons.edit_note), label: const Text('Send an enquiry or request')),
@@ -1026,6 +1034,7 @@ class _MineTabState extends State<_MineTab> {
             ),
           ],
           if (data != null) ...[
+            RestaurantPortalSection(slug: widget.slug, api: widget.api, data: data, onChanged: load),
             const SizedBox(height: 16),
             Text('Requests', style: theme.textTheme.titleMedium),
             if ((data['requests'] as List).isEmpty) const Text('None yet.'),

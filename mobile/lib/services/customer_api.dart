@@ -13,11 +13,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api_client.dart';
 
 class CustomerApiException implements Exception {
-  CustomerApiException(this.message, {this.status = 0, this.code = '', this.fields = const {}});
+  CustomerApiException(this.message, {this.status = 0, this.code = '', this.fields = const {}, this.data = const {}});
   final String message;
   final int status;
   final String code;
   final Map<String, String> fields;
+
+  /// The whole error body (e.g. `alternatives` when no table is free).
+  final Map<String, dynamic> data;
   bool get accessEnded => status == 401 || code == 'access_ended';
   @override
   String toString() => message;
@@ -176,7 +179,8 @@ class CustomerApi {
     }
     if (res.statusCode == 429) message = 'Too many attempts. Please wait a little and try again.';
     if (res.statusCode == 404 && message == fallback) message = 'This page is not available.';
-    throw CustomerApiException(message, status: res.statusCode, code: code, fields: fields);
+    throw CustomerApiException(message, status: res.statusCode, code: code, fields: fields,
+        data: body is Map ? Map<String, dynamic>.from(body) : const {});
   }
 
   // ── public page ──
@@ -256,6 +260,9 @@ class CustomerApi {
     final requests = <String, Map<String, dynamic>>{};
     final conversations = <int, Map<String, dynamic>>{};
     final updates = <Map<String, dynamic>>[];
+    final reservations = <String, Map<String, dynamic>>{};
+    final orders = <String, Map<String, dynamic>>{};
+    final waitlist = <String, Map<String, dynamic>>{};
     Map<String, dynamic>? customer;
     String scope = 'REQUEST';
     for (final t in tokens) {
@@ -274,6 +281,15 @@ class CustomerApi {
           conversations[c['id'] as int] = {...Map<String, dynamic>.from(c), '_token': t.token};
         }
         updates.addAll([for (final u in (body['updates'] as List? ?? [])) Map<String, dynamic>.from(u)]);
+        for (final r in (body['reservations'] as List? ?? [])) {
+          reservations.putIfAbsent('${r['reference']}', () => {...Map<String, dynamic>.from(r), '_token': t.token});
+        }
+        for (final o in (body['orders'] as List? ?? [])) {
+          orders.putIfAbsent('${o['reference']}', () => {...Map<String, dynamic>.from(o), '_token': t.token});
+        }
+        for (final w in (body['waitlist'] as List? ?? [])) {
+          waitlist.putIfAbsent('${w['id']}', () => {...Map<String, dynamic>.from(w), '_token': t.token});
+        }
       } on CustomerApiException catch (e) {
         if (e.accessEnded) {
           await store.remove(slug, t.token);
@@ -282,10 +298,22 @@ class CustomerApi {
         }
       }
     }
-    if (requests.isEmpty && conversations.isEmpty && customer == null && (await store.tokens(slug)).isEmpty) return null;
+    if (requests.isEmpty && conversations.isEmpty && reservations.isEmpty && orders.isEmpty && customer == null &&
+        (await store.tokens(slug)).isEmpty) {
+      return null;
+    }
     final sortedRequests = requests.values.toList()..sort((a, b) => '${b['created_at']}'.compareTo('${a['created_at']}'));
     final sortedConvs = conversations.values.toList()..sort((a, b) => '${b['last_at']}'.compareTo('${a['last_at']}'));
-    return {'scope': scope, 'customer': customer, 'requests': sortedRequests, 'conversations': sortedConvs, 'updates': updates};
+    return {
+      'scope': scope,
+      'customer': customer,
+      'requests': sortedRequests,
+      'conversations': sortedConvs,
+      'updates': updates,
+      'reservations': reservations.values.toList(),
+      'orders': orders.values.toList(),
+      'waitlist': waitlist.values.toList(),
+    };
   }
 
   Future<String?> _portalToken(String slug) async => (await store.tokens(slug)).where((t) => t.portal).firstOrNull?.token;
@@ -339,5 +367,79 @@ class CustomerApi {
       'Could not send your request.',
     );
     return '${(body as Map)['message']}';
+  }
+
+  // ── restaurant (docs/RESTAURANT_OPERATIONS.md §20) ──
+  // Free times, prices, totals and what may be cancelled all come from the
+  // backend; these calls only carry the customer's choices to it.
+  Future<Map<String, dynamic>> restaurant(String slug) async => Map<String, dynamic>.from(
+    await _send(() => _client.get(_u(slug, 'restaurant/'), headers: _headers()), 'Could not load the restaurant.'),
+  );
+
+  Future<Map<String, dynamic>> menu(String slug) async => Map<String, dynamic>.from(
+    await _send(() => _client.get(_u(slug, 'menu/'), headers: _headers()), 'Could not load the menu.'),
+  );
+
+  Future<List<Map<String, dynamic>>> availability(String slug, String date, int partySize, {int? area}) async {
+    final body = await _send(
+      () => _client.get(
+        _u(slug, 'availability/', {'date': date, 'party_size': '$partySize', if (area != null) 'area': '$area'}),
+        headers: _headers(),
+      ),
+      'Could not check free tables.',
+    );
+    return [for (final t in ((body as Map)['times'] as List? ?? [])) Map<String, dynamic>.from(t)];
+  }
+
+  Future<Map<String, dynamic>> _postKeeping(String slug, String path, Map<String, dynamic> data, String fallback) async {
+    final portal = await _portalToken(slug);
+    final body = Map<String, dynamic>.from(
+      await _send(() => _client.post(_u(slug, path), headers: _headers(portal), body: jsonEncode(data)), fallback),
+    );
+    final access = CustomerAccessToken.fromJson(body['access']);
+    if (access != null) await store.add(slug, access);
+    return body;
+  }
+
+  /// Books a table. A 409 `no_table` error carries `alternatives` in [CustomerApiException.data].
+  Future<Map<String, dynamic>> reserve(String slug, Map<String, dynamic> data) =>
+      _postKeeping(slug, 'reservations/', data, 'Could not book the table.');
+
+  Future<Map<String, dynamic>> joinWaitlist(String slug, Map<String, dynamic> data) =>
+      _postKeeping(slug, 'waitlist/', data, 'Could not join the waitlist.');
+
+  Future<Map<String, dynamic>> quote(String slug, Map<String, dynamic> data) async => Map<String, dynamic>.from(
+    await _send(() => _client.post(_u(slug, 'orders/quote/'), headers: _headers(), body: jsonEncode(data)), 'Could not price the order.'),
+  );
+
+  Future<Map<String, dynamic>> placeOrder(String slug, Map<String, dynamic> data) =>
+      _postKeeping(slug, 'orders/', data, 'Could not send the order.');
+
+  Future<Map<String, dynamic>> cancelReservation(String slug, String token, String reference) async => Map<String, dynamic>.from(
+    await _send(
+      () => _client.post(_u(slug, 'portal/reservations/$reference/cancel/'), headers: _headers(token), body: '{}'),
+      'Could not cancel the booking.',
+    ),
+  );
+
+  Future<Map<String, dynamic>> changeReservation(String slug, String token, String reference, Map<String, dynamic> change) async =>
+      Map<String, dynamic>.from(
+        await _send(
+          () => _client.post(_u(slug, 'portal/reservations/$reference/change/'), headers: _headers(token), body: jsonEncode(change)),
+          'Could not change the booking.',
+        ),
+      );
+
+  Future<Map<String, dynamic>> cancelOrder(String slug, String token, String reference) async => Map<String, dynamic>.from(
+    await _send(
+      () => _client.post(_u(slug, 'portal/orders/$reference/cancel/'), headers: _headers(token), body: '{}'),
+      'Could not cancel the order.',
+    ),
+  );
+
+  Future<void> leaveWaitlist(String slug, int id) async {
+    final token = await _portalToken(slug);
+    if (token == null) throw CustomerApiException('Sign in to leave the waitlist.', status: 401);
+    await _send(() => _client.post(_u(slug, 'portal/waitlist/$id/cancel/'), headers: _headers(token), body: '{}'), 'Could not leave the waitlist.');
   }
 }

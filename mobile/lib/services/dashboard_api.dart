@@ -2397,6 +2397,20 @@ class DashboardApi {
     return res.body.isEmpty ? const {} : _json(res);
   }
 
+  // ── Restaurant operations (Phase 6, docs/RESTAURANT_OPERATIONS.md) ──
+  // One door to /restaurant/...: availability, allocation, prices, totals,
+  // kitchen transitions, payment states and permissions are all decided by
+  // Django; the screens only send the staff member's choices.
+  Future<Map<String, dynamic>> restaurant(int businessId, String method, String path,
+          {Object? body, Map<String, String>? query}) =>
+      _send(
+        method,
+        '${_biz(businessId)}/restaurant/$path${query == null || query.isEmpty ? '' : '?${Uri(queryParameters: query).query}'}',
+        'Something went wrong. Please try again.',
+        body: body,
+        ok: const {200, 201, 204},
+      );
+
   // ── Unified inbox (LeadGenius 3.0 Phase 4) ──
   Future<InboxPage> inbox(int businessId,
           {String status = 'OPEN', String channel = '', String assignee = '', bool unread = false, String q = '', int offset = 0}) async =>

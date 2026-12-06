@@ -18,6 +18,7 @@ import 'meetings_screen.dart';
 import 'outbound_leads_screen.dart';
 import 'performance_screen.dart';
 import 'platform_screens.dart';
+import 'restaurant_screens.dart';
 
 class WorkspaceScreen extends StatefulWidget {
   const WorkspaceScreen({super.key});
@@ -107,6 +108,32 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               locations: ws.locations,
             ),
           ),
+        ),
+      );
+    }
+    if (ws.shows('restaurant')) {
+      final title = ws.label('restaurant', 'Restaurant');
+      add(
+        _WorkspaceTile(
+          icon: Icons.restaurant_rounded,
+          title: title,
+          description: 'Today\'s bookings, the waitlist and walk-ins, the floor and dish availability.',
+          detail: 'Tables are allocated by LeadGenius',
+          color: LGColors.green,
+          onTap: () => _push(context, RestaurantOpsScreen(businessId: businessId, title: title)),
+        ),
+      );
+    }
+    if (ws.shows('orders')) {
+      final title = ws.label('orders', 'Orders & kitchen');
+      add(
+        _WorkspaceTile(
+          icon: Icons.receipt_long_rounded,
+          title: title,
+          description: 'Orders, the kitchen display and payments taken at the restaurant.',
+          detail: 'No online payment',
+          color: LGColors.pink,
+          onTap: () => _push(context, OrdersKitchenScreen(businessId: businessId, title: title)),
         ),
       );
     }
