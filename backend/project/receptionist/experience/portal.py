@@ -184,15 +184,24 @@ def overview(access, business):
     if access.scope == 'PORTAL':
         updates = CustomerNotification.objects.filter(business=business,
                                                       customer_id__in=customer_ids(access.customer))
-    else:
+    elif access.request_id:
         updates = CustomerNotification.objects.filter(business=business, request_id=access.request_id)
+    elif access.reservation_id:
+        updates = CustomerNotification.objects.filter(business=business, reservation_id=access.reservation_id)
+    elif access.order_id:
+        updates = CustomerNotification.objects.filter(business=business, order_id=access.order_id)
+    else:
+        updates = CustomerNotification.objects.none()
     out = {
         'scope': access.scope, 'expires_at': access.expires_at.isoformat(),
         'requests': [request_service.customer_dict(r, events=False) for r in reqs],
         'conversations': [conversation_summary(c) for c in convs],
         'updates': [notifications.customer_dict(n) for n in updates.select_related('request')[:30]],
         'customer': None,
+        'reservations': [], 'orders': [], 'waitlist': [],
     }
+    from ..restaurant import portal as restaurant_portal
+    restaurant_portal.add_to_overview(out, access, business)
     if access.scope == 'PORTAL':
         customer = access.customer
         out['customer'] = {

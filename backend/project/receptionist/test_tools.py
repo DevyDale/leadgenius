@@ -112,7 +112,10 @@ class RegistryTests(ToolTestCase):
             'create_deal_from_lead', 'move_deal_stage',
             # LeadGenius 3.0 Phase 3 (staff insight tools)
             'find_customers', 'get_customer_profile', 'list_customers_needing_follow_up', 'get_day_summary',
-            'list_conversations_needing_attention'})
+            'list_conversations_needing_attention',
+            # LeadGenius 3.0 Phase 6 (restaurant tools)
+            'get_menu', 'check_table_availability', 'create_reservation', 'get_reservation_status',
+            'cancel_reservation', 'reschedule_reservation', 'join_waitlist', 'create_order'})
         for spec in registry.all_tools():
             self.assertIn(spec.risk, ('LOW', 'MEDIUM', 'HIGH'))
             self.assertTrue(spec.name and spec.description and spec.category and spec.output and callable(spec.handler))

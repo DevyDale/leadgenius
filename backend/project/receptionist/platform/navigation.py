@@ -34,6 +34,8 @@ _ITEMS = (
     ('follow_ups', 'main', 'Follow-ups', 'follow_ups', 'all'),
     ('customer_requests', 'main', 'Customer requests', 'customer_experience', 'all'),
     ('requests', 'operations', 'Requests', None, 'all'),            # label/capability depend on the industry
+    ('restaurant', 'operations', 'Restaurant', 'restaurant_operations', 'all'),
+    ('orders', 'operations', 'Orders & kitchen', 'restaurant_orders', 'all'),
     ('menu', 'operations', 'Menu', 'restaurant_menu', 'all'),
     ('knowledge', 'ai', 'Knowledge Centre', 'knowledge_centre', 'all'),
     ('ai_agents', 'ai', 'AI agents', 'ai_receptionist', 'all'),
@@ -70,7 +72,7 @@ def build(business, user, evaluator, scope, uses_locations=False, uses_departmen
             continue
         if item_id == 'requests':
             capability = _requests_capability(business)
-            label = 'Reservations' if capability == 'restaurant_reservations' else 'Appointment requests'
+            label = 'Table requests' if capability == 'restaurant_reservations' else 'Appointment requests'
         if item_id == 'leads':
             label = _label(template, 'leads', label)
         if capability:

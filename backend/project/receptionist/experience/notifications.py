@@ -69,7 +69,7 @@ def _route(business, customer, preferred):
     return None, '', 'NO_CHANNEL' if not seen_channel else 'NO_CONTACT'
 
 
-def _create(business, customer, request, event, key, title, body, preferred=''):
+def _create(business, customer, request, event, key, title, body, preferred='', reservation=None, order=None):
     from ..models import CustomerNotification
     from .. import tasks
     row_settings = _settings(business)
@@ -87,7 +87,8 @@ def _create(business, customer, request, event, key, title, body, preferred=''):
     try:
         with transaction.atomic():
             row = CustomerNotification.objects.create(
-                business=business, customer=customer, request=request, event=event, title=title[:200],
+                business=business, customer=customer, request=request, reservation=reservation, order=order,
+                event=event, title=title[:200],
                 body=body[:1000], channel_type=channel.channel_type if channel else '', status=status,
                 detail=detail[:300], idempotency_key=key[:100])
     except IntegrityError:

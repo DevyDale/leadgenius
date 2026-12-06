@@ -109,16 +109,26 @@ register(Capability(
     industries=('general',), configuration='Turn on AI actions.', implemented_by='create_appointment_request',
     note='Requests only: there is no calendar yet.'))
 register(Capability(
-    'restaurant_menu', 'Menu', 'Dishes, prices, ingredients and allergens the receptionist answers from.',
-    'operations', 'partial', depends_on=('knowledge_centre',), industries=('restaurant',),
-    implemented_by='Knowledge Centre (PRICING / PRODUCT entries)',
-    note='Managed in the Knowledge Centre; a dedicated menu editor is planned.'))
+    'restaurant_operations', 'Restaurant operations', 'Service periods, dining areas, tables and the floor plan, '
+    'walk-ins, the waitlist and restaurant reports.', 'operations', 'available', industries=('restaurant',),
+    configuration='Add service periods, dining areas and tables in Restaurant settings.',
+    implemented_by='receptionist/restaurant/ (config, tables, sessions, waitlist, stats)'))
 register(Capability(
-    'restaurant_reservations', 'Reservation requests', 'Table requests collected by the receptionist, checked '
-    'against your hours and group size, for your team to confirm.', 'operations', 'request_only',
-    depends_on=('ai_actions',), industries=('restaurant',), configuration='Turn on AI actions.',
-    implemented_by='create_reservation_request, reservations/',
-    note='Requests only: your team confirms each one with the customer. Table availability is planned.'))
+    'restaurant_menu', 'Menu', 'Menus, dishes, prices, modifiers, dietary labels, allergens and availability, used '
+    'by the customer page, ordering and the AI.', 'operations', 'available', industries=('restaurant',),
+    implemented_by='Menu / MenuItem, receptionist/restaurant/menu.py'))
+register(Capability(
+    'restaurant_reservations', 'Reservations', 'Table reservations checked against real table availability, with '
+    'confirmation, changes, cancellation, check-in and seating.', 'operations', 'available',
+    depends_on=('restaurant_operations',), industries=('restaurant',),
+    configuration='Turn on reservations in Restaurant settings. The AI books tables only with AI actions on.',
+    implemented_by='receptionist/restaurant/ (availability, reservations)'))
+register(Capability(
+    'restaurant_orders', 'Orders', 'Dine-in, takeaway and collection orders with backend pricing and a kitchen '
+    'display.', 'operations', 'partial', depends_on=('restaurant_menu',), industries=('restaurant',),
+    configuration='Turn on orders in Restaurant settings.',
+    implemented_by='receptionist/restaurant/ (orders, pricing)',
+    note='No online payment: staff record payments taken at the restaurant. No delivery.'))
 
 # ── Organisation ────────────────────────────────────────────────────────
 register(Capability(
@@ -140,9 +150,6 @@ register(Capability(
     business_can_disable=True))
 
 # ── Planned (named by the industry templates; never entitled) ───────────
-register(Capability(
-    'restaurant_orders', 'Orders', 'Customer orders and their status.', 'operations', 'planned',
-    industries=('restaurant',), note='Not built yet.'))
 register(Capability(
     'customer_management', 'Customers', 'One profile per customer across conversations, with contact '
     'verification, memory, consent and privacy requests.', 'core', 'available',

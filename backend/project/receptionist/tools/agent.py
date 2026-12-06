@@ -40,11 +40,12 @@ INSTRUCTIONS = (
 
 # Tools that pass a customer's request to the business. When one is refused
 # (e.g. closed that day, group too large) the customer is told exactly that.
-REQUEST_TOOLS = ('create_reservation_request', 'create_appointment_request')
+REQUEST_TOOLS = ('create_reservation_request', 'create_appointment_request', 'create_reservation',
+                 'reschedule_reservation')
 # Refusals the customer can fix by choosing another date or time.
-CORRECTABLE_REFUSALS = ('closed', 'outside_hours', 'in_the_past', 'too_far_ahead')
+CORRECTABLE_REFUSALS = ('closed', 'outside_hours', 'in_the_past', 'too_far_ahead', 'no_table', 'full')
 # Refusals the team has to handle (shown to the customer as the tool worded them).
-TEAM_REFUSALS = ('party_too_large', 'no_reservations')
+TEAM_REFUSALS = ('party_too_large', 'no_reservations', 'reservations_off', 'too_late')
 
 
 @dataclass

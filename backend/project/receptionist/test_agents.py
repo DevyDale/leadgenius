@@ -58,7 +58,7 @@ class AgentRegistryTests(AgentTestCase):
 
     def test_five_agents_with_complete_definitions(self):
         self.assertEqual([a.id for a in agent_registry.all_agents()],
-                         ['receptionist', 'sales', 'support', 'follow_up', 'assistant'])
+                         ['receptionist', 'sales', 'support', 'booking', 'follow_up', 'assistant'])
         for spec in agent_registry.all_agents():
             self.assertTrue(spec.name and spec.description and spec.objectives and spec.instructions and spec.tools)
 
@@ -92,7 +92,8 @@ class AgentConfigTests(AgentTestCase):
         self.business.save()
         agent_config.invalidate(self.business)
         enabled = {e.id for e in agent_config.enabled_agents(self.business)}
-        self.assertEqual(enabled, {'receptionist', 'support', 'follow_up', 'assistant'})
+        # Phase 6: the restaurant template also recommends the Booking Agent.
+        self.assertEqual(enabled, {'receptionist', 'booking', 'support', 'follow_up', 'assistant'})
 
     def test_tools_are_narrowed_by_industry_then_business_never_widened(self):
         receptionist = agent_config.effective(self.business, 'receptionist')
@@ -541,7 +542,7 @@ class AgentAPITests(AgentTestCase):
         response = self.api(self.member).get(self.url('agents/'))
         self.assertEqual(response.status_code, 200)
         self.assertFalse(response.data['can_manage'])
-        self.assertEqual(len(response.data['agents']), 5)
+        self.assertEqual(len(response.data['agents']), 6)          # Phase 6 added the Booking Agent
         self.assertEqual(self.api(self.member).patch(self.url('agents/sales/'), {'enabled': True}, format='json').status_code, 403)
 
     def test_owner_configures_an_agent_with_an_audit_trail(self):
@@ -598,7 +599,7 @@ class AgentAPITests(AgentTestCase):
         self.assertTrue(all(e.source.verified_at for e in KnowledgeEntry.objects.filter(business=self.business)))
         self.assertEqual(enqueue.call_count, 3)
         modules = {m['id']: m['status'] for m in response.data['template']['modules']}
-        self.assertEqual((modules['reservations'], modules['orders']), ('request_only', 'planned'))
+        self.assertEqual((modules['reservations'], modules['orders']), ('available', 'partial'))
         # The checklist counts what the owner wrote: the profile's own About entry
         # (GENERAL) does not tick off another GENERAL category such as special offers.
         categories = {c['id']: c['done'] for c in response.data['template']['knowledge_categories']}

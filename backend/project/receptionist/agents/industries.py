@@ -43,13 +43,16 @@ MODULES = {m.id: m for m in [
     Module('reports', 'Reports', 'Activity and AI performance from your real records.', 'available', capability='reports'),
     Module('tasks', 'Follow-ups', 'A follow-up queue with reminders and overdue alerts.', 'available',
            capability='follow_ups'),
-    Module('menu', 'Menu', 'Dishes, prices, ingredients and allergens, kept in your business information.', 'partial',
-           'Managed through the Knowledge Centre; a dedicated catalogue is planned.', capability='restaurant_menu'),
-    Module('reservations', 'Reservations', 'Table requests collected by the receptionist.', 'request_only',
-           'Requests only: mark each one confirmed or declined on the Reservations page after you have told the customer. Table availability is planned.', capability='restaurant_reservations'),
+    Module('menu', 'Menu', 'Menus, dishes, prices, modifiers, allergens and availability.', 'available',
+           capability='restaurant_menu'),
+    Module('reservations', 'Reservations', 'Table reservations against real availability, the waitlist and walk-ins.',
+           'available', capability='restaurant_reservations'),
+    Module('floor', 'Floor & tables', 'Dining areas, tables, combinations and the live floor.', 'available',
+           capability='restaurant_operations'),
     Module('appointments', 'Appointments', 'Appointment requests collected by the receptionist.', 'request_only',
            'Requests only: there is no calendar yet.', capability='appointment_requests'),
-    Module('orders', 'Orders', 'Customer orders and their status.', 'planned', 'Not built yet.', capability='restaurant_orders'),
+    Module('orders', 'Orders', 'Dine-in, takeaway and collection orders and the kitchen display.', 'partial',
+           'No online payment: payments are recorded by staff. No delivery.', capability='restaurant_orders'),
     Module('customers', 'Customers', 'One profile per customer across conversations.', 'available',
            capability='customer_management'),
     Module('sales', 'Sales', 'Deals, configurable pipelines and sales reports.', 'available',
@@ -269,28 +272,38 @@ RESTAURANT = IndustryTemplate(
         KnowledgeCategory('offers', 'Special offers', 'GENERAL', 'Special offers', 'Current offers and set menus.'),
         KnowledgeCategory('faq', 'Common questions', 'FAQ', '', 'Parking, kids, birthdays, private dining.'),
     ),
-    recommended_agents=('receptionist', 'support', 'follow_up', 'assistant'),
+    recommended_agents=('receptionist', 'booking', 'support', 'follow_up', 'assistant'),
     agent_instructions={
         'receptionist': (
-            'You answer for a restaurant. Menu items, prices, ingredients, allergens, dietary options, hours, location, '
-            'delivery and pickup come only from the reference passages: never guess a price, an ingredient or '
-            'whether a dish is safe for an allergy - if it is not stated, say you cannot confirm and offer to have the '
-            'team check. For a table, collect the name, phone number, date, time and number of guests (and any '
-            'occasion or special requests), asking for what is missing one or two details at a time, then use '
-            'create_reservation_request. It is a request: say the restaurant will confirm. Food orders cannot be '
-            'placed through this chat yet - offer to pass the order details to the team instead.'),
+            'You answer for a restaurant. Prices, options, dietary labels and allergens come only from get_menu; hours, '
+            'location, delivery and policies from the reference passages. You must never guess a price, an ingredient '
+            'or whether a dish is safe for an allergy: repeat exactly what get_menu states, and when allergens are not '
+            'stated say so and suggest checking with the staff. For a table, collect the name, a phone number or email, the '
+            'date, the time and the number of guests, then use check_table_availability and create_reservation. Only '
+            'say a table is booked or confirmed when create_reservation returns status CONFIRMED; PENDING means the '
+            'restaurant will confirm. When no table is free, offer the times the tool returned or join_waitlist. If '
+            'create_reservation is not available, use create_reservation_request and say the restaurant will confirm. '
+            'Take a food order only with create_order and only when it is offered; the total and the status are '
+            'those the tool returns, and payment is made at the restaurant.'),
+        'booking': (
+            'Use check_table_availability, then create_reservation. Use reschedule_reservation or cancel_reservation '
+            'with the reference the customer gives, get_reservation_status to look one up, and join_waitlist when '
+            'nothing suitable is free. Menu and allergen questions: get_menu, repeating only what it states.'),
         'support': (
             'For a problem with an order or a visit (late, missing or wrong items, quality), apologise once, record '
             'it, and let the customer know the team will follow up. Never promise a refund or a free meal.'),
     },
     agent_tools={
         'receptionist': ('create_lead', 'get_lead', 'update_lead', 'add_lead_note', 'create_follow_up_task',
-                         'request_human_handoff', 'escalate_conversation', 'create_reservation_request'),
+                         'request_human_handoff', 'escalate_conversation', 'create_reservation_request',
+                         'get_menu', 'check_table_availability', 'create_reservation', 'get_reservation_status',
+                         'cancel_reservation', 'reschedule_reservation', 'join_waitlist', 'create_order'),
         'sales': ('create_lead', 'get_lead', 'update_lead', 'add_lead_note', 'record_qualification',
                   'get_qualification_gaps', 'create_follow_up_task', 'request_human_handoff',
-                  'create_reservation_request'),
+                  'create_reservation_request', 'get_menu', 'check_table_availability', 'create_reservation',
+                  'create_order'),
     },
-    modules=('inbox', 'reservations', 'orders', 'menu', 'leads', 'sales', 'tasks', 'customers', 'knowledge', 'agents',
+    modules=('inbox', 'reservations', 'floor', 'orders', 'menu', 'leads', 'sales', 'tasks', 'customers', 'knowledge', 'agents',
              'approvals', 'reports', 'channels'),
     terminology={'lead': 'guest enquiry', 'leads': 'guest enquiries', 'appointment': 'reservation'},
     dashboard_widgets=('reservation_requests', 'new_leads', 'open_conversations', 'overdue_follow_ups',
@@ -300,12 +313,13 @@ RESTAURANT = IndustryTemplate(
         'quick_replies': ['See the menu', 'Opening hours', 'Request a table', 'Do you deliver?'],
     },
     workflows=(
-        ('table_requests', 'Table requests', 'The receptionist collects name, phone, date, time and guests, checks '
-         'your opening hours, and sends you the request to confirm with the customer.', 'request_only'),
-        ('menu_questions', 'Menu questions', 'Answered from your menu and dish details in Business information.',
-         'available'),
-        ('orders', 'Food orders', 'Ordering through LeadGenius is planned; today the receptionist passes order '
-         'details to your team.', 'planned'),
+        ('table_reservations', 'Table reservations', 'Customers, the AI and your team book tables against real '
+         'availability (service periods, tables, combinations, durations and buffers). You choose automatic or manual '
+         'confirmation.', 'available'),
+        ('menu_questions', 'Menu questions', 'Answered from your menu: prices, options, dietary labels and the '
+         'allergens you stated.', 'available'),
+        ('orders', 'Food orders', 'Dine-in, takeaway and collection orders priced by LeadGenius and sent to the '
+         'kitchen display. Payment is taken at the restaurant and recorded by staff.', 'partial'),
     ),
     action_words=r'table for|party of|reserve|reservation|book a table|tonight|birthday dinner|for \d+ (people|guests)',
     intent_patterns={

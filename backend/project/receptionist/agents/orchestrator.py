@@ -32,6 +32,7 @@ HISTORY_TURNS = 6
 REASON_TEXT = {
     'problem_reported': 'the customer reported a problem',
     'purchase_intent': 'the customer wants to buy',
+    'booking_intent': 'the customer wants to book or change a table',
 }
 
 
@@ -60,17 +61,31 @@ class Selection:
                 'source': self.intent.source, 'intents': self.intent.as_list()}
 
 
+# Phase 6: table bookings (restaurants) go to the Booking Agent when it is on.
+BOOKING_LABELS = ('reservation_request', 'reservation_change')
+
 def _kind(result, threshold=intent_rules.ROUTE_THRESHOLD):
     if result.any_of(intent_rules.PROBLEM_LABELS, threshold):
         return 'problem'
+    if result.any_of(BOOKING_LABELS, threshold):
+        return 'booking'
     if result.any_of(intent_rules.SALES_LABELS, threshold):
         return 'purchase'
     return ''
 
 
+def _reservations_live(business):
+    """The restaurant takes real reservations (settings on, a table exists)."""
+    from ..models import RestaurantTable
+    from ..restaurant import config as restaurant_config
+    return restaurant_config.get(business).reservations_enabled and \
+        RestaurantTable.objects.filter(business=business, active=True).exists()
+
+
 def intent(message):
     """Legacy summary of the rules: 'problem', 'purchase' or ''."""
-    return _kind(intent_rules.classify(message))
+    kind = _kind(intent_rules.classify(message))
+    return '' if kind == 'booking' else kind
 
 
 def _history(conversation, message):
@@ -113,7 +128,15 @@ def select(business, conversation, message, history=None):
         # A person takes over on the rules' evidence only, never on a model guess.
         if support.enabled and support.escalation.get('complaints_to_human') and result.source != 'model':
             return keep('to_human:complaint', to_human='complaint')
-    target_id = {'problem': 'support', 'purchase': 'sales'}.get(kind)
+    if kind == 'booking':
+        # Phase 6: restaurants with the Booking Agent on hand table bookings to it;
+        # otherwise the current agent keeps the conversation (the receptionist
+        # has the same reservation tools).
+        booking = config.effective(business, 'booking')
+        if (business.industry or 'general') != 'restaurant' or booking is None or not booking.enabled \
+                or not _reservations_live(business):
+            kind = ''
+    target_id = {'problem': 'support', 'purchase': 'sales', 'booking': 'booking'}.get(kind)
     if not target_id:
         low = result.intents and result.confidence < intent_rules.ROUTE_THRESHOLD and result.label != 'information'
         return keep('low_confidence' if low else 'kept')
@@ -129,5 +152,5 @@ def select(business, conversation, message, history=None):
         last = handovers.order_by('-created_at', '-id').values_list('from_agent', 'to_agent').first()
         if last == (target_id, current_id):
             return keep('blocked:no_reversal', blocked='no_reversal')
-    reason = 'problem_reported' if kind == 'problem' else 'purchase_intent'
+    reason = {'problem': 'problem_reported', 'booking': 'booking_intent'}.get(kind, 'purchase_intent')
     return Selection(target, handover=(current_id, target_id, reason), intent=result, reason=f'handover:{reason}')

@@ -129,6 +129,8 @@ def profile(business, row):
         'offers': {
             'enquiries': row.enquiries_enabled, 'requests': row.requests_enabled, 'chat': chat_live,
             'portal': row.portal_enabled,
+            # Restaurant pages also fetch b/<slug>/restaurant/ for what they take.
+            'restaurant': (business.industry or 'general') == 'restaurant',
             # Customers can sign in by code only when there is a way to send it.
             'portal_sign_in': row.portal_enabled and _can_send_codes(business),
         },
@@ -184,4 +186,7 @@ def image_visible(image):
         return row.logo_id == image.pk
     if image.role == 'COVER':
         return row.cover_id == image.pk
+    if image.role == 'MENU':
+        item = image.menu_item
+        return item is not None and item.visible and item.category.menu.visible and item.category.menu.active
     return image.entry_id is not None and image.entry.is_public and image.entry.kind in CATALOGUE_KINDS

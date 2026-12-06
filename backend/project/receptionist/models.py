@@ -876,7 +876,9 @@ class AISettingsChange(models.Model):
                # Phase 5
                ('EXPERIENCE_UPDATED', 'Customer page settings changed'),
                ('EXPERIENCE_PUBLISHED', 'Customer page published or unpublished'),
-               ('CATALOGUE_UPDATED', 'Catalogue or public information changed')]
+               ('CATALOGUE_UPDATED', 'Catalogue or public information changed'),
+               ('RESTAURANT_UPDATED', 'Restaurant settings, floor or periods changed'),
+               ('MENU_UPDATED', 'Menu changed')]
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='ai_settings_changes')
     user = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
     action = models.CharField(max_length=30, choices=ACTIONS)
@@ -1878,10 +1880,12 @@ class PublicImage(models.Model):
     """An image meant for the public page: logo, cover or catalogue photo.
     Re-encoded on upload (metadata stripped), stored privately, served only
     while the thing it belongs to is published."""
-    ROLE_CHOICES = [('LOGO', 'Logo'), ('COVER', 'Cover'), ('ITEM', 'Catalogue image')]
+    ROLE_CHOICES = [('LOGO', 'Logo'), ('COVER', 'Cover'), ('ITEM', 'Catalogue image'), ('MENU', 'Menu item image')]
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='public_images')
     role = models.CharField(max_length=5, choices=ROLE_CHOICES)
     entry = models.ForeignKey(KnowledgeEntry, null=True, blank=True, on_delete=models.CASCADE, related_name='images')
+    menu_item = models.ForeignKey('receptionist.MenuItem', null=True, blank=True, on_delete=models.CASCADE,
+                                  related_name='images')
     file = models.FileField(storage=_attachment_storage, upload_to=_public_image_path)
     content_type = models.CharField(max_length=30)
     width = models.PositiveIntegerField(default=0)
@@ -1947,6 +1951,9 @@ class CustomerRequest(models.Model):
     idempotency_key = models.CharField(max_length=64, blank=True)
     external_ref = models.CharField(max_length=100, blank=True,
                                     help_text='Reserved for an operational system (Phase 6) that confirms it.')
+    # Phase 6: the real reservation this booking request became (restaurant/reservations.convert_request).
+    reservation = models.ForeignKey('receptionist.Reservation', null=True, blank=True, on_delete=models.SET_NULL,
+                                    related_name='customer_requests')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -1988,6 +1995,11 @@ class CustomerAccess(models.Model):
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='customer_access')
     customer = models.ForeignKey(Customer, null=True, blank=True, on_delete=models.CASCADE, related_name='access')
     request = models.ForeignKey(CustomerRequest, null=True, blank=True, on_delete=models.CASCADE, related_name='access')
+    # Phase 6: REQUEST-scope access to one reservation or one order.
+    reservation = models.ForeignKey('receptionist.Reservation', null=True, blank=True, on_delete=models.CASCADE,
+                                    related_name='access')
+    order = models.ForeignKey('receptionist.Order', null=True, blank=True, on_delete=models.CASCADE,
+                              related_name='access')
     scope = models.CharField(max_length=8, choices=SCOPE_CHOICES)
     created_via = models.CharField(max_length=10, choices=VIA_CHOICES)
     token_hash = models.CharField(max_length=64, unique=True)
@@ -2008,7 +2020,14 @@ class CustomerNotification(models.Model):
     is what really happened: SENT means the provider accepted it."""
     EVENT_CHOICES = [('REQUEST_RECEIVED', 'Request received'), ('REQUEST_UPDATED', 'Request updated'),
                      ('REQUEST_ACCEPTED', 'Request accepted'), ('REQUEST_DECLINED', 'Request declined'),
-                     ('REQUEST_CANCELLED', 'Request cancelled'), ('STAFF_REPLY', 'Reply from the team')]
+                     ('REQUEST_CANCELLED', 'Request cancelled'), ('STAFF_REPLY', 'Reply from the team'),
+                     # Phase 6 (restaurant)
+                     ('RES_REQUESTED', 'Reservation received'), ('RES_CONFIRMED', 'Reservation confirmed'),
+                     ('RES_CHANGED', 'Reservation changed'), ('RES_CANCELLED', 'Reservation cancelled'),
+                     ('RES_DECLINED', 'Reservation declined'), ('WAITLIST_UPDATE', 'Waitlist update'),
+                     ('ORDER_ACCEPTED', 'Order accepted'), ('ORDER_PREPARING', 'Order being prepared'),
+                     ('ORDER_READY', 'Order ready'), ('ORDER_COMPLETED', 'Order completed'),
+                     ('ORDER_CANCELLED', 'Order cancelled')]
     STATUS_CHOICES = [('PENDING', 'Waiting to send'), ('SENT', 'Sent (provider accepted it)'), ('FAILED', 'Failed'),
                       ('UNKNOWN', 'Delivery unknown'), ('NO_CHANNEL', 'No email/SMS channel connected'),
                       ('NO_CONTACT', 'No contact details'), ('OPTED_OUT', 'Customer opted out'),
@@ -2018,6 +2037,10 @@ class CustomerNotification(models.Model):
                                  related_name='notifications')
     request = models.ForeignKey(CustomerRequest, null=True, blank=True, on_delete=models.CASCADE,
                                 related_name='notifications')
+    reservation = models.ForeignKey('receptionist.Reservation', null=True, blank=True, on_delete=models.CASCADE,
+                                    related_name='notifications')
+    order = models.ForeignKey('receptionist.Order', null=True, blank=True, on_delete=models.CASCADE,
+                              related_name='notifications')
     event = models.CharField(max_length=20, choices=EVENT_CHOICES)
     title = models.CharField(max_length=200)
     body = models.CharField(max_length=1000, blank=True)
@@ -2048,3 +2071,7 @@ class CustomerExperienceStat(models.Model):
     class Meta:
         constraints = [models.UniqueConstraint(fields=['business', 'day', 'metric', 'ref'],
                                                name='unique_experience_stat')]
+
+
+# Phase 6: restaurant operations (docs/RESTAURANT_OPERATIONS.md).
+from .restaurant_models import *  # noqa: E402,F401,F403

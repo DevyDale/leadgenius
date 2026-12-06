@@ -1,7 +1,7 @@
 """/api/public/ - the customer page API (docs/CUSTOMER_EXPERIENCE.md §14)."""
 from django.urls import path
 
-from . import experience_views as v
+from . import experience_views as v, restaurant_views as rv
 
 urlpatterns = [
     path('images/<int:image_id>/', v.public_image),
@@ -20,4 +20,17 @@ urlpatterns = [
     path('b/<slug:slug>/portal/requests/<str:reference>/', v.portal_request),
     path('b/<slug:slug>/portal/requests/<str:reference>/cancel/', v.portal_request_cancel),
     path('b/<slug:slug>/portal/conversations/<int:conversation_id>/', v.portal_conversation),
+    # Phase 6 restaurant (docs/RESTAURANT_OPERATIONS.md §23)
+    path('b/<slug:slug>/restaurant/', rv.public_restaurant),
+    path('b/<slug:slug>/menu/', rv.public_menu),
+    path('b/<slug:slug>/availability/', rv.public_availability),
+    path('b/<slug:slug>/reservations/', rv.public_reserve),
+    path('b/<slug:slug>/waitlist/', rv.public_waitlist),
+    path('b/<slug:slug>/orders/quote/', rv.public_order_quote),
+    path('b/<slug:slug>/orders/', rv.public_order),
+    path('b/<slug:slug>/portal/reservations/<str:reference>/', rv.portal_reservation),
+    path('b/<slug:slug>/portal/reservations/<str:reference>/<str:op>/', rv.portal_reservation),
+    path('b/<slug:slug>/portal/orders/<str:reference>/', rv.portal_order),
+    path('b/<slug:slug>/portal/orders/<str:reference>/<str:op>/', rv.portal_order),
+    path('b/<slug:slug>/portal/waitlist/<int:entry_id>/cancel/', rv.portal_waitlist_cancel),
 ]

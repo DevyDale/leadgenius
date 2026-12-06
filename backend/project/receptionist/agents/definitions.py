@@ -22,7 +22,10 @@ register(AgentSpec(
     'want something done.',
     'action_answer',
     ('create_lead', 'get_lead', 'update_lead', 'add_lead_note', 'create_follow_up_task', 'request_human_handoff',
-     'escalate_conversation', 'create_appointment_request', 'create_reservation_request', 'assign_lead'),
+     'escalate_conversation', 'create_appointment_request', 'create_reservation_request', 'assign_lead',
+     # Phase 6: restaurants only (each tool is limited to the restaurant industry)
+     'get_menu', 'check_table_availability', 'create_reservation', 'get_reservation_status',
+     'cancel_reservation', 'reschedule_reservation', 'join_waitlist', 'create_order'),
     escalation=(HUMAN_REQUESTED, NO_VERIFIED_ANSWER),
     can_disable=False,
 ))
@@ -45,7 +48,8 @@ register(AgentSpec(
     'sales_answer',
     ('create_lead', 'get_lead', 'update_lead', 'add_lead_note', 'record_qualification', 'get_qualification_gaps',
      'update_lead_status', 'assign_lead', 'create_follow_up_task', 'request_human_handoff',
-     'create_appointment_request', 'create_reservation_request'),
+     'create_appointment_request', 'create_reservation_request', 'get_menu', 'check_table_availability',
+     'create_reservation', 'create_order'),
     escalation=(HUMAN_REQUESTED, NO_VERIFIED_ANSWER),
     default_enabled=False,
 ))
@@ -62,7 +66,7 @@ register(AgentSpec(
     'hand over to the team if you cannot resolve it from the passages.',
     'support_answer',
     ('get_lead', 'update_lead', 'add_lead_note', 'record_support_issue', 'create_follow_up_task',
-     'request_human_handoff', 'escalate_conversation'),
+     'request_human_handoff', 'escalate_conversation', 'get_menu', 'get_reservation_status'),
     escalation=(HUMAN_REQUESTED, NO_VERIFIED_ANSWER,
                 EscalationRule('complaints_to_human', 'Send complaints straight to a person',
                                'Hand every reported problem to your team instead of the support agent.',
@@ -77,6 +81,27 @@ register(AgentSpec(
                 EscalationRule('repeated_problems_to_human', 'Repeated or unresolved problems go to a person',
                                'A second complaint in the same conversation, or a problem still open after four '
                                'messages with the support agent.')),
+    default_enabled=False,
+))
+
+register(AgentSpec(
+    'booking', 'AI Booking Agent',
+    'Restaurants: takes over when a customer wants to book, change or cancel a table - checks real availability, books '
+    'only free tables, offers other times or the waitlist, and reports the status the system returns.',
+    'front_desk', 'CUSTOMER',
+    ('Check real table availability', 'Book, change and cancel reservations within your policies',
+     'Offer alternative times or the waitlist', 'Answer menu and allergen questions from your menu'),
+    'The customer wants a table. Collect the name, a phone number or email, the date, the time and the number of '
+    'guests, one or two details at a time. Check availability before booking. The booking result is the truth: '
+    'CONFIRMED means booked; PENDING means the table is held and the restaurant will confirm; a refusal means nothing '
+    'was booked - offer the free times returned or the waitlist. Never promise a table, a time or an area the system '
+    'did not return. To change or cancel, use the reference the customer gives.',
+    'action_answer',
+    ('get_menu', 'check_table_availability', 'create_reservation', 'get_reservation_status', 'cancel_reservation',
+     'reschedule_reservation', 'join_waitlist', 'create_lead', 'get_lead', 'update_lead', 'request_human_handoff',
+     'escalate_conversation'),
+    industries=('restaurant',),
+    escalation=(HUMAN_REQUESTED, NO_VERIFIED_ANSWER),
     default_enabled=False,
 ))
 

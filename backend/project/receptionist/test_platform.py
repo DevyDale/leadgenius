@@ -80,9 +80,12 @@ class CapabilityRegistryTests(PlatformTestCase):
                 self.assertEqual(decision.reason, 'not_available_yet')
 
     def test_request_capabilities_are_honest(self):
-        self.assertEqual(capabilities.get('restaurant_reservations').status, 'request_only')
+        # Phase 6 built table reservations (availability engine) and orders
+        # (partial: no online payment); appointments are still requests only.
+        self.assertEqual(capabilities.get('restaurant_reservations').status, 'available')
         self.assertEqual(capabilities.get('appointment_requests').status, 'request_only')
-        self.assertEqual(capabilities.get('restaurant_orders').status, 'planned')
+        self.assertEqual(capabilities.get('restaurant_orders').status, 'partial')
+        self.assertIn('payment', capabilities.get('restaurant_orders').note.lower())
 
     def test_every_industry_module_points_at_a_registered_capability(self):
         for template in industries.TEMPLATES.values():
@@ -544,16 +547,19 @@ class NavigationTests(PlatformTestCase):
         self.assertNotIn('departments', items)         # not in this plan
         self.assertNotIn('locations', items)           # trial ended: no multiple locations
 
-    def test_restaurant_navigation_uses_reservations_and_lists_orders_as_coming_later(self):
+    def test_restaurant_navigation_shows_restaurant_orders_and_table_requests(self):
+        # Phase 6: orders are built (no longer "coming later"); AI/page table
+        # requests keep their own queue next to the reservation workspace.
         self.business.industry = 'restaurant'
         self.business.save()
         nav = self.nav(self.owner)
-        self.assertIn('requests', nav['items'])
-        self.assertIn('menu', nav['items'])
+        for item in ('requests', 'menu', 'restaurant', 'orders'):
+            self.assertIn(item, nav['items'])
         label = next(i['label'] for s in nav['sections'] for i in s['items'] if i['id'] == 'requests')
-        self.assertEqual(label, 'Reservations')
-        self.assertIn('orders', [c['id'] for c in nav['coming_later']])
-        self.assertNotIn('orders', nav['items'])
+        self.assertEqual(label, 'Table requests')
+        self.assertNotIn('orders', [c['id'] for c in nav['coming_later']])
+        orders_item = next(i for s in nav['sections'] for i in s['items'] if i['id'] == 'orders')
+        self.assertEqual(orders_item['status'], 'partial')
 
     def test_member_does_not_see_owner_items(self):
         items = self.nav(self.member)['items']
@@ -582,8 +588,8 @@ class NavigationTests(PlatformTestCase):
         self.assertEqual(body['role'], 'OWNER')
         self.assertIn('limits', body)
         cap = next(c for c in body['capabilities'] if c['id'] == 'restaurant_orders')
-        self.assertFalse(cap['entitled'])
-        self.assertEqual(cap['status'], 'planned')
+        self.assertFalse(cap['entitled'])               # restaurant-only; this business is general
+        self.assertEqual(cap['status'], 'partial')
         member = self.api(self.member).get(self.url('workspace/')).json()
         self.assertNotIn('limits', member)
         self.assertEqual(self.api(self.stranger).get(self.url('workspace/')).status_code, 404)

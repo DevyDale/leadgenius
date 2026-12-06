@@ -94,6 +94,15 @@ def approval_required(spec, setting):
 # Tools whose effect belongs to a specific capability (Milestone 6).
 TOOL_CAPABILITY = {
     'create_reservation_request': 'restaurant_reservations',
+    # Phase 6 (docs/RESTAURANT_OPERATIONS.md)
+    'get_menu': 'restaurant_menu',
+    'check_table_availability': 'restaurant_reservations',
+    'create_reservation': 'restaurant_reservations',
+    'get_reservation_status': 'restaurant_reservations',
+    'cancel_reservation': 'restaurant_reservations',
+    'reschedule_reservation': 'restaurant_reservations',
+    'join_waitlist': 'restaurant_operations',
+    'create_order': 'restaurant_orders',
     'create_appointment_request': 'appointment_requests',
     'record_qualification': 'ai_sales_agent',
     'record_support_issue': 'ai_support_agent',
@@ -109,6 +118,17 @@ TOOL_CAPABILITY = {
     'find_customers': 'customer_management',
     'get_customer_profile': 'customer_management',
     'list_customers_needing_follow_up': 'customer_management',
+}
+
+
+# Phase 6: restaurant tools offered only while the restaurant has the feature on
+# (the services refuse anyway; this keeps the AI from being offered them).
+RESTAURANT_SWITCHES = {
+    'check_table_availability': ('reservations_enabled',),
+    'create_reservation': ('reservations_enabled',),
+    'reschedule_reservation': ('reservations_enabled',),
+    'join_waitlist': ('waitlist_enabled',),
+    'create_order': ('orders_enabled', 'online_orders_enabled'),
 }
 
 
@@ -129,6 +149,12 @@ def availability(spec, context, setting=None):
     capability = TOOL_CAPABILITY.get(spec.id)
     if capability and not evaluator.allowed(capability):
         return 'not_in_plan'
+    switch = RESTAURANT_SWITCHES.get(spec.id)
+    if switch:
+        from ..restaurant import config as restaurant_config
+        settings = restaurant_config.get(context.business)
+        if not all(getattr(settings, name) for name in switch):
+            return 'feature_off'
     if context.actor == 'RECEPTIONIST':
         if not evaluator.allowed('ai_actions'):
             return 'not_in_plan'

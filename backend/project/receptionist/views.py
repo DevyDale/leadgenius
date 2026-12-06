@@ -97,6 +97,7 @@ from .customer_views import CustomerActions
 from .crm_views import CrmActions
 from .communication_views import CommunicationActions
 from .experience_views import ExperienceActions
+from .restaurant_views import RestaurantActions
 
 
 # Cooldown between crawl attempts for the same business (in addition to
@@ -159,7 +160,7 @@ class ChatGlobalIPThrottle(SimpleRateThrottle):
         return self.cache_format % {'scope': self.scope, 'ident': self.get_ident(request)}
 
 
-class BusinessViewSet(ExperienceActions, CommunicationActions, PlatformActions, CustomerActions, CrmActions, InstallationActions, KnowledgeCentreActions, AISettingsActions, ToolActions, AgentActions, viewsets.ModelViewSet):
+class BusinessViewSet(RestaurantActions, ExperienceActions, CommunicationActions, PlatformActions, CustomerActions, CrmActions, InstallationActions, KnowledgeCentreActions, AISettingsActions, ToolActions, AgentActions, viewsets.ModelViewSet):
     """
     CRUD for Businesses under the authenticated user's Client account(s).
     Phase 1: "an authenticated user creates a Client account, adds
