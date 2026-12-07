@@ -318,3 +318,90 @@ class DaleGuideTests(TestCase):
         self.assertIn('passed the question to the team', guide)
         self.assertIn('no online payment', guide.lower())
         self.assertNotIn('hands off instead', guide)
+
+
+@patch('receptionist.ai_client._session')
+@override_settings(**AI_SETTINGS)
+class KnowledgeTrustAndFailureTests(TestCase):
+    """Production readiness (AI and knowledge reliability): verified, outdated
+    and conflicting information, and recovery when retrieval or the task
+    broker fails."""
+
+    def setUp(self):
+        cache.clear()
+        ai_client.reset_status()
+        owner = User.objects.create_user(username='kt-owner', password='x')
+        self.tenant = Tenant.objects.create(name='Trust Group', owner=owner, is_active=True)
+        self.business = Business.objects.create(tenant=self.tenant, name='Trust Clinic', status='LIVE')
+        self.persona = ChatbotPersona.objects.create(business=self.business, name='Ava')
+
+    def _system(self, session):
+        return session.return_value.post.call_args.kwargs['json']['messages'][0]['content']
+
+    def test_the_model_sees_which_passages_are_verified_or_outdated(self, session):
+        session.return_value.post.return_value = ok('A check-up is UGX 80,000; that price may have changed.')
+        passages = [
+            {'text': 'Check-up: UGX 80,000.', 'source_url': 'entry://1', 'score': 0.9, 'trust': 'VERIFIED',
+             'title': 'Prices'},
+            {'text': 'Check-up: UGX 60,000 (2023 price list).', 'source_url': 'https://old.example/prices',
+             'score': 0.85, 'trust': 'OUTDATED', 'title': 'Old prices'},
+        ]
+        with patch('receptionist.services.query_business_knowledge', return_value=passages):
+            chatbot.answer_question(self.business, self.persona, 'How much is a check-up?')
+        system = self._system(session)
+        self.assertIn('Prices | entry://1 | verified by the business]', system)
+        self.assertIn('https://old.example/prices | may be out of date]', system)
+        self.assertIn("'verified by the business' wins", system)
+
+    def test_conflicting_sources_tell_the_model_not_to_pick_one(self, session):
+        from .knowledge.confidence import Assessment
+
+        class Found(list):
+            pass
+
+        found = Found([{'text': 'Open 9am to 5pm.', 'source_url': 'a', 'score': 0.9},
+                       {'text': 'Open 8am to 6pm.', 'source_url': 'b', 'score': 0.88}])
+        found.assessment = Assessment(level='MODERATE', score=0.62, supporting_passages=2, conflict=True,
+                                      conflict_detail='Different hours found in a and b.', reasons=['conflicting_sources'])
+        session.return_value.post.return_value = ok('Our sources differ: 9 to 5 or 8 to 6. The team can confirm.')
+        with patch('receptionist.services.query_business_knowledge', return_value=found):
+            result = chatbot.answer_question(self.business, self.persona, 'What are your hours?')
+        self.assertIn('disagree with each other', self._system(session))
+        self.assertTrue(result['confidence']['conflict'])
+
+    def test_a_retrieval_failure_is_reported_honestly_and_the_next_turn_still_works(self, session):
+        with patch('receptionist.services.query_business_knowledge', side_effect=RuntimeError('index down')):
+            failed = chatbot.answer_question(self.business, self.persona, 'Do you do whitening?')
+        self.assertEqual(failed['reason'], 'knowledge_error')
+        self.assertFalse(failed['handoff'])
+        self.assertTrue(failed['team_notified'])
+        session.return_value.post.assert_not_called()
+        session.return_value.post.return_value = ok('Yes, whitening is UGX 350,000.')
+        passages = [{'text': 'Teeth whitening: UGX 350,000.', 'source_url': 'a', 'score': 0.9}]
+        with patch('receptionist.services.query_business_knowledge', return_value=passages):
+            recovered = chatbot.answer_question(self.business, self.persona, 'Do you do whitening?')
+        self.assertEqual(recovered['reason'], 'answered')
+
+    def test_the_customer_gets_a_reply_when_the_task_broker_is_down(self, session):
+        from . import tasks
+        with patch('receptionist.services.query_business_knowledge', return_value=[]), \
+                patch.object(tasks.capture_lead_from_conversation, 'delay', side_effect=ConnectionError('redis down')), \
+                self.captureOnCommitCallbacks(execute=True):
+            response = APIClient().post(f'/api/receptionist/businesses/{self.business.pk}/chat/',
+                                        {'message': 'Do you have parking?'}, format='json')
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('passed your question to our team', response.data['reply'])
+        from .models import ChatMessage
+        self.assertTrue(ChatMessage.objects.filter(conversation_id=response.data['conversation_id'],
+                                                   role='VISITOR', text='Do you have parking?').exists())
+
+    def test_production_cache_errors_do_not_break_requests(self, session):
+        import subprocess
+        import sys
+        code = ("import os,django;os.environ['DJANGO_SETTINGS_MODULE']='project.settings';django.setup();"
+                "from django.conf import settings as s;c=s.CACHES['default'];"
+                "print(c['BACKEND'], c['OPTIONS'].get('IGNORE_EXCEPTIONS'))")
+        env = {**__import__('os').environ, 'DEBUG': 'False', 'SECRET_KEY': 'test-only', 'ALLOWED_HOSTS': 'a.example',
+               'DATABASE_URL': 'postgres://u:p@db.example:5432/app'}
+        out = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.stdout.strip().splitlines()[-1], 'django_redis.cache.RedisCache True', out.stderr[-400:])

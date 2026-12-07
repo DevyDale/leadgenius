@@ -43,6 +43,13 @@ def _trim(text, limit):
     return (cut[:boundary + 1] if boundary > limit * 0.5 else cut.rsplit(" ", 1)[0]).rstrip() + " …"
 
 
+TRUST_NOTES = {
+    'VERIFIED': 'verified by the business',
+    'OUTDATED': 'may be out of date',
+    'CONFLICTING': 'conflicts with another source',
+}
+
+
 def _label(index, passage):
     parts = []
     title = passage.get('title') or ''
@@ -55,6 +62,13 @@ def _label(index, passage):
     if passage.get('page_number'):
         location += f", page {passage['page_number']}"
     described = " — ".join(parts)
+    # Production readiness (AI and knowledge reliability): the model is told
+    # which passages the business verified and which are out of date or in
+    # conflict, so it can prefer the first and qualify the others
+    # (chatbot._grounded_messages explains these notes).
+    note = TRUST_NOTES.get(passage.get('trust') or '')
+    if note:
+        location = f"{location} | {note}" if location else note
     return f"[Source {index}: {described} | {location}]" if described else f"[Source {index}: {location}]"
 
 
