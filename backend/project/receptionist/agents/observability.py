@@ -118,7 +118,7 @@ def turn_rows(qs, limit=MAX_TURNS):
             'selection': a.selection, 'outcome': a.outcome, 'tier': a.tier, 'tools': a.tools,
             'customer_context_used': bool(a.customer_context.get('customer_id')),
             'customer_context': a.customer_context, 'flags': a.flags, 'duration_ms': a.duration_ms,
-            'created_at': a.created_at.isoformat(),
+            'stages': a.stages or {}, 'created_at': a.created_at.isoformat(),
         })
     return rows
 
@@ -138,8 +138,18 @@ def _usage(business, f):
     by_agent = [{'agent': row['agent'] or 'unattributed', 'requests': row['requests'], 'tokens': row['tokens'] or 0}
                 for row in qs.values('agent').annotate(requests=Count('request_id', distinct=True),
                                                        tokens=Sum('total_tokens')).order_by('-requests')]
+    requests = qs.values('request_id').distinct().count()
+    answered = qs.filter(success=True).values('request_id').distinct().count()
+    failures = [{'cause': row['error_class'] or 'unknown', 'count': row['n']} for row in
+                qs.filter(success=False).values('error_class').annotate(n=Count('id')).order_by('-n')]
     return {
-        'requests': qs.values('request_id').distinct().count(),
+        'requests': requests,
+        # AI reliability overhaul: how often a provider answered at all, how
+        # often that needed a fallback, and why attempts failed.
+        'answered_requests': answered,
+        'availability_pct': round(100 * answered / requests, 1) if requests else None,
+        'fallback_answers': qs.filter(success=True, is_fallback=True).count(),
+        'failures_by_cause': failures,
         'attempts': totals['attempts'], 'failed_attempts': totals['failed'],
         'total_tokens': totals['tokens'] or 0,
         'avg_latency_ms': round(totals['latency']) if totals['latency'] is not None else None,
@@ -151,6 +161,40 @@ def _usage(business, f):
         'calls_without_usage_data': statuses.get('usage_unavailable', 0),
         'by_agent': by_agent,
         'note': COST_NOTE,
+    }
+
+
+def _percentile(values, p):
+    """Nearest-rank percentile of a sorted list (None when empty)."""
+    if not values:
+        return None
+    k = max(0, min(len(values) - 1, round(p / 100 * (len(values) - 1))))
+    return values[k]
+
+
+LATENCY_SAMPLE = 5000
+
+
+def _latency(qs):
+    """Reply-time percentiles and the average time per stage, from the most
+    recent turns. Instant replies (greetings) are counted separately so they
+    do not hide slow AI answers."""
+    rows = list(qs.order_by('-created_at').values_list('duration_ms', 'stages', 'outcome')[:LATENCY_SAMPLE])
+    ai_turns = sorted(ms for ms, stages, _ in rows if (stages or {}).get('ai_calls'))
+    instant = sorted(ms for ms, stages, outcome in rows if outcome == 'smalltalk')
+    totals = Counter()
+    for _, stages, _ in rows:
+        for key, value in (stages or {}).items():
+            if key.endswith('_ms'):
+                totals[key] += value
+    with_stages = sum(1 for _, stages, _ in rows if stages)
+    return {
+        'sample': len(rows),
+        'all_turns': {f'p{p}_ms': _percentile(sorted(ms for ms, _, _ in rows), p) for p in (50, 95, 99)},
+        'ai_turns': {'count': len(ai_turns), **{f'p{p}_ms': _percentile(ai_turns, p) for p in (50, 95, 99)}},
+        'instant_replies': {'count': len(instant), 'p95_ms': _percentile(instant, 95)},
+        'avg_stage_ms': {k[:-3]: round(v / with_stages) for k, v in sorted(totals.items())} if with_stages else {},
+        'turns_with_stage_data': with_stages,
     }
 
 
@@ -189,7 +233,8 @@ def summary(business, scope, f):
     handover_rows = [{'from_agent': r['from_agent'], 'to_agent': r['to_agent'], 'reason': r['reason'], 'count': r['n']}
                      for r in handovers.values('from_agent', 'to_agent', 'reason').annotate(n=Count('id'))
                      .order_by('-n')[:20]]
-    limitations = ['Turns are recorded from Phase 3 onwards; earlier conversations have no turn record.']
+    limitations = ['Turns are recorded from Phase 3 onwards; earlier conversations have no turn record.',
+                   'Time per stage (retrieval, AI, actions) is recorded from December 2026 onwards.']
     usage = None
     if _place_filtered(f) or not scope.unrestricted:
         limitations.append('AI usage and cost are recorded per business and agent, not per location or department, '
@@ -201,6 +246,7 @@ def summary(business, scope, f):
         'filters': {k: f[k] for k in ('agent', 'kind', 'location', 'department', 'outcome') if f[k]},
         'as_of': timezone.now().isoformat(),
         'turns': qs.count(),
+        'latency': _latency(qs),
         'agents': sorted(per_agent.values(), key=lambda e: -e['turns']),
         'intents': [{'intent': k, 'count': v} for k, v in intents.most_common(12)],
         'selection_reasons': [{'reason': k, 'count': v} for k, v in reasons.most_common(12)],

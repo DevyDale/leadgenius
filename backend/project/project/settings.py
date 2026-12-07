@@ -554,6 +554,12 @@ AI_WORKLOADS = {
         # fallback (skipped for outages and auth failures, which affect the
         # whole provider - see ai_providers).
         ('groq', RECEPTIONIST_FALLBACK_MODEL),
+        # AI reliability overhaul (2026-12-06): Gemini is the first other
+        # provider. Default-approved, tool calling verified live, ~1.5-2 s per
+        # call with thinking off. Cerebras and SambaNova stay after it; their
+        # dev keys failed live (402 payment required, 401 invalid key) and the
+        # router's account/auth circuit skips them for 5 minutes at a time.
+        ('gemini', _AI_GEMINI_MODEL),
         ('cerebras', _AI_CEREBRAS_CHAT_MODEL),
         ('sambanova', _AI_SAMBANOVA_CHAT_MODEL),
     ],

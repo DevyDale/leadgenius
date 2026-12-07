@@ -107,6 +107,14 @@ Support has no `create_lead`: it records issues on the conversation's lead.
 
 **Human takeover** still stops every agent: an escalated or human-handled conversation gets no AI reply.
 
+**Unanswered questions are not handovers** (AI reliability overhaul, 2026-12; `docs/AI_RELIABILITY_OVERHAUL.md`). When the information doesn't answer a question, or every provider fails, `chatbot._not_answered` tells the customer the question was passed to the team, captures the lead and records a knowledge gap. It does not escalate the conversation, so the agent still answers the next question. Before this change, one unknown question silenced the AI for the rest of the conversation. Only a request for a person, the support escalation policy, or an agent's explicit handoff hands over.
+
+**Facts every agent gets** (same overhaul):
+- today's and tomorrow's date and the local time (`chatbot._clock_line`);
+- for restaurants, the current serving hours and menu from the restaurant's records (`chatbot._restaurant_facts`).
+
+The receptionist can also use its lookup tools (`get_menu`, `check_table_availability`, `get_reservation_status`) without the customer using an action word (`chatbot.LOOKUP_TOOLS`).
+
 ### Truthfulness guards (in code, not left to the model)
 
 - **Refused requests.** When `create_reservation_request` or `create_appointment_request` is refused or fails in a turn, and nothing later in that turn went through, the reply is written by `chatbot._refused_request_reply`, not by the model:

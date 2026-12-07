@@ -96,6 +96,13 @@ Phase 6 (`docs/RESTAURANT_OPERATIONS.md` §19) adds the restaurant tools in `too
 | Tools on the outbound `lead.Lead` (tenant-level) | That model is not business-scoped. It needs its own permission model first. |
 | Refunds, payments, arbitrary queries, code or HTTP | Out of scope, and never allowed. |
 
+### Reliability changes (2026-12, `docs/AI_RELIABILITY_OVERHAUL.md`)
+
+- **Tool results are never thrown away.** If the model call after a tool fails on every tool-capable model, `tools/agent._without_tool_turns` folds the tool calls and results into the system message as plain facts, and the `knowledge_answer` chain writes the reply from them. Actions marked "not done" are stated as not done.
+- **`get_menu` and descriptive words.** A search word that matches no item name, description or category ("fish", "vegetarian") returns the full menu (up to 40 items), marked `matched_by_name: false`, so the model decides from the real items, dietary labels and allergens. An empty menu says so.
+- **Gemini runs tool calls.** `gemini-2.5-flash` is registered as tool-calling (verified live) and is in the customer chain after Groq, so action turns survive a Groq rate limit. Gemini 2.5 calls run with thinking off (`reasoning_effort: none`).
+- **Timing.** `tools/engine.request` time is recorded per turn as `tools_ms` (`receptionist/timing.py`, `AgentActivity.stages`).
+
 ## Approval workflow
 
 - Who decides: only the business owner or an admin (`roles.can_manage_ai`). Members, other tenants and the AI itself cannot. A decision always needs an authenticated person.

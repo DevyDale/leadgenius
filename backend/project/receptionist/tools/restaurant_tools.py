@@ -76,17 +76,39 @@ def _res_data(res):
                               'can_cancel', 'change_until')}
 
 
+def price_text(price, currency):
+    """'UGX 25,000' / 'USD 12.50': the exact words to quote. The model was
+    seen live writing '₦25,000 (UGX)' from a bare amount and code (production
+    readiness audit AI-02), so the text is built here, not by the model."""
+    from decimal import Decimal, InvalidOperation
+    if price in (None, ''):
+        return None
+    try:
+        return f'{currency} {Decimal(str(price)):,}'
+    except (InvalidOperation, ValueError):
+        return f'{currency} {price}'
+
+
 def get_menu(context, args):
     from ..restaurant import config, menu
     business = context.business
     loc = config.default_location(business)
-    items = menu.find_items(business, args.get('query', ''), loc, limit=15)
+    query = args.get('query', '')
+    items = menu.find_items(business, query, loc, limit=15)
+    # AI reliability overhaul: a search word that is not in any name or
+    # description ("fish" for Grilled Tilapia, "vegetarian", "spicy") used to
+    # return nothing, and the AI told the customer the dish did not exist.
+    # Now the whole menu comes back, marked as not matched by name, so the
+    # answer is decided from the real items, allergens and dietary labels.
+    matched_by_name = bool(items) or not query
+    if not items and query:
+        items = menu.find_items(business, '', loc, limit=40)
     currency = config.get(business).currency
     out = []
     for item in items:
         d = menu.item_dict(item, business, loc)
         out.append({'id': d['id'], 'name': d['name'], 'description': d['description'][:300], 'price': d['price'],
-                    'currency': currency, 'available_now': d['available'], 'availability': d['availability'],
+                    'price_text': price_text(d['price'], currency), 'currency': currency, 'available_now': d['available'], 'availability': d['availability'],
                     'dietary': d['dietary'], 'allergens': d['allergens']['text'],
                     'allergens_stated': d['allergens']['known'],
                     'options': [{'group': g['name'], 'group_id': g['id'], 'choose_at_least': g['min_select'],
@@ -94,8 +116,14 @@ def get_menu(context, args):
                                  'choices': [{'id': o['id'], 'name': o['name'], 'price_delta': o['price_delta']}
                                              for o in g['options']]} for g in d['modifier_groups']]})
     if not out:
-        return {'summary': 'No dish on the menu matches that.', 'data': {'items': [], 'currency': currency}}
-    return {'summary': f'{len(out)} menu item(s). Allergen text is exactly what the restaurant stated.',
+        return {'summary': 'The menu has no items yet.', 'data': {'items': [], 'currency': currency}}
+    if not matched_by_name:
+        return {'summary': f'No item name or description contains "{query}". The full menu ({len(out)} item(s)) is '
+                           f'below: decide from the items, their allergens and dietary labels whether any fits. '
+                           f'Quote prices exactly as price_text.',
+                'data': {'items': out, 'currency': currency, 'matched_by_name': False}}
+    return {'summary': f'{len(out)} menu item(s). Quote prices exactly as price_text (currency code, never a '
+                       f'currency symbol). Allergen text is exactly what the restaurant stated.',
             'data': {'items': out, 'currency': currency}}
 
 

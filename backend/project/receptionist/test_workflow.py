@@ -102,13 +102,21 @@ class ReceptionistWorkflowTests(TestCase):
         self.assertNotEqual(result.data['visitor_id'], 'guessable')
 
     @patch('receptionist.services.query_business_knowledge', return_value=[{'text': 'Hours', 'score': .9, 'source_url': 'https://example.com'}])
-    def test_model_failure_or_uncertainty_actually_escalates(self, kb):
-        for answer in (None, 'HANDOFF'):
+    def test_model_failure_or_uncertainty_tells_the_customer_and_the_team(self, kb):
+        # AI reliability overhaul: a failed or unsure model answer is not
+        # escalated any more (an escalation silenced the AI for the rest of
+        # the conversation). The customer is told plainly, the team gets the
+        # lead, and the conversation stays with the AI for the next question.
+        expected = {None: 'trouble getting an answer', 'HANDOFF': 'passed your question to our team'}
+        for answer, wording in expected.items():
             with self.subTest(answer=answer), patch('receptionist.chatbot._call_groq', return_value=answer):
                 result = self.chat('What time do you open?')
-                self.assertTrue(result.data['escalated'])
+                self.assertFalse(result.data['escalated'])
                 self.assertEqual(result.data['tier_used'], 'TIER3_HUMAN')
+                self.assertIn(wording, result.data['reply'])
                 self.assertTrue(CapturedLead.objects.filter(conversation_id=result.data['conversation_id']).exists())
+                conversation = ChatConversation.objects.get(pk=result.data['conversation_id'])
+                self.assertEqual(conversation.status, 'ACTIVE')
 
     def test_public_draft_chat_denied_but_member_can_preview(self):
         self.business.status = 'DRAFT'

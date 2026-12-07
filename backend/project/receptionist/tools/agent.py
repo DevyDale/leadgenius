@@ -80,6 +80,32 @@ class AgentOutcome:
                    for e in self.executions)
 
 
+def _without_tool_turns(conversation):
+    """The conversation so far with tool calls and tool results folded into the
+    system message as plain facts, for a provider that is not given tools."""
+    system, turns, results = [], [], []
+    for message in conversation:
+        role = message.get('role')
+        if role == 'system':
+            system.append(message['content'])
+        elif role == 'tool':
+            try:
+                payload = json.loads(message.get('content') or '{}')
+            except ValueError:
+                payload = {}
+            status = 'done' if payload.get('ok') else 'not done'
+            results.append(f"- {payload.get('tool', 'action')} ({status}): {payload.get('summary', '')} "
+                           f"{json.dumps(payload.get('data', {}), default=str)[:1500]}")
+        elif role == 'assistant' and message.get('tool_calls'):
+            continue
+        else:
+            turns.append({'role': role, 'content': message.get('content') or ''})
+    if results:
+        system.append('RESULTS OF THE LOOKUPS AND ACTIONS TAKEN THIS TURN (facts you may state; an action marked '
+                      '"not done" did not happen):\n' + '\n'.join(results))
+    return [{'role': 'system', 'content': '\n\n'.join(system)}] + turns
+
+
 def available_tools(context):
     """Specs this context may be offered right now."""
     settings_by_tool = {s.tool: s for s in context.business.tool_settings.all()}
@@ -105,9 +131,17 @@ def reply(context: ExecutionContext, messages, primary_model=None, max_tokens=51
                                   tools=definitions, tool_choice='none' if final_round else 'auto')
         if not result.ok:
             if outcome.executions:
-                # Actions already happened; the caller must not pretend
-                # otherwise - its safe fallback reply covers the wording.
-                logger.warning('AI reply failed after %d tool executions', len(outcome.executions))
+                # Actions already happened (or facts were looked up). Their real
+                # results are not thrown away: one text-only request, on any
+                # approved provider, writes the reply from them. If that fails
+                # too, the caller's safe fallback reply covers the wording.
+                logger.warning('AI reply failed after %d tool executions; writing the reply without tools',
+                               len(outcome.executions))
+                text_result = ai_providers.run('knowledge_answer', _without_tool_turns(conversation), max_tokens,
+                                               business=context.business)
+                if text_result.ok:
+                    outcome.text = text_result.text or ''
+                    outcome.provider, outcome.model = text_result.provider, text_result.model
             return outcome if outcome.executions else None
         outcome.provider, outcome.model = result.provider, result.model
         if not result.tool_calls or final_round:

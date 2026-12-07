@@ -19,6 +19,7 @@ TEXT = {
         'soft_cta': "If you'd like, I can have our team follow up directly — what's the best phone number or email for you?",
         'contact_received': "Thanks so much! I've passed your details on to our team and they'll be in touch soon.",
         'unknown': "I don't have enough information to answer that confidently yet. Could you tell me a little more about what you need?",
+        'not_found': "I don't have that information here, so I've passed your question to our team. If you'd like them to get back to you, just leave your name and email or phone number.",
         'unavailable': "I'm having trouble getting an answer right now. Please try again in a moment, or leave your contact details for our team.",
     },
     'PROFESSIONAL': {
@@ -32,6 +33,7 @@ TEXT = {
         'soft_cta': "If you would like us to follow up directly, please share your preferred phone number or email.",
         'contact_received': "Thank you. Your details have been forwarded to our team, who will follow up shortly.",
         'unknown': "I don't have confirmed information on that yet. Could you clarify the service or information you need?",
+        'not_found': "I don't have that information available, so I've passed your question to our team. If you would like a reply, please share your name and email or phone number.",
         'unavailable': "The assistant is temporarily unavailable. Please try again shortly or provide your contact details for follow-up.",
     },
     'CASUAL': {
@@ -45,6 +47,7 @@ TEXT = {
         'soft_cta': "Want the team to reach out? Just drop your number or email.",
         'contact_received': "Awesome, got it! I'll pass this on and the team will reach out soon.",
         'unknown': "I'm not sure about that one yet. Can you tell me a bit more about what you're after?",
+        'not_found': "I don't have that info on hand, so I've passed your question to the team. Want them to get back to you? Just drop your name and email or number.",
         'unavailable': "I'm having a bit of trouble getting an answer. Try again in a moment, or leave your details for the team.",
     },
     'FORMAL': {
@@ -58,6 +61,7 @@ TEXT = {
         'soft_cta': "Should you wish for direct follow-up, kindly provide your preferred telephone number or email address.",
         'contact_received': "Thank you. Your details have been forwarded to a team member, who will contact you in due course.",
         'unknown': "I do not have verified information on this matter. Please clarify the information or service you require.",
+        'not_found': 'I do not have that information available, so I have passed your question to our team. Should you wish to receive a reply, please provide your name and email address or telephone number.',
         'unavailable': "The assistant is temporarily unavailable. Please try again shortly or provide your contact details for further assistance.",
     },
 }
@@ -94,6 +98,7 @@ CANNED_TRANSLATIONS = {
         'soft_cta': "Si quieres, puedo pedir que nuestro equipo te contacte directamente. ¿Cuál es tu número de teléfono o correo electrónico preferido?",
         'contact_received': "¡Muchas gracias! He compartido tus datos con nuestro equipo y se pondrán en contacto contigo pronto.",
         'unknown': "Todavía no tengo suficiente información para responder con seguridad. ¿Podrías contarme un poco más sobre lo que necesitas?",
+        'not_found': 'No tengo esa información aquí, así que he pasado tu pregunta a nuestro equipo. Si quieres que te respondan, deja tu nombre y tu correo electrónico o teléfono.',
         'unavailable': "Estoy teniendo problemas para obtener una respuesta en este momento. Inténtalo de nuevo en un momento o deja tus datos de contacto para nuestro equipo.",
     },
     'fr': {
@@ -107,6 +112,7 @@ CANNED_TRANSLATIONS = {
         'soft_cta': "Si vous le souhaitez, notre équipe peut vous recontacter directement — quel est le meilleur numéro de téléphone ou e-mail pour vous joindre ?",
         'contact_received': "Merci beaucoup ! J'ai transmis vos coordonnées à notre équipe, qui vous contactera bientôt.",
         'unknown': "Je n'ai pas encore assez d'informations pour répondre avec certitude. Pouvez-vous m'en dire un peu plus sur ce dont vous avez besoin ?",
+        'not_found': "Je n'ai pas cette information ici, j'ai donc transmis votre question à notre équipe. Si vous souhaitez une réponse, laissez votre nom et votre e-mail ou numéro de téléphone.",
         'unavailable': "J'ai du mal à obtenir une réponse pour le moment. Veuillez réessayer dans un instant ou laisser vos coordonnées pour notre équipe.",
     },
     'de': {
@@ -120,6 +126,7 @@ CANNED_TRANSLATIONS = {
         'soft_cta': "Wenn Sie möchten, kann sich unser Team direkt bei Ihnen melden — wie lautet Ihre bevorzugte Telefonnummer oder E-Mail-Adresse?",
         'contact_received': "Vielen Dank! Ich habe Ihre Angaben an unser Team weitergeleitet, das sich in Kürze bei Ihnen melden wird.",
         'unknown': "Ich habe dazu noch nicht genügend Informationen, um sicher zu antworten. Könnten Sie mir etwas mehr darüber erzählen, was Sie benötigen?",
+        'not_found': 'Diese Information habe ich hier nicht, daher habe ich Ihre Frage an unser Team weitergegeben. Wenn Sie eine Antwort wünschen, hinterlassen Sie bitte Ihren Namen und Ihre E-Mail-Adresse oder Telefonnummer.',
         'unavailable': "Ich habe gerade Schwierigkeiten, eine Antwort zu erhalten. Bitte versuchen Sie es gleich noch einmal oder hinterlassen Sie Ihre Kontaktdaten für unser Team.",
     },
     'pt': {
@@ -133,6 +140,7 @@ CANNED_TRANSLATIONS = {
         'soft_cta': "Se preferir, posso pedir que nossa equipe entre em contato diretamente — qual é o melhor telefone ou e-mail para você?",
         'contact_received': "Muito obrigado! Enviei seus dados à nossa equipe, que entrará em contato em breve.",
         'unknown': "Ainda não tenho informações suficientes para responder com segurança. Pode me contar um pouco mais sobre o que você precisa?",
+        'not_found': 'Não tenho essa informação aqui, por isso passei a sua pergunta para a nossa equipe. Se quiser uma resposta, deixe seu nome e seu e-mail ou telefone.',
         'unavailable': "Estou com dificuldades para obter uma resposta no momento. Tente novamente em instantes ou deixe seus dados de contato para nossa equipe.",
     },
     'it': {
@@ -146,6 +154,7 @@ CANNED_TRANSLATIONS = {
         'soft_cta': "Se vuoi, posso far sì che il nostro team ti contatti direttamente: qual è il tuo numero di telefono o indirizzo email preferito?",
         'contact_received': "Grazie mille! Ho inoltrato i tuoi dati al nostro team, che ti contatterà a breve.",
         'unknown': "Non ho ancora informazioni sufficienti per rispondere con certezza. Potresti raccontarmi qualcosa in più su ciò di cui hai bisogno?",
+        'not_found': 'Non ho questa informazione qui, quindi ho inoltrato la tua domanda al nostro team. Se desideri una risposta, lascia il tuo nome e la tua email o il tuo numero di telefono.',
         'unavailable': "Sto riscontrando difficoltà nell'ottenere una risposta in questo momento. Riprova tra un momento oppure lascia i tuoi dati di contatto al nostro team.",
     },
     'nl': {
@@ -159,6 +168,7 @@ CANNED_TRANSLATIONS = {
         'soft_cta': "Als u wilt, kan ons team rechtstreeks contact met u opnemen — wat is uw gewenste telefoonnummer of e-mailadres?",
         'contact_received': "Hartelijk dank! Ik heb uw gegevens doorgestuurd naar ons team, dat binnenkort contact met u zal opnemen.",
         'unknown': "Ik heb hier nog niet genoeg informatie over om zeker te antwoorden. Kunt u iets meer vertellen over wat u nodig heeft?",
+        'not_found': 'Die informatie heb ik hier niet, dus ik heb uw vraag doorgegeven aan ons team. Wilt u een antwoord, laat dan uw naam en e-mailadres of telefoonnummer achter.',
         'unavailable': "Ik heb op dit moment moeite om een antwoord te krijgen. Probeer het straks opnieuw of laat uw contactgegevens achter voor ons team.",
     },
     'ar': {
@@ -172,6 +182,7 @@ CANNED_TRANSLATIONS = {
         'soft_cta': "إذا أردت، يمكنني أن أطلب من فريقنا التواصل معك مباشرة — ما هو رقم الهاتف أو البريد الإلكتروني الأنسب لك؟",
         'contact_received': "شكرًا جزيلاً! لقد أرسلت بياناتك إلى فريقنا، وسيتواصلون معك قريبًا.",
         'unknown': "ليس لدي معلومات كافية حتى الآن للإجابة بثقة. هل يمكنك إخباري بمزيد من التفاصيل عما تحتاجه؟",
+        'not_found': 'ليست لدي هذه المعلومة هنا، لذلك أحلت سؤالك إلى فريقنا. إذا كنت ترغب في الحصول على رد، يرجى ترك اسمك وبريدك الإلكتروني أو رقم هاتفك.',
         'unavailable': "أواجه حاليًا صعوبة في الحصول على إجابة. يرجى المحاولة مرة أخرى بعد قليل أو ترك بيانات التواصل الخاصة بك لفريقنا.",
     },
     'zh': {
@@ -185,6 +196,7 @@ CANNED_TRANSLATIONS = {
         'soft_cta': "如果您愿意，我可以请我们的团队直接与您联系——请问您方便的电话号码或电子邮箱是？",
         'contact_received': "非常感谢！我已将您的信息转达给我们的团队，他们会尽快与您联系。",
         'unknown': "我目前还没有足够的信息来确切回答这个问题。您能告诉我更多您的需求吗？",
+        'not_found': '我这里没有这方面的信息，所以已将您的问题转交给我们的团队。如果您希望得到回复，请留下您的姓名和电子邮件或电话号码。',
         'unavailable': "我目前在获取答案时遇到了问题。请稍后再试，或留下您的联系方式，我们的团队会与您联系。",
     },
     'hi': {
@@ -198,6 +210,7 @@ CANNED_TRANSLATIONS = {
         'soft_cta': "यदि आप चाहें, तो मैं हमारी टीम से सीधे आपसे संपर्क करवा सकता हूं — आपके लिए कौन सा फोन नंबर या ईमेल सबसे सुविधाजनक रहेगा?",
         'contact_received': "बहुत धन्यवाद! मैंने आपकी जानकारी हमारी टीम को भेज दी है, वे जल्द ही आपसे संपर्क करेंगे।",
         'unknown': "मेरे पास अभी इसका विश्वसनीय उत्तर देने के लिए पर्याप्त जानकारी नहीं है। क्या आप मुझे अपनी आवश्यकता के बारे में थोड़ा और बता सकते हैं?",
+        'not_found': 'मेरे पास यह जानकारी यहाँ नहीं है, इसलिए मैंने आपका प्रश्न हमारी टीम को भेज दिया है। यदि आप उत्तर चाहते हैं, तो कृपया अपना नाम और ईमेल या फ़ोन नंबर छोड़ दें।',
         'unavailable': "मुझे अभी उत्तर प्राप्त करने में परेशानी हो रही है। कृपया थोड़ी देर बाद पुनः प्रयास करें या हमारी टीम के लिए अपना संपर्क विवरण छोड़ें।",
     },
 }
@@ -213,22 +226,97 @@ def text(kind, persona, business):
     return base.format(name=persona.name, business=business.name)
 
 
-def smalltalk(message, persona, business):
-    cleaned = re.sub(r'[^\w\s]', '', message.lower()).strip()
-    cleaned = ' '.join(cleaned.split())
-    kind = None
-    if cleaned in ('hi', 'hey', 'hello', 'hi there', 'hey there', 'hello there', 'good morning', 'good afternoon', 'good evening'):
-        # Never re-show the opening greeting here - the widget/sandbox
-        # already displayed it before the visitor typed anything, so
-        # echoing it back (default or a custom one) just repeats the
-        # bot's own first line verbatim instead of acknowledging theirs.
-        kind = 'hi_reply'
-    elif cleaned in ('yes', 'yep', 'yeah', 'sure', 'ok', 'okay', 'alright', 'no', 'nope', 'please', 'go ahead'):
-        kind = 'ack'
-    elif cleaned in ('thanks', 'thank you', 'thanks a lot', 'thank you so much', 'cheers'):
-        kind = 'thanks'
-    elif cleaned in ('how are you', 'how are you doing', 'hows it going'):
-        kind = 'wellbeing'
-    elif cleaned in ('bye', 'goodbye', 'see you', 'bye bye'):
-        kind = 'bye'
+# Small talk is recognised from the whole message, word by word: a message
+# qualifies only when every word belongs to the small-talk vocabulary, so
+# "hi, what are your hours?" still goes to a real answer. Stretched words
+# ("hiii", "heyyy", "thanksss") are folded back first. The replies still come
+# from the persona's tone and language (TEXT / CANNED_TRANSLATIONS).
+_GREETING_CORE = {'hi', 'hey', 'hello', 'hiya', 'howdy', 'greetings', 'yo', 'morning', 'afternoon', 'evening'}
+_GREETING_FILLER = {'good', 'there', 'all', 'everyone', 'guys', 'team', 'oh', 'well', 'and', 'dear'}
+_WELLBEING = {'how', 'are', 'you', 'u', 'doing', 'is', 'it', 'going', 'hows', 'whats', 'up', 'sup', 'today',
+              'things', 'everything', 'your', 'day'}
+_THANKS_CORE = {'thanks', 'thank', 'thx', 'ty', 'cheers', 'appreciate', 'appreciated'}
+_THANKS_FILLER = {'you', 'so', 'much', 'a', 'lot', 'very', 'many', 'it', 'that', 'for', 'the', 'help', 'great',
+                  'ok', 'okay', 'perfect', 'awesome', 'nice', 'cool', 'brilliant', 'lovely', 'again', 'really'}
+_BYE_CORE = {'bye', 'goodbye', 'byebye', 'later', 'ciao', 'farewell', 'goodnight'}
+_BYE_FILLER = {'see', 'you', 'ya', 'take', 'care', 'have', 'a', 'good', 'nice', 'great', 'day', 'night', 'evening',
+               'for', 'now', 'then', 'ok', 'okay', 'bye'}
+_ACK = {'yes', 'yep', 'yeah', 'yup', 'sure', 'ok', 'okay', 'alright', 'no', 'nope', 'please', 'go', 'ahead',
+        'fine', 'sounds', 'good'}
+_KNOWN_WORDS = (_GREETING_CORE | _GREETING_FILLER | _WELLBEING | _THANKS_CORE | _THANKS_FILLER | _BYE_CORE
+                | _BYE_FILLER | _ACK)
+
+
+def _fold(word):
+    """'hiii' -> 'hi', 'heyyy' -> 'hey', 'helloo' -> 'hello', 'thankss' -> 'thanks'."""
+    if word in _KNOWN_WORDS:
+        return word
+    squeezed = re.sub(r'(.)\1+$', r'\1', word)
+    if squeezed in _KNOWN_WORDS:
+        return squeezed
+    squeezed = re.sub(r'(.)\1+', r'\1', word)
+    return squeezed if squeezed in _KNOWN_WORDS else word
+
+
+def _name_words(names):
+    return {w for name in names if name for w in re.sub(r'[^\w\s]', ' ', str(name).lower()).split()}
+
+
+def smalltalk_kind(message, history=None, names=()):
+    """Which instant reply fits this message, or None when it needs a real answer.
+    A bare "yes" / "ok" / "no" is only small talk when the last assistant turn
+    did not ask the customer something; otherwise it answers that question and
+    must go to the model with the conversation. `names` (the assistant's and
+    the business's names) are ignored, so "Hi Ava" is a greeting."""
+    words = [_fold(w) for w in re.sub(r'[^\w\s]', ' ', (message or '').lower()).split()]
+    named = _name_words(names)
+    if named and any(w not in named for w in words):
+        words = [w for w in words if w not in named]
+    if not words or len(words) > 10:
+        return None
+    bag = set(words)
+    joined = ' '.join(words)
+    if bag <= _BYE_CORE | _BYE_FILLER | _THANKS_CORE | _THANKS_FILLER and (
+            bag & _BYE_CORE or 'see you' in joined or 'take care' in joined or 'have a good' in joined
+            or 'have a nice' in joined or 'have a great' in joined):
+        return 'bye'
+    if bag <= _THANKS_CORE | _THANKS_FILLER and bag & _THANKS_CORE:
+        return 'thanks'
+    if bag <= _GREETING_CORE | _GREETING_FILLER | _WELLBEING:
+        wellbeing = ('how' in bag and bag & {'you', 'u', 'going', 'things', 'everything', 'day'}) or \
+            'whats up' in joined or 'sup' in bag
+        if wellbeing:
+            return 'wellbeing'
+        if bag & _GREETING_CORE and not bag & {'how', 'whats', 'is', 'it', 'your'}:
+            return 'hi_reply'
+        return None
+    if bag <= _ACK:
+        last = next((m.get('content', '') for m in reversed(history or []) if m.get('role') == 'assistant'), '')
+        if last.rstrip().endswith('?') and not _is_canned_opener(last):
+            return None   # answers the assistant's question: needs the conversation
+        return 'ack'
+    return None
+
+
+_OPENER_KINDS = ('hello', 'hi_reply', 'ack', 'thanks', 'wellbeing')
+_OPENER_PATTERNS = None
+
+
+def _is_canned_opener(reply):
+    """True for the instant greeting / "what can I help with?" lines, where a
+    bare "yes" is filler rather than an answer to a real question."""
+    global _OPENER_PATTERNS
+    if _OPENER_PATTERNS is None:
+        templates = [table[kind] for table in list(TEXT.values()) + list(CANNED_TRANSLATIONS.values())
+                     for kind in _OPENER_KINDS if kind in table]
+        templates.append(DEFAULT_GREETING)
+        _OPENER_PATTERNS = [re.compile('^' + re.escape(t).replace(re.escape('{name}'), '.+')
+                                       .replace(re.escape('{business}'), '.+') + '$', re.S) for t in templates]
+    reply = (reply or '').strip()
+    return any(p.match(reply) for p in _OPENER_PATTERNS)
+
+
+def smalltalk(message, persona, business, history=None):
+    names = (getattr(persona, 'name', ''), getattr(business, 'name', ''))
+    kind = smalltalk_kind(message, history, names)
     return text(kind, persona, business) if kind else None

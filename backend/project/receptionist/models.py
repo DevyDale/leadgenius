@@ -1084,6 +1084,10 @@ class AgentActivity(models.Model):
     customer_context = models.JSONField(default=dict, blank=True, help_text='What customer context was used (ids and basis only).')
     flags = models.JSONField(default=list, blank=True, help_text='Quality flags, e.g. unverified_numbers.')
     duration_ms = models.PositiveIntegerField(default=0)
+    # AI reliability overhaul: where the turn's time went, e.g.
+    # {"retrieval_ms": 40, "retrieval_calls": 1, "ai_ms": 980, "ai_calls": 1}
+    # (receptionist/timing.py). Durations and counts only.
+    stages = models.JSONField(default=dict, blank=True)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:

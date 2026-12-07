@@ -407,15 +407,19 @@ class FallbackTests(AITestCase):
         _, excluded = ai_policy.plan('extraction', business=self.business)
         self.assertIn(('sambanova', 'gpt-oss-120b', 'temporarily_unavailable'), excluded)
 
-    def test_total_failure_gives_the_customer_the_existing_handoff(self, session):
+    def test_total_failure_tells_the_customer_plainly_and_notifies_the_team(self, session):
         session.return_value.post.return_value = fail(503)
         from .models import ChatbotPersona
         persona = ChatbotPersona.objects.create(business=self.business, name='Ava')
         passages = [{'text': 'We open at 9am.', 'source_url': 'https://bakery.example', 'score': 0.9}]
         with patch('receptionist.services.query_business_knowledge', return_value=passages):
             result = chatbot.answer_question(self.business, persona, 'When do you open?')
-        self.assertTrue(result['handoff'])
+        # Not escalated (the AI answers again once a provider recovers), but
+        # the team is told and the reply says plainly there is a problem.
+        self.assertFalse(result['handoff'])
+        self.assertTrue(result['team_notified'])
         self.assertEqual(result['reason'], 'api_error')
+        self.assertIn('trouble getting an answer', result['reply'])
         self.assertNotIn('503', result['reply'])
 
 

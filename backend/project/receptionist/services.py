@@ -16,6 +16,7 @@ embedding / network entry points, and the seams the test suite patches.
 import logging
 import math
 
+from . import timing
 from .knowledge import indexing, retrieval
 from .knowledge.indexing import CrawlError  # noqa: F401  (re-exported: tasks/tests catch services.CrawlError)
 
@@ -81,6 +82,7 @@ def crawl_and_embed_business(business, job=None):
     return stats
 
 
+@timing.timed('retrieval')
 def query_business_knowledge(business, query, top_k=3, include_unapproved=False, filters=None, rerank=True):
     """Ranked passages from this business's knowledge only.
 

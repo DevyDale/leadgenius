@@ -130,7 +130,7 @@ def report(records, days=30):
     daily = list(qs.annotate(day=TruncDate('created_at')).values('day').annotate(
         requests=Count('request_id', distinct=True), failed=Count('id', filter=Q(success=False)),
         tokens=Sum('total_tokens')).order_by('day'))
-    task_labels = {key: profile.label for key, profile in ai_registry.TASK_PROFILES.items()}
+    task_labels = {key: profile.label for key, profile in {**ai_registry.TASK_PROFILES, **ai_registry.PLATFORM_TASK_PROFILES}.items()}
     provider_names = {key: info.name for key, info in ai_registry.PROVIDERS.items()}
     by_task = _breakdown(qs, 'task')
     for row in by_task:

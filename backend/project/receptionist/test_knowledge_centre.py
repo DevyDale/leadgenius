@@ -276,7 +276,11 @@ class KnowledgeGapAnswerTests(RagTestCase):
         visitor = APIClient()
         before = visitor.post(f'/api/receptionist/businesses/{self.business.id}/chat/',
                               {'message': 'Do you deliver to Entebbe?'}, format='json')
-        self.assertTrue(before.data['escalated'])
+        # Not answered from the knowledge: passed to the team (AI reliability
+        # overhaul: without escalating), and no AI answer is made up.
+        self.assertFalse(before.data['escalated'])
+        self.assertEqual(before.data['tier_used'], 'TIER3_HUMAN')
+        self.assertIn('passed your question to our team', before.data['reply'])
         ai.assert_not_called()
 
         response = self.client.post(self.url, {'answer': 'Yes, we deliver to Entebbe on Tuesdays and Fridays for UGX 10,000.',

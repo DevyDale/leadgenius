@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from django.conf import settings
 from django.core.cache import cache
 
-from . import ai_client, ai_policy, ai_registry, ai_usage
+from . import ai_client, ai_policy, ai_registry, ai_usage, timing
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +109,7 @@ def _note_success(provider, model):
     cache.delete(f'ai-failures:{provider}:{model}')
 
 
+@timing.timed('ai')
 def run(task, messages, max_tokens=300, primary_model=None, *, business=None, tenant=None,
         json_output=False, temperature=0.4, tools=None, tool_choice=None):
     """Route one request. Returns an AIResult (text None on failure).

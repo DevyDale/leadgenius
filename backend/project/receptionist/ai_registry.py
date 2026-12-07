@@ -104,7 +104,10 @@ _BUILTIN_MODELS = [
     ModelInfo('sambanova', 'gpt-oss-120b', 'GPT-OSS 120B', tier='strong',
               pricing=_price('0.22', '0.59', _SAMBANOVA_PRICES)),
     # JSON mode verified live through Gemini's OpenAI-compatible endpoint (2026-12-03).
-    ModelInfo('gemini', 'gemini-2.5-flash', 'Gemini 2.5 Flash', tier='standard', json_mode=True,
+    # Tool calling verified live 2026-12-06 (AI reliability overhaul): a tool
+    # call, then a correct reply written from the tool result. It is the
+    # fallback for customer replies that take actions when Groq is limited.
+    ModelInfo('gemini', 'gemini-2.5-flash', 'Gemini 2.5 Flash', tier='standard', json_mode=True, tool_calling=True,
               note='Google lists this model as deprecated; requests are routed to gemini-3.5-flash-lite. '
                    'Pricing for the replacement is not verified.'),
 ]
@@ -267,6 +270,20 @@ TASK_PROFILES = {
         'receptionist_chat', 'RECEPTIONIST_FAST_MODEL', realtime=True, deadline_seconds=6, max_retries_same_model=0),
 }
 
+# Tasks that serve LeadGenius users rather than a business's customers. They
+# are kept out of TASK_PROFILES so they never appear in a business's
+# per-task AI settings (ai_views lists TASK_PROFILES), but they route through
+# the same providers, policy, circuit breakers and usage records.
+PLATFORM_TASK_PROFILES = {
+    # Dale, the in-app product guide (receptionist/dale_guide.py). A staff
+    # member is waiting, but the app has a scripted answer to fall back on,
+    # so the deadline is shorter than for customer replies.
+    'product_guide': TaskProfile(
+        'product_guide', 'LeadGenius guide (Dale)',
+        'Answering your team\'s questions about how to use LeadGenius.',
+        'receptionist_chat', 'RECEPTIONIST_FAST_MODEL', realtime=True, deadline_seconds=12, max_retries_same_model=0),
+}
+
 # The original workload names map to a task, so existing callers keep working.
 WORKLOAD_TASKS = {
     'receptionist_chat': 'knowledge_answer',
@@ -281,6 +298,8 @@ def profile_for(name):
     without retries - the conservative choice for an unknown caller)."""
     if name in TASK_PROFILES:
         return TASK_PROFILES[name]
+    if name in PLATFORM_TASK_PROFILES:
+        return PLATFORM_TASK_PROFILES[name]
     if name in WORKLOAD_TASKS:
         return TASK_PROFILES[WORKLOAD_TASKS[name]]
     return TaskProfile(name, name, '', name, realtime=True, deadline_seconds=25, max_retries_same_model=0)

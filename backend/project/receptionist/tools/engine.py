@@ -31,7 +31,7 @@ from datetime import timedelta
 from django.db import IntegrityError, OperationalError, connection, transaction
 from django.utils import timezone
 
-from .. import roles
+from .. import roles, timing
 from ..models import ToolExecution, ToolSetting
 from . import registry
 from .context import ExecutionContext
@@ -194,6 +194,7 @@ def _record_rejected_request(context, tool_id, raw_args, code, message, risk='HI
         idempotency_key=uuid.uuid4().hex, finished_at=timezone.now())
 
 
+@timing.timed('tools')
 def request(context, tool_id, raw_arguments, idempotency_key=None):
     spec = registry.get(tool_id) if isinstance(tool_id, str) else None
     if spec is None:

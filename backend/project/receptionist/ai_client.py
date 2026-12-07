@@ -217,6 +217,11 @@ def complete(model, messages, max_tokens=300, provider='groq', fallback_model=No
                     # "include_reasoning is unsupported", checked live 2026-12-03),
                     # which silently disabled the Cerebras fallback before Milestone 3.
                     payload['include_reasoning'] = False
+            if provider == 'gemini' and selected.startswith('gemini-2.5'):
+                # Thinking off: measured live 2026-12-06 at ~1.5-1.9 s per call
+                # with tool calling still correct; with thinking on, replies take
+                # several seconds longer for no gain on short customer answers.
+                payload['reasoning_effort'] = 'none'
             if json_mode:
                 payload['response_format'] = {'type': 'json_object'}
             if tools is not None:

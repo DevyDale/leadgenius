@@ -446,20 +446,25 @@ class ChatbotRouterTestCase(TestCase):
 
     @patch('receptionist.chatbot._call_groq')
     @patch('receptionist.services.query_business_knowledge', return_value=[])
-    def test_ambiguous_input_with_no_kb_match_escalates_to_human(self, mock_kb, mock_groq):
+    def test_ambiguous_input_with_no_kb_match_is_passed_to_the_team_without_an_ai_answer(self, mock_kb, mock_groq):
         """The Phase 3 tier-escalation acceptance test: an input the KB has
-        nothing grounded to say about must NOT get an AI-generated answer."""
+        nothing grounded to say about must NOT get an AI-generated answer.
+        AI reliability overhaul: the customer is told plainly and the team gets
+        the lead, but the conversation is not escalated, so the AI still
+        answers the customer's next question (an escalation silenced it)."""
         response = self.client.post(f'/api/receptionist/businesses/{self.business.id}/chat/', {
             'message': 'What is the meaning of life, the universe, and everything?',
         })
         self.assertEqual(response.status_code, 200, response.data)
         self.assertEqual(response.data['tier_used'], 'TIER3_HUMAN')
-        self.assertTrue(response.data['escalated'])
+        self.assertFalse(response.data['escalated'])
+        self.assertIn('passed your question to our team', response.data['reply'])
         mock_groq.assert_not_called()
 
         self.business.refresh_from_db()
         conversation = self.business.conversations.get(id=response.data['conversation_id'])
-        self.assertEqual(conversation.status, 'ESCALATED')
+        self.assertEqual(conversation.status, 'ACTIVE')
+        self.assertTrue(CapturedLead.objects.filter(conversation=conversation).exists())
 
     @patch('receptionist.tasks.send_priority_push_notification.delay')
     @patch('receptionist.chatbot._call_groq')
@@ -558,7 +563,7 @@ class ChatbotRouterTestCase(TestCase):
             'message': 'Do you offer weekend appointments?',
         })
         self.assertEqual(response.status_code, 200, response.data)
-        self.assertTrue(response.data['escalated'])
+        self.assertFalse(response.data['escalated'])
         mock_record_gap.assert_called_once_with(self.business, 'Do you offer weekend appointments?')
 
     @patch('receptionist.services.record_knowledge_gap')
@@ -579,7 +584,8 @@ class ChatbotRouterTestCase(TestCase):
             'message': 'Do you service Parramatta on weekends?',
         })
         self.assertEqual(response.status_code, 200, response.data)
-        self.assertTrue(response.data['escalated'])
+        self.assertFalse(response.data['escalated'])
+        self.assertIn('passed your question to our team', response.data['reply'])
         mock_record_gap.assert_called_once_with(self.business, 'Do you service Parramatta on weekends?')
 
     def test_persona_get_and_update(self):

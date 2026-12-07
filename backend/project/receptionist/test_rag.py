@@ -617,9 +617,10 @@ class ChatbotIntegrationTests(RagTestCase):
         self.assertLess(len(prompt), 6000 + 2500)
 
     @patch('receptionist.chatbot._call_groq')
-    def test_unknown_question_hands_off_without_calling_model_and_records_gap(self, ai):
+    def test_unknown_question_is_passed_on_without_calling_model_and_records_gap(self, ai):
         response = self.chat('Can you tell me about your helicopter tours?')
-        self.assertTrue(response.data['escalated'])
+        self.assertFalse(response.data['escalated'])
+        self.assertIn('passed your question to our team', response.data['reply'])
         ai.assert_not_called()
         gap = KnowledgeGap.objects.get(business=self.business)
         self.assertIn('helicopter', gap.representative_question)
@@ -628,7 +629,7 @@ class ChatbotIntegrationTests(RagTestCase):
     @patch('receptionist.chatbot._call_groq', return_value='HANDOFF')
     def test_model_refusal_records_gap(self, ai):
         response = self.chat('What is your refund policy for gift cards?')
-        self.assertTrue(response.data['escalated'])
+        self.assertFalse(response.data['escalated'])
         self.assertEqual(KnowledgeGap.objects.filter(business=self.business).count(), 1)
 
     @patch('receptionist.chatbot._call_groq', return_value='We are open Saturdays 8am to 2pm.')

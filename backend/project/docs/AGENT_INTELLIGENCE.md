@@ -347,3 +347,14 @@ No new agent was added. Every candidate is either covered by an existing agent o
   - extended: `record_qualification` (catalogue fields, score), `record_support_issue` (`escalation_reason`, `SAFETY`), `create_follow_up_task` (de-duplication, `deal_id`).
 - **Setting:** `AI_INTENT_MODEL_FALLBACK` (default off).
 - **Task profile:** `intent_classification`.
+
+## 13. AI reliability overhaul (2026-12)
+
+See `docs/AI_RELIABILITY_OVERHAUL.md` for the measurements and root causes. What changed for the agents:
+
+- **Small talk before intent.** `tone.smalltalk_kind` recognises greetings, wellbeing questions, thanks, goodbyes and acknowledgements by word set, not exact phrase ("Hii", "hey good morning", "Hi Ava"). They are answered instantly, before intent classification, retrieval or customer context. A bare "yes" or "ok" that answers the assistant's real question still goes to the agent with the conversation.
+- **Unknowns don't escalate.** `chatbot._not_answered` notifies the team and records a knowledge gap without escalating, so the conversation stays with the AI (§8 orchestration is unchanged otherwise).
+- **Context.** Every grounded and action prompt carries today's date and local time. Restaurant prompts carry the current serving hours and menu. Short follow-ups are searched on their own first and merged with the previous question only when that search is weak.
+- **Observability.** `AgentActivity.stages` stores retrieval, AI and tool time per turn (migration `0038_ai_turn_stages`). The activity summary (§9) adds `latency` (P50/P95/P99 for AI answers and instant replies, plus average time per stage), and the usage section adds `availability_pct`, `fallback_answers` and `failures_by_cause`. The web AI Agents → Activity tab shows them as "Reply speed" and in "AI usage".
+- **Evaluation.** `receptionist/test_ai_reliability.py` is the permanent deterministic suite for these behaviours.
+

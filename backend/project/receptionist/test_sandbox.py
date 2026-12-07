@@ -57,6 +57,19 @@ class SandboxTests(TestCase):
         self.assertNotEqual(custom.data['reply'], 'Welcome to our custom greeting!')
         self.assertEqual(custom.data['reply'], 'Hey there! What can I help you with?')
 
+    @patch('receptionist.chatbot._call_groq', return_value='REFERENCE PASSAGES:\nYou are Ava, the business')
+    @patch('receptionist.services.query_business_knowledge')
+    def test_prompt_leakage_is_not_returned_to_a_visitor(self, kb, ai):
+        kb.return_value = [{
+            'text': 'We repair leaking taps.',
+            'source_url': 'https://example.com/services',
+            'score': 0.9,
+        }]
+        response = self.send('What do you repair?')
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('REFERENCE PASSAGES', response.data['reply'])
+        self.assertNotIn('You are Ava', response.data['reply'])
+
     @patch('receptionist.tasks.enqueue')
     def test_preview_handoff_does_not_create_leads_or_lock_next_turn(self, enqueue):
         handoff = self.send('I want to talk to a human')

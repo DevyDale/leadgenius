@@ -137,13 +137,15 @@ class SameConversationRaceTestCase(LiveServerTestCase):
 
         # While the slow message is mid-flight (phase 2, no lock held),
         # a second message for the SAME conversation arrives and resolves
-        # to a handoff with no Groq call at all (empty KB match) - this
-        # must be able to proceed and escalate without waiting on the
-        # slow one, which is the entire point of releasing the lock.
+        # to a handoff with no Groq call at all (an explicit request for a
+        # person; since the AI reliability overhaul an unanswerable question
+        # no longer escalates) - this must be able to proceed and escalate
+        # without waiting on the slow one, which is the entire point of
+        # releasing the lock.
         with patch('receptionist.services.query_business_knowledge', return_value=[]):
             second = requests.post(
                 f'{self.live_server_url}/api/receptionist/businesses/{self.business.id}/chat/',
-                json={'message': 'Something totally unrelated', 'visitor_id': visitor_id}, timeout=15,
+                json={'message': 'I want to talk to a human please', 'visitor_id': visitor_id}, timeout=15,
             )
         self.assertEqual(second.status_code, 200)
         self.assertTrue(second.json()['escalated'])

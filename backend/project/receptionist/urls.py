@@ -1,6 +1,7 @@
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 
+from .dale_views import dale_guide_view
 from .views import BusinessViewSet, vapid_public_key
 from .installation_views import download_wordpress_plugin, exchange_connection, plugin_connection, webflow_oauth_callback, widget_connection
 
@@ -14,5 +15,6 @@ urlpatterns = [
     path('installations/<uuid:public_id>/widget/', widget_connection),
     path('oauth/webflow/callback/', webflow_oauth_callback),
     path('vapid-public-key/', vapid_public_key, name='vapid-public-key'),
+    path('guide/', dale_guide_view, name='dale-guide'),
     path('', include(router.urls)),
 ]

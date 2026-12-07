@@ -14,6 +14,7 @@ Answers retrieve stored KnowledgeChunk passages belonging to the bot’s busines
 instructions require a handoff when context is insufficient; model output
 still requires evaluation and is not guaranteed to be factually correct.
 """
+import datetime
 import json
 import logging
 import re
@@ -24,7 +25,7 @@ from django.db import transaction
 from django.utils import timezone
 from .models import CapturedLead
 
-from . import ai_client, ai_policy, ai_providers, ai_usage, services, tone
+from . import ai_client, ai_policy, ai_providers, ai_usage, services, timing, tone
 from .knowledge import confidence as kb_confidence, context as kb_context
 from .models import URGENCY_RANK, ChatConversation, ChatMessage
 
@@ -50,6 +51,28 @@ HIGH_KEYWORDS = ["book", "schedule", "appointment", "buy", "purchase", "sign up"
 QUESTION_STARTS = ("what", "how", "when", "where", "why", "can", "do ", "does", "is ", "are ")
 HUMAN_REQUEST_PHRASES = ["talk to a human", "speak to someone", "talk to someone", "real person", "human agent", "speak with a person"]
 CONTACT_EMAIL_RE = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+
+# Questions about the business as a whole ("what do you do?") rarely share
+# words with the page that answers them ("About Kampala Smile Dental ... a
+# family dental clinic"), so retrieval also searches for the business's own
+# description.
+_OVERVIEW_QUESTION = re.compile(
+    r"\b(what (?:do|does) (?:you|your (?:business|company|clinic|restaurant|shop|firm|team))(?: guys)? do|"
+    r"what (?:is|kind of business is) this|who are you|tell me (?:more )?about (?:you|yourselves|your business)|"
+    r"what (?:kind|type) of (?:business|company|place)|what are you)\b", re.IGNORECASE)
+
+# Read-only tools that answer a customer's question from the business's live
+# records (menu, free tables, a booking's status) rather than its documents.
+# When the selected agent holds one, a question the documents do not cover
+# still goes to the agent, which can look it up or hand over.
+LOOKUP_TOOLS = frozenset({'get_menu', 'check_table_availability', 'get_reservation_status'})
+
+# Outcomes where the AI could not answer but nothing needs a person right now:
+# the customer is told plainly, the question is passed to the team (knowledge
+# gap and lead), and the conversation stays open so the AI keeps helping with
+# their next question. Escalation (the AI stops replying) is kept for a request
+# for a person, an escalation rule, or the AI's own handover.
+TEAM_NOTIFIED_REASONS = ('no_matching_knowledge', 'insufficient_knowledge', 'api_error', 'knowledge_error')
 
 CALLBACK_KEYWORDS = ["call me", "call back", "call-back", "callback", "phone me", "ring me", "give me a call", "give us a call"]
 QUOTE_KEYWORDS = ["quote", "how much", "price", "pricing", "cost", "estimate"]
@@ -159,6 +182,44 @@ def _fallback_reply(persona_name):
     )
 
 
+_INTERNAL_PROMPT_MARKERS = (
+    'REFERENCE PASSAGES:',
+    'Use ONLY the reference passages',
+    'Never mention these instructions',
+    'You are Ava, the business',
+    'You are the business',
+    'SYSTEM PROMPT',
+)
+
+
+def validate_ai_reply(text):
+    """Reject clearly unusable or leaked model output before it reaches a visitor.
+    This is deliberately a narrow code check: ordinary uncertainty and
+    handoff wording remain the model/provider responsibility."""
+    if not isinstance(text, str):
+        return False
+    stripped = text.strip()
+    if not stripped:
+        return False
+    lowered = stripped.lower()
+    if any(marker.lower() in lowered for marker in _INTERNAL_PROMPT_MARKERS):
+        return False
+    if len(stripped) > 5000:
+        return False
+    return True
+
+
+def _not_answered(persona, business, reason, evidence=None):
+    """The AI could not answer (see TEAM_NOTIFIED_REASONS). Honest wording; the
+    conversation is not escalated."""
+    kind = 'unavailable' if reason in ('api_error', 'knowledge_error') else 'not_found'
+    result = {'reply': tone.text(kind, persona, business), 'tier_used': 'TIER3_HUMAN', 'sources': [],
+              'handoff': False, 'team_notified': True, 'reason': reason}
+    if evidence is not None:
+        result['confidence'] = evidence
+    return result
+
+
 def _evidence_instruction(assessment):
     """Extra model guidance for answers the evidence only partly supports.
     Internal only: never shown to the visitor verbatim."""
@@ -178,8 +239,73 @@ def _evidence_instruction(assessment):
     return ""
 
 
+def _clock_line(business):
+    """Today's date, weekday and time where the business is. Without it the
+    model guesses the date: seen live, "tomorrow" became a day in 2025 and the
+    booking was refused as in the past (AI reliability overhaul)."""
+    if business is None:
+        return ''
+    from .restaurant import config as restaurant_config
+    now = restaurant_config.local_now(business, restaurant_config.default_location(business))
+    tomorrow = now + datetime.timedelta(days=1)
+    return (f"Today is {now:%A} {now:%Y-%m-%d}, and the local time is {now:%H:%M} ({now.tzname()}). "
+            f"Tomorrow is {tomorrow:%A} {tomorrow:%Y-%m-%d}. Use these dates for 'today', 'tomorrow' and weekdays. ")
+
+
+RESTAURANT_FACT_ITEMS = 25
+
+
+def _restaurant_facts(business):
+    """Serving hours and the menu, read from the restaurant's own records, for
+    a restaurant's reply. Live evaluation: "What is on your menu?" and "Are you
+    open today?" were passed to the team because the model did not call a
+    lookup tool and the website text did not match the question. These facts
+    cost a few hundred tokens and no extra model call. Empty for other
+    businesses, or when nothing is set up."""
+    if (getattr(business, 'industry', '') or 'general') != 'restaurant':
+        return ''
+    from types import SimpleNamespace
+    from .restaurant import config as restaurant_config
+    from .tools import restaurant_tools
+    try:
+        location = restaurant_config.default_location(business)
+        today = restaurant_config.local_now(business, location).date()
+        lines = []
+
+        def hours(day):
+            windows = restaurant_config.windows_for(business, location, day, reservable_only=False)
+            if not windows:
+                return 'closed'
+            return ', '.join(f"{p.name} {start:%H:%M}-{end:%H:%M}" for p, start, end in windows)
+
+        from .models import ServicePeriod
+        periods = list(ServicePeriod.objects.filter(business=business, active=True))
+        if periods:
+            lines.append(f"Serving today ({today:%A}): {hours(today)}. "
+                         f"Tomorrow ({today + datetime.timedelta(days=1):%A}): {hours(today + datetime.timedelta(days=1))}.")
+            lines.append('Regular serving hours: ' + '; '.join(
+                f"{p.name} {p.start_time:%H:%M}-{p.end_time:%H:%M} on {', '.join(d.title() for d in p.days) or 'no days'}"
+                for p in periods) + '.')
+        menu = restaurant_tools.get_menu(SimpleNamespace(business=business), {})
+        items = (menu.get('data') or {}).get('items') or []
+        if items:
+            shown = items[:RESTAURANT_FACT_ITEMS]
+            lines.append('Menu (prices exactly as written; allergens exactly as the restaurant stated them): ' + '; '.join(
+                f"{i['name']} {i['price_text']}"
+                + (f" [dietary: {', '.join(i['dietary'])}]" if i.get('dietary') else '')
+                + (f" [allergens: {i['allergens']}]" if i.get('allergens_stated') else ' [allergens not stated]')
+                + ('' if i.get('available_now', True) else ' [not available right now]')
+                for i in shown) + ('.' if len(items) <= len(shown) else '; more items are on the full menu.'))
+        if not lines:
+            return ''
+        return 'RESTAURANT RECORDS (current, from the restaurant system):\n' + '\n'.join(lines)
+    except Exception:
+        logger.exception('Restaurant facts failed for business %s', business.pk)
+        return ''
+
+
 def _grounded_messages(persona_name, tone_label, question, context, history=None, languages=None, assessment=None,
-                       agent_instructions=''):
+                       agent_instructions='', business=None):
     """System prompt + trimmed history + question for a grounded reply."""
     tone_key = next((key for key in tone.RULES if key == tone_label or tone_label.upper().startswith(key)), 'FRIENDLY')
     # The knowledge base and conversation history may be in any language
@@ -211,6 +337,7 @@ def _grounded_messages(persona_name, tone_label, question, context, history=None
         )
     system_prompt = (
         f"You are {persona_name}, the business's AI receptionist. {tone.RULES[tone_key]} {language_instruction}"
+        f"{_clock_line(business)}"
         f"{agent_instructions + ' ' if agent_instructions else ''}"
         "Answer in one to three short sentences. Ask at most one relevant follow-up question. "
         "Use ONLY the reference passages for business facts, prices, availability and services. "
@@ -234,8 +361,9 @@ def _generate_grounded_reply(persona_name, tone_label, question, kb_results, mod
     if context is None:
         context, _ = kb_context.build_context(kb_results)
     messages = _grounded_messages(persona_name, tone_label, question, context, history=history, languages=languages,
-                                  assessment=assessment, agent_instructions=agent_instructions)
-    return _call_groq(model, messages, max_tokens=512, business=business, task=task)
+                                  assessment=assessment, agent_instructions=agent_instructions, business=business)
+    reply = _call_groq(model, messages, max_tokens=512, business=business, task=task)
+    return reply if validate_ai_reply(reply) else None
 
 
 _ACTION_WORDS = re.compile(r"\b(appointment|book|booking|schedule|reserve|reservation|visit|call me|call back|callback|quote)\b", re.I)
@@ -262,7 +390,7 @@ def _actions_reply(business, persona, conversation, message, history, context, a
 
     messages = _grounded_messages(persona.name, persona.tone, message, context or '(no reference passages)',
                                   history=history, languages=persona.languages or ['en'], assessment=assessment,
-                                  agent_instructions=_agent_instructions(selection))
+                                  agent_instructions=_agent_instructions(selection), business=business)
     try:
         chosen = selection.agent
         return agent.reply(ExecutionContext.for_agent(conversation, chosen.id, chosen.tools), messages,
@@ -298,6 +426,36 @@ def _qualification_safety_net(conversation, selection, message, outcome):
     except Exception:
         logger.exception('Qualification safety net failed for conversation %s', conversation.pk)
         return None
+
+
+# A reply that says a table is booked, held, reserved or confirmed. Offers
+# and questions ("shall I book it?", "would you like me to confirm?") do not
+# match: the words must follow a statement of something done or promised.
+_BOOKING_CLAIM = re.compile(
+    r"\b(?:i(?:'|’)ve|i have|we(?:'|’)ve|we have|i(?:'|’)ll(?: go ahead and)?|i will(?: go ahead and)?|"
+    r"(?:it|that|this|your (?:table|booking|reservation))(?:'|’)?s?(?: is| has been| now)*)\s+"
+    r"(?:now\s+)?(?:been\s+)?(?:booked|reserved|confirmed|held|hold|holding|secured|all set)\b",
+    re.IGNORECASE)
+UNBACKED_BOOKING_NOTE = ("To be clear: nothing is booked yet. A table is only reserved once the booking is made "
+                         "and I give you a booking reference.")
+
+
+def correct_unbacked_booking_claim(text, selection, outcome):
+    """Production readiness audit AI-01: seen live, the booking agent checked
+    availability and then wrote "I'll go ahead and hold that table for you"
+    without creating a reservation. The rule against claiming unfinished
+    actions is in the prompt; this is the check in code. When the agent could
+    book (it holds create_reservation), no create_reservation succeeded in
+    this turn, and the reply reads as a booking claim, a plain correction is
+    appended. Nothing is removed, so a false positive costs one sentence."""
+    if selection is None or 'create_reservation' not in getattr(selection.agent, 'tools', ()):
+        return text
+    if any(e.tool == 'create_reservation' and e.status == 'COMPLETED' for e in outcome.executions):
+        return text
+    if not _BOOKING_CLAIM.search(text):
+        return text
+    logger.info('Unbacked booking claim corrected in conversation reply')
+    return f'{text}\n\n{UNBACKED_BOOKING_NOTE}'
 
 
 def _refused_request_reply(execution, persona, business, evidence):
@@ -340,7 +498,39 @@ def answer_question(business, persona, message, history=None, include_unapproved
     from .agents import orchestrator
 
     started, turn_started = time.monotonic(), dj_timezone.now()
+    stages_token = timing.begin()
+    try:
+        result = _answer_turn(business, persona, message, history, include_unapproved, conversation,
+                              orchestrator, started, turn_started)
+    finally:
+        stages = timing.end(stages_token)
+    result['stages'] = stages
+    return result
+
+
+def _answer_turn(business, persona, message, history, include_unapproved, conversation, orchestrator, started,
+                 turn_started):
     selection = orchestrator.select(business, conversation, message, history=history)
+
+    # Small talk is local and deterministic. Do not load customer memory,
+    # retrieve RAG passages, or construct a grounded prompt for "Hi"/"Hey".
+    # This also keeps the sandbox and live widget on the same fast path.
+    quick = tone.smalltalk(message, persona, business, history)
+    if quick:
+        return {
+            'reply': quick,
+            'tier_used': 'TIER1_FAST',
+            'sources': [],
+            'handoff': False,
+            'reason': 'smalltalk',
+            'agent': selection.agent.id,
+            'handover': selection.handover,
+            'selection': {'reason': selection.reason, 'blocked': selection.blocked,
+                          **selection.intent_summary()},
+            'duration_ms': int((time.monotonic() - started) * 1000),
+            'customer_context': {},
+            'tools': [],
+        }
     if selection.agent.id == 'sales':
         from .agents import qualification
         selection.agent_context = qualification.instructions(business)
@@ -380,7 +570,7 @@ def answer_question(business, persona, message, history=None, include_unapproved
 
 def _answer(business, persona, message, history, include_unapproved, conversation, selection):
     ai_client.reset_status()
-    quick = tone.smalltalk(message, persona, business)
+    quick = tone.smalltalk(message, persona, business, history)
     if quick:
         return {'reply': quick, 'tier_used': 'TIER1_FAST', 'sources': [], 'handoff': False, 'reason': 'smalltalk'}
     if classify_urgency(message) == 'CRITICAL' or _wants_human(message):
@@ -403,27 +593,47 @@ def _answer(business, persona, message, history, include_unapproved, conversatio
     if _looks_like_contact_info(message) and not (actions_on and _wants_action(message, business)):
         return {'reply': tone.text('contact_received', persona, business), 'tier_used': 'TIER3_HUMAN', 'sources': [], 'handoff': True, 'reason': 'contact_info_received'}
     query = message
+    if _OVERVIEW_QUESTION.search(message):
+        query = f"About {business.name} {message} services"
+    # A short follow-up ("how much does the first one cost?") may only make
+    # sense with the previous question. The message is searched on its own
+    # first; the previous question is added only when that search is weak.
+    # (Always merging made a new question - "what are your opening hours?"
+    # after "do you have parking?" - fail to find its own answer.)
+    follow_up_query = None
     if history and len(message.split()) <= 6:
-        previous = next((m['content'] for m in reversed(history) if m['role'] == 'user' and not tone.smalltalk(m['content'], persona, business)), '')
-        query = previous + ' ' + message
-    try:
+        previous = next((m['content'] for m in reversed(history) if m['role'] == 'user' and not tone.smalltalk_kind(m['content'])), '')
+        if previous:
+            follow_up_query = previous + ' ' + message
+
+    def retrieve(text):
         if include_unapproved:
-            passages = services.query_business_knowledge(business, query, top_k=RETRIEVAL_TOP_K, include_unapproved=True)
+            found = services.query_business_knowledge(business, text, top_k=RETRIEVAL_TOP_K, include_unapproved=True)
         else:
-            passages = services.query_business_knowledge(business, query, top_k=RETRIEVAL_TOP_K)
+            found = services.query_business_knowledge(business, text, top_k=RETRIEVAL_TOP_K)
+        return found, getattr(found, 'assessment', None) or kb_confidence.assess_legacy(found)
+
+    try:
+        passages, assessment = retrieve(query)
+        if follow_up_query and (not passages or assessment.score < AMBIGUITY_SCORE_THRESHOLD):
+            merged, merged_assessment = retrieve(follow_up_query)
+            if merged and merged_assessment.score > assessment.score:
+                passages, assessment = merged, merged_assessment
     except Exception:
         logger.exception('Knowledge retrieval failed for business %s', business.id)
-        return {'reply': tone.text('unavailable', persona, business), 'tier_used': 'TIER3_HUMAN', 'sources': [], 'handoff': True, 'reason': 'knowledge_error'}
-    assessment = getattr(passages, 'assessment', None) or kb_confidence.assess_legacy(passages)
+        return _not_answered(persona, business, 'knowledge_error')
     evidence = assessment.to_dict()
     weak = not passages or assessment.score < AMBIGUITY_SCORE_THRESHOLD
     # Sales and support agents can still act on weak knowledge (record the
     # need or the problem, then hand over); the receptionist only for requests.
-    can_act = actions_on and (_wants_action(message, business) or selection.agent.id != 'receptionist')
-    if weak and not can_act:
-        return {'reply': tone.text('handoff', persona, business), 'tier_used': 'TIER3_HUMAN', 'sources': [], 'handoff': True, 'reason': 'no_matching_knowledge', 'confidence': evidence}
+    can_act = actions_on and (_wants_action(message, business) or selection.agent.id != 'receptionist'
+                              or bool(LOOKUP_TOOLS & set(selection.agent.tools)))
+    facts = _restaurant_facts(business)
+    if weak and not can_act and not facts:
+        return _not_answered(persona, business, 'no_matching_knowledge', evidence)
     if actions_on:
         context, used = kb_context.build_context(passages) if not weak else ('', [])
+        context = '\n\n'.join(part for part in (context, facts) if part)
         outcome = _actions_reply(business, persona, conversation, message, history, context, assessment, TIER1_MODEL,
                                  selection)
         if outcome is not None:
@@ -435,17 +645,21 @@ def _answer(business, persona, message, history, include_unapproved, conversatio
                 return {'reply': tone.text('handoff', persona, business), 'tier_used': 'TIER3_HUMAN', 'sources': [], 'handoff': True, 'reason': 'ai_handoff', 'confidence': evidence}
             text = (outcome.text or '').strip()
             if not text:
-                return {'reply': tone.text('unavailable', persona, business), 'tier_used': 'TIER3_HUMAN', 'sources': [], 'handoff': True, 'reason': 'api_error', 'confidence': evidence}
+                return _not_answered(persona, business, 'api_error', evidence)
+            if not validate_ai_reply(text):
+                return _not_answered(persona, business, 'api_error', evidence)
             if text.upper() == 'HANDOFF':
                 if outcome.saved_contact:  # don't ask again for details just saved
                     return {'reply': tone.text('contact_received', persona, business), 'tier_used': 'TIER3_HUMAN', 'sources': [], 'handoff': True, 'reason': 'contact_info_received', 'confidence': evidence}
-                return {'reply': tone.text('handoff', persona, business), 'tier_used': 'TIER3_HUMAN', 'sources': [], 'handoff': True, 'reason': 'insufficient_knowledge', 'confidence': evidence}
+                return _not_answered(persona, business, 'insufficient_knowledge', evidence)
+            text = correct_unbacked_booking_claim(text, selection, outcome)
             tier = 'TIER2_ESCALATED' if weak or assessment.score < FAST_ANSWER_SCORE_THRESHOLD else 'TIER1_FAST'
             return {'reply': text, 'tier_used': tier, 'sources': list(dict.fromkeys(p['source_url'] for p in used)), 'handoff': False, 'reason': 'answered', 'confidence': evidence}
-        if weak:
-            return {'reply': tone.text('handoff', persona, business), 'tier_used': 'TIER3_HUMAN', 'sources': [], 'handoff': True, 'reason': 'no_matching_knowledge', 'confidence': evidence}
+        if weak and not facts:
+            return _not_answered(persona, business, 'no_matching_knowledge', evidence)
     tier = 'TIER1_FAST' if assessment.score >= FAST_ANSWER_SCORE_THRESHOLD else 'TIER2_ESCALATED'
-    context, used = kb_context.build_context(passages)
+    context, used = kb_context.build_context(passages) if not weak else ('', [])
+    context = '\n\n'.join(part for part in (context, facts) if part)
     # Deterministic task choice (no AI call): complex questions start on the
     # stronger model; everything else keeps the fast model.
     ai_task = ai_policy.chat_task(message, assessment)
@@ -455,9 +669,9 @@ def _answer(business, persona, message, history, include_unapproved, conversatio
         business=business, task=ai_task, agent_instructions=_agent_instructions(selection),
     )
     if not reply:
-        return {'reply': tone.text('unavailable', persona, business), 'tier_used': 'TIER3_HUMAN', 'sources': [], 'handoff': True, 'reason': 'api_error', 'confidence': evidence}
+        return _not_answered(persona, business, 'api_error', evidence)
     if reply.strip().upper() == 'HANDOFF':
-        return {'reply': tone.text('handoff', persona, business), 'tier_used': 'TIER3_HUMAN', 'sources': [], 'handoff': True, 'reason': 'insufficient_knowledge', 'confidence': evidence}
+        return _not_answered(persona, business, 'insufficient_knowledge', evidence)
     return {'reply': reply, 'tier_used': tier, 'sources': list(dict.fromkeys(p['source_url'] for p in used)), 'handoff': False, 'reason': 'answered', 'confidence': evidence}
 
 
@@ -665,6 +879,13 @@ def route_and_respond(conversation, visitor_text, visitor_message=None, no_ai_re
             # those mean the KB itself is missing information.
             if result.get('reason') in ('no_matching_knowledge', 'insufficient_knowledge'):
                 services.record_knowledge_gap(business, visitor_text)
+        elif result.get('team_notified'):
+            # Not answered, not escalated (TEAM_NOTIFIED_REASONS): the team gets
+            # the lead and, when the knowledge was missing, the knowledge gap;
+            # the AI keeps answering this customer's next questions.
+            capture(business, conversation, urgency)
+            if result.get('reason') in ('no_matching_knowledge', 'insufficient_knowledge'):
+                services.record_knowledge_gap(business, visitor_text)
         elif urgency == 'HIGH':
             lead = capture(business, conversation, urgency)
             # Offer the next step once, naturally, rather than on every
@@ -720,7 +941,7 @@ def _record_activity(conversation, business, result):
         intents=selection.get('intents') or [], selection=(selection.get('reason') or '')[:60],
         outcome=(result.get('reason') or '')[:40], tier=(result.get('tier_used') or '')[:20],
         tools=result.get('tools') or [], customer_context=context, flags=flags,
-        duration_ms=max(0, int(result.get('duration_ms') or 0)))
+        duration_ms=max(0, int(result.get('duration_ms') or 0)), stages=result.get('stages') or {})
 
 
 def _record_agent_turn(conversation, business, result):

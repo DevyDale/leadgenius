@@ -17,7 +17,7 @@ from .agents import config as agent_config
 from .agents import industries, metrics, orchestrator, registry as agent_registry
 from .agents.registry import AgentSpec
 from .models import (
-    AgentHandover, AgentSetting, AISettingsChange, AIUsageRecord, Business, CapturedLead, ChatConversation,
+    AgentActivity, AgentHandover, AgentSetting, AISettingsChange, AIUsageRecord, Business, CapturedLead, ChatConversation,
     ChatMessage, KnowledgeEntry, ToolExecution,
 )
 from .test_ai_intelligence import ok
@@ -225,10 +225,22 @@ class ConversationFlowTests(AgentTestCase):
 
     def test_handoff_is_recorded_as_a_handover_to_a_person(self, session, kb):
         kb.return_value = []
-        self.chat('What is the meaning of the universe?')
+        self.chat('Can I speak to a real person please?')
         handover = AgentHandover.objects.get()
         self.assertEqual((handover.from_agent, handover.to_agent, handover.reason),
-                         ('receptionist', 'human', 'no_matching_knowledge'))
+                         ('receptionist', 'human', 'human_requested'))
+
+    def test_unanswerable_question_is_recorded_without_a_handover_to_a_person(self, session, kb):
+        # AI reliability overhaul: not knowing an answer passes the question
+        # to the team (activity outcome, lead, knowledge gap) without handing
+        # the conversation over, so the AI keeps helping the customer.
+        kb.return_value = []
+        self.chat('What is the meaning of the universe?')
+        self.assertFalse(AgentHandover.objects.filter(to_agent='human').exists())
+        activity = AgentActivity.objects.get(conversation=self.conversation)
+        self.assertEqual(activity.outcome, 'no_matching_knowledge')
+        self.conversation.refresh_from_db()
+        self.assertEqual(self.conversation.status, 'ACTIVE')
 
     def test_human_takeover_stops_every_agent(self, session, _kb):
         self.enable('sales')
