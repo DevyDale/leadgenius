@@ -404,8 +404,35 @@ class _DaleCloudBubbleState extends State<_DaleCloudBubble> {
               child: ListView.builder(
                 controller: _scrollCtrl,
                 padding: const EdgeInsets.all(14),
-                itemCount: messages.length,
+                itemCount:
+                    messages.length + (widget.controller.thinking ? 1 : 0),
                 itemBuilder: (context, i) {
+                  if (i >= messages.length) {
+                    return Align(
+                      alignment: Alignment.centerLeft,
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(vertical: 4),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 9,
+                        ),
+                        decoration: BoxDecoration(
+                          color: LGColors.surfaceAlt,
+                          borderRadius: BorderRadius.circular(13),
+                        ),
+                        child: Semantics(
+                          label: 'Dale is typing',
+                          child: Text(
+                            '…',
+                            style: LGText.inter(
+                              size: 13,
+                              color: LGColors.textMuted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    );
+                  }
                   final m = messages[i];
                   return Align(
                     alignment: m.fromUser

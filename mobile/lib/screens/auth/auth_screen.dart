@@ -136,10 +136,27 @@ class _AuthScreenState extends State<AuthScreen> {
     }
   }
 
-  Future<void> _complete(AuthResult auth) async {
+  /// Saves the session, shows a success snackbar, and opens the app once
+  /// the user has had a moment to read it.
+  Future<void> _complete(
+    AuthResult auth, {
+    String message = 'Signed in — welcome back!',
+  }) async {
     await Session.instance.save(auth);
     if (!mounted) return;
     TextInput.finishAutofillContext();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: const Color(0xFF10B981),
+          duration: const Duration(milliseconds: 1800),
+        ),
+      );
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    if (!mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const HomeShell()),
       (_) => false,
@@ -171,7 +188,10 @@ class _AuthScreenState extends State<AuthScreen> {
             );
       if (credential == null || !mounted) return;
       try {
-        await _complete(await _exchange(provider, credential));
+        await _complete(
+          await _exchange(provider, credential),
+          message: 'Signed in with $provider — welcome!',
+        );
       } on ApiException catch (e) {
         if (e.requires2fa) {
           _pendingCredential = credential;
@@ -209,6 +229,7 @@ class _AuthScreenState extends State<AuthScreen> {
                 username: _username.text.trim(),
                 password: _password.text,
               ),
+              message: 'Account created — welcome to LeadGenius!',
             );
           } catch (_) {
             if (!mounted) return;
@@ -670,7 +691,9 @@ class _AuthScreenState extends State<AuthScreen> {
                               ),
                         style: TextButton.styleFrom(foregroundColor: _muted),
                         icon: const Icon(Icons.storefront_outlined, size: 18),
-                        label: const Text('Customer of a business? Open its page'),
+                        label: const Text(
+                          'Customer of a business? Open its page',
+                        ),
                       ),
                     ],
                   ],

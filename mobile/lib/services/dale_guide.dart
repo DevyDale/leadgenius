@@ -1,8 +1,10 @@
-// Dale: the same deterministic, honest product guide as the web dashboard
-// (backend/project/frontend/static/html/receptionist.html's DALE_GUIDES/
-// DALE_FAQ/daleReplyFor) - not a freeform AI chat. It answers "how do I use
-// this" questions about LeadGenius itself from a fixed, reviewed script,
-// matched by screen + keywords. It never claims to have looked at the
+// Dale: the in-app LeadGenius guide, the same as the web dashboard's.
+// Typed questions go to the AI guide (POST /api/receptionist/guide/,
+// backend receptionist/dale_guide.py), which answers only from a curated
+// product guide and cannot see the account's data. Quick replies, and any
+// question the AI can't answer (offline, every provider down), use the
+// fixed, reviewed script below (receptionist.html's DALE_GUIDES/DALE_FAQ/
+// daleReplyFor), matched by screen + keywords, so Dale always replies. It never claims to have looked at the
 // business's own data (that's what the hidden Dale AI insights feature was
 // pulled from exposure over - canned "I've analysed..." responses are
 // dangerous when nothing was actually analysed). If nothing matches, Dale
@@ -27,7 +29,69 @@
 //   knowledge   - KnowledgeScreen (inside Workspace)
 //   performance - PerformanceScreen (inside Workspace)
 //   account     - SettingsScreen (Account tab)
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
+import 'package:http/http.dart' as http;
+
+import 'api_client.dart';
+import 'session.dart';
+
+/// Asks the AI guide. Returns null when it can't answer, so the caller
+/// uses the scripted reply.
+typedef DaleAsk =
+    Future<String?> Function(
+      String message,
+      String screen,
+      List<DaleMessage> history,
+    );
+
+// This app's screen keys mapped to the web dashboard's page ids, which the
+// backend guide uses to know where the user is.
+const Map<String, String> _webPage = {
+  'overview': 'home',
+  'inbox': 'inbox',
+  'leads': 'pipeline',
+  'workspace': 'home',
+  'chatbots': 'chatbot',
+  'knowledge': 'knowledge',
+  'performance': 'performance',
+  'account': 'settings',
+};
+
+Future<String?> askDaleGuide(
+  String message,
+  String screen,
+  List<DaleMessage> history,
+) async {
+  try {
+    final token = await Session.instance.currentToken();
+    if (token == null) return null;
+    final res = await http
+        .post(
+          Uri.parse('${ApiClient.baseUrl}/api/receptionist/guide/'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Token $token',
+          },
+          body: jsonEncode({
+            'message': message,
+            'page': _webPage[screen] ?? 'home',
+            'history': [
+              for (final m in history)
+                {'role': m.fromUser ? 'user' : 'dale', 'text': m.text},
+            ],
+          }),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (res.statusCode != 200) return null;
+    final data = jsonDecode(res.body);
+    final reply = data is Map ? data['reply'] : null;
+    return reply is String && reply.trim().isNotEmpty ? reply.trim() : null;
+  } catch (_) {
+    return null;
+  }
+}
 
 class DaleMessage {
   final bool fromUser;
@@ -54,7 +118,10 @@ class DaleGuide {
     'overview': _DaleScreenGuide(
       welcome:
           "This is Overview - your stats across every business you manage, plus a feed of conversations ranked by urgency so you can see what needs attention first.",
-      quickReplies: ['What counts as a conversation?', 'How is conversion rate calculated?'],
+      quickReplies: [
+        'What counts as a conversation?',
+        'How is conversion rate calculated?',
+      ],
     ),
     'inbox': _DaleScreenGuide(
       welcome:
@@ -64,7 +131,10 @@ class DaleGuide {
     'leads': _DaleScreenGuide(
       welcome:
           "Leads is your pipeline - every lead your chatbot has captured, with its stage (New, Qualified, Booked, Won, Lost) and urgency. Tap one to update its stage or deal value.",
-      quickReplies: ['What does "No contact info" mean?', 'How do I change a lead\'s stage?'],
+      quickReplies: [
+        'What does "No contact info" mean?',
+        'How do I change a lead\'s stage?',
+      ],
     ),
     'workspace': _DaleScreenGuide(
       welcome:
@@ -79,7 +149,11 @@ class DaleGuide {
     'knowledge': _DaleScreenGuide(
       welcome:
           "Knowledge base is what your chatbot actually knows. Learning a website can take up to a minute - you'll see it update live. Knowledge gaps are real questions visitors asked that your site doesn't answer yet.",
-      quickReplies: ['How long does learning take?', "What's a knowledge gap?", 'Why did my crawl fail?'],
+      quickReplies: [
+        'How long does learning take?',
+        "What's a knowledge gap?",
+        'Why did my crawl fail?',
+      ],
     ),
     'performance': _DaleScreenGuide(
       welcome:
@@ -89,12 +163,16 @@ class DaleGuide {
     'account': _DaleScreenGuide(
       welcome:
           "Account covers your password, active sessions, team, push-notification thresholds, and billing. Invite teammates here - they get access to every business in this workspace.",
-      quickReplies: ['How do I invite a teammate?', 'What happens when my trial ends?'],
+      quickReplies: [
+        'How do I invite a teammate?',
+        'What happens when my trial ends?',
+      ],
     ),
   };
 
   static const _DaleScreenGuide _fallback = _DaleScreenGuide(
-    welcome: "Hi, I'm Dale - ask me how anything in LeadGenius works, or pick a quick question below.",
+    welcome:
+        "Hi, I'm Dale - ask me how anything in LeadGenius works, or pick a quick question below.",
     quickReplies: ['What does LeadGenius do?'],
   );
 
@@ -124,11 +202,11 @@ class DaleGuide {
     ),
     _DaleFaqEntry(
       ['escalated', 'escalation'],
-      "A conversation escalates when the chatbot can't confidently answer, or the visitor asks for a human. It stays escalated - no AI replies - until a real person (you, from Inbox) steps in.",
+      "A conversation is handed to your team when the customer asks for a person. The AI stops replying until someone takes over from Inbox. Questions the AI can't answer don't stop the chat: it tells the customer it has passed the question on, and it shows up as a knowledge gap.",
     ),
     _DaleFaqEntry(
       ['invite', 'teammate', 'team member', 'member'],
-      "Account → Team → Invite. They'll get access to every business in this workspace once they accept - there's no per-business permission split yet.",
+      "Account → Team → Invite. Once they accept, what they can see and change depends on the role and access you give them.",
     ),
     _DaleFaqEntry(
       ['trial', 'plan', 'upgrade', 'pricing'],
@@ -148,12 +226,40 @@ class DaleGuide {
     ),
   ];
 
-  static String welcomeFor(String screen) => (_screens[screen] ?? _fallback).welcome;
+  static String welcomeFor(String screen) =>
+      (_screens[screen] ?? _fallback).welcome;
 
-  static List<String> quickRepliesFor(String screen) => (_screens[screen] ?? _fallback).quickReplies;
+  static List<String> quickRepliesFor(String screen) =>
+      (_screens[screen] ?? _fallback).quickReplies;
 
   static String replyFor(String userText, String screen) {
     final lower = userText.toLowerCase();
+    final greetingWords = lower
+        .replaceAll(RegExp(r'[^\w\s]'), ' ')
+        .trim()
+        .split(RegExp(r'\s+'))
+        .toSet();
+    const greetingVocabulary = {
+      'hi',
+      'hii',
+      'hey',
+      'heya',
+      'hello',
+      'hiya',
+      'howdy',
+      'yo',
+      'there',
+      'dale',
+      'good',
+      'morning',
+      'afternoon',
+      'evening',
+      'day',
+    };
+    if (greetingWords.isNotEmpty &&
+        greetingWords.every(greetingVocabulary.contains)) {
+      return "Hi, I'm Dale. I can explain how to use LeadGenius, or help you find the right part of this screen.";
+    }
     for (final entry in _faq) {
       if (entry.keywords.any(lower.contains)) return entry.answer;
     }
@@ -166,7 +272,13 @@ class DaleGuide {
 /// ChangeNotifier, no widget code, wire it into Provider (or just
 /// instantiate it directly) from whatever UI consumes it.
 class DaleController extends ChangeNotifier {
+  DaleController({DaleAsk? ask}) : _ask = ask ?? askDaleGuide;
+
+  final DaleAsk _ask;
   final List<DaleMessage> messages = [];
+
+  /// True while waiting for the AI guide; the UI shows a typing indicator.
+  bool thinking = false;
   final Set<String> _seenScreens = {};
   String currentScreen = 'overview';
 
@@ -178,16 +290,38 @@ class DaleController extends ChangeNotifier {
   void visitScreen(String screen) {
     currentScreen = screen;
     if (_seenScreens.add(screen)) {
-      messages.add(DaleMessage(fromUser: false, text: DaleGuide.welcomeFor(screen)));
+      messages.add(
+        DaleMessage(fromUser: false, text: DaleGuide.welcomeFor(screen)),
+      );
     }
     notifyListeners();
   }
 
-  void send(String text) {
+  /// Quick replies have reviewed answers and stay instant; typed questions
+  /// go to the AI guide, falling back to the scripted reply.
+  Future<void> send(String text) async {
     final trimmed = text.trim();
-    if (trimmed.isEmpty) return;
+    if (trimmed.isEmpty || thinking) return;
+    final history = messages.length > 6
+        ? messages.sublist(messages.length - 6)
+        : List<DaleMessage>.of(messages);
+    final screen = currentScreen;
     messages.add(DaleMessage(fromUser: true, text: trimmed));
-    messages.add(DaleMessage(fromUser: false, text: DaleGuide.replyFor(trimmed, currentScreen)));
+    String? reply;
+    if (quickReplies.contains(trimmed)) {
+      reply = DaleGuide.replyFor(trimmed, screen);
+    } else {
+      thinking = true;
+      notifyListeners();
+      reply = await _ask(trimmed, screen, history);
+      thinking = false;
+    }
+    messages.add(
+      DaleMessage(
+        fromUser: false,
+        text: reply ?? DaleGuide.replyFor(trimmed, screen),
+      ),
+    );
     notifyListeners();
   }
 }
