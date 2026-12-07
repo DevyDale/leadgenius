@@ -1,13 +1,15 @@
 # LeadGenius — Production Readiness Audit
 
-**Date:** 2026-12-06 · **Branch:** `leadgenius-3` · **Audited from:** `550518a` (Phase 6 docs) plus the local fixes listed in §8.
+**Date:** 2026-12-06, updated 2026-12-07 by the release-readiness pass (§9) · **Branch:** `leadgenius-3` · **Audited from:** `550518a` (Phase 6 docs), then the local commits listed in §8 and §9.
 Nothing was pushed or deployed. No production system, paid service or real customer was touched.
 
 Companion documents:
 
 | Document | Purpose |
 |---|---|
-| `docs/PRODUCTION_DEPLOYMENT_GUIDE.md` | How to deploy |
+| `docs/PRODUCTION_DEPLOYMENT_GUIDE.md` | How to deploy, with the reasons |
+| `docs/PRODUCTION_DEPLOYMENT_RUNBOOK.md` | The deployment as a step-by-step checklist (14 sections) |
+| `docs/PRODUCTION_BLOCKERS.md` | What still blocks launch, grouped by who can clear it |
 | `docs/PRODUCTION_LAUNCH_CHECKLIST.md` | What to do before the first paying customer |
 | `docs/EXTERNAL_INTEGRATIONS_STATUS.md` | Every provider: mock-tested or live-tested |
 | `docs/KNOWN_LIMITATIONS.md` | What is incomplete or carried as debt |
@@ -157,6 +159,8 @@ Severity levels:
 - **P2:** medium
 - **P3:** low
 
+The release-readiness brief's classification maps onto these: P0 = **CRITICAL**, P1 = **HIGH**, P2 = **MEDIUM**, P3 = **LOW**, and status Owner = **BLOCKED** (needs credentials, money, permissions or a decision).
+
 Status values:
 - **Fixed:** changed locally, with evidence
 - **Open:** not fixed; the reason is given
@@ -177,14 +181,15 @@ Status values:
 | REL-02 | P1 | Fixed | No visibility of whether the worker and Beat were running |
 | AI-01 | P1 | Fixed | Seen live: the AI said it would "hold that table" without booking. A code-level correction now applies |
 | MOB-01 | P1 | Fixed | The iOS build failed (deployment target 13.0 against a plugin that needs 14.0) |
-| AI-03 | P1 | Owner | Tool-using AI turns depend on one provider (Groq). Rate limits seen live sent every action turn to staff |
+| AI-03 | P1 | Owner | Tool-using AI turns depended on one provider (Groq). Gemini now carries tool calls as the second provider (AI reliability overhaul); production keys on paid tiers are still needed |
 | STO-01 | P1 | Owner | Uploaded and private files are on local disk: lost on redeploy and not shared between machines |
 | DB-01 | P1 | Owner | No backups, point-in-time recovery or restore procedure has been configured or tested |
 | COM-01 | P1 | Owner | No customer channel (email, SMS or Meta) has been live-tested; sign-in codes, resets and notifications depend on one |
-| SEC-12 | P1 | Open | The staff app loads floating CDN versions of Vue, axios and Tailwind with no integrity hashes and no CSP |
+| SEC-12 | P1 | Fixed | The staff app loaded floating CDN versions of Vue, axios and Tailwind with no integrity hashes and no CSP. Now vendored, pinned and served under a CSP (§9) |
+| SEC-13 | P1 | Fixed | Production database connections silently dropped `sslmode=require`: the `OPTIONS` assignment replaced the SSL option (§9) |
 | SEC-06 | P1 | Owner | Uploads are not malware-scanned (ClamAV is built but off) |
 | BILL-02 | P1 | Owner | Stripe is in test mode; the live keys, currency (default AUD) and live end-to-end test are pending |
-| MOB-02 | P1 | Open | Android release uses the debug signing key; release builds default to the emulator URL; tokens are in SharedPreferences |
+| MOB-02 | P1 | Owner | Android release signing now reads `key.properties` and a release build without `API_BASE_URL` refuses to start (§9). The keystore and Apple signing are owner tasks. Tokens: see MOB-03 |
 | SEC-04 | P2 | Fixed | The dev helper pages (`_dev-login.html`, with hard-coded test credentials) were publicly served |
 | CFG-03 | P2 | Fixed | CORS origins were hard-coded, so Flutter web and production origins could not be allowed without a code change |
 | DEP-03 | P2 | Fixed | The `fly.toml` web process had 2 sync workers, so at most 2 requests at a time while AI calls take up to 20 s |
@@ -192,18 +197,24 @@ Status values:
 | REL-01 | P2 | Fixed | Migration 0037 failed with a raw permission error when `btree_gist` could not be created; it now gives a clear instruction |
 | DEP-04 | P2 | Fixed | `render.yaml` and the old `DEPLOYMENT.md` describe an unsafe or outdated deployment; both are now marked as such |
 | OPS-02 | P2 | Owner | No error monitoring (Sentry DSN), uptime checks or alerting are configured |
-| SEC-09 | P2 | Open | The container runs as root |
-| SEC-10 | P2 | Open | HSTS preload and includeSubDomains are on by default; decide once the domain is chosen |
-| SEC-11 | P2 | Open | Staff and customer tokens are in browser localStorage (readable by any injected script; see SEC-12) |
-| PERF-02 | P2 | Open | `priority-queue` returns every conversation with no limit; no database statement timeout |
+| SEC-09 | P2 | Fixed | The container ran as root; it now runs as uid 1000 (§9) |
+| SEC-10 | P2 | Fixed | HSTS preload and includeSubDomains were on by default; they are now off unless set, and the max-age is configurable (§9). The final choice is a business decision |
+| SEC-11 | P2 | Open | Staff and customer tokens are in browser localStorage (readable by any injected script). The CSP now limits where they could be sent |
+| SEC-14 | P2 | Open | The new CSP still allows `'unsafe-inline'` and `'unsafe-eval'` (inline scripts, in-browser Vue templates and Tailwind) |
+| MOB-03 | P2 | Open | Mobile tokens are in SharedPreferences, not secure storage |
+| PERF-02 | P2 | Fixed | `priority-queue` returned every conversation with no limit (now 200 by default, at most 500); a statement timeout is available via `DB_STATEMENT_TIMEOUT_MS` (§9) |
 | RT-01 | P2 | Open | No live push: ASGI is HTTP-only, the kitchen polls every 5 s and the inbox every 25 s |
 | AI-04 | P3 | Open | Seen live: after a real confirmed booking the AI said "the restaurant will confirm it shortly" and gave no reference (it understated) |
+| AI-05 | P2 | Fixed | Retrieval ranked verified knowledge first, but the model was not told which passages were verified or possibly out of date, so it could repeat a stale price as fact (§9) |
 | AI-02 | P3 | Fixed | Seen live: the AI wrote "₦25,000 (UGX)", the Naira sign on a shilling price; the menu tool now supplies `price_text` ("UGX 25,000") |
 | REL-03 | P3 | Fixed | A stored file missing from disk caused 500s on the download routes (now 404) |
 | BILL-03 | P3 | Fixed | Raw Stripe exception text was returned to the browser |
 | SEC-07 | P3 | Open | Local development TLS private keys are committed to Git (localhost certificates, not production) |
-| SEC-08 | P3 | Open | Public `bots/` and `persona/` GETs auto-create a default bot for any business id; business ids are sequential |
-| UX-01 | P3 | Open | No favicon; Google Sign-In needs the production origin registered |
+| SEC-08 | P3 | Fixed | Public `bots/` and `persona/` GETs auto-created a default bot for any business id; anonymous reads now write nothing (§9) |
+| UX-01 | P3 | Fixed | No favicon (added, §9). Registering the production origin with Google Sign-In is an owner task |
+| PERF-03 | P3 | Open | Tailwind compiles styles in the browser (now from a pinned local copy) |
+| DEP-05 | P2 | Fixed | Found during this pass: the vendored files kept `sourceMappingURL` comments to files not vendored, which made `collectstatic`, and so the image build, fail (§9) |
+| OPS-03 | P3 | Open | The local dev image predates `django-redis`, so `check --deploy` cannot run in the dev container (dev only; the release image is correct) |
 
 ### 5.2 Details: fixed findings
 
@@ -336,7 +347,7 @@ Status values:
 - The adapters, signature checks, idempotency, delivery tracking and retries are built and mock-tested. Email was tested end to end against a local Mailgun stand-in.
 - Without a live channel, customers cannot receive sign-in codes; they use their private request link. Password-reset email needs SMTP or a provider too.
 
-**SEC-12 · P1 · Unpinned third-party scripts**
+**SEC-12 · P1 · Unpinned third-party scripts (fixed on 2026-12-07; see §9.2)**
 - **Evidence:**
   - `receptionist.html` loads `cdn.tailwindcss.com` (Tailwind's in-browser compiler, which is not meant for production use), `unpkg.com/vue@3`, `unpkg.com/axios` (no version at all) and dotlottie.
   - `customer.html` and `auth1.html` load Vue and axios from unpkg the same way.
@@ -360,7 +371,7 @@ Status values:
 - Prices are fixed in code (`accounts/pricing.py`).
 - Needs: live keys, a live webhook endpoint and secret, the currency and tax decisions, and one real subscription, cancellation and failed-payment run in live mode.
 
-**MOB-02 · P1 · Mobile release configuration**
+**MOB-02 · P1 · Mobile release configuration (code part fixed on 2026-12-07; see §9.2)**
 - `android/app/build.gradle` signs release builds with the debug key.
 - `ApiClient.baseUrl` falls back to `http://10.0.2.2:8000` (Android emulator) or `http://localhost:8000`, unless the build passes `--dart-define=API_BASE_URL=https://…`.
 - The staff token and customer tokens are in SharedPreferences, not in Keychain or Keystore-backed secure storage.
@@ -369,7 +380,7 @@ Status values:
 **OPS-02 · P2 · No monitoring**
 - Sentry is wired but has no DSN. There is no uptime check, alerting or log retention.
 
-**SEC-09, SEC-10, SEC-11, PERF-02, RT-01, AI-04, SEC-07, SEC-08, UX-01:** See the summary table and `KNOWN_LIMITATIONS.md`.
+**SEC-11, SEC-14, MOB-03, PERF-03, RT-01, AI-04, SEC-07, OPS-03:** See the summary table, §9 and `KNOWN_LIMITATIONS.md`.
 
 ---
 
@@ -608,7 +619,7 @@ Not built (§3). Nothing to audit beyond the scheduled jobs and tool idempotency
 
 ---
 
-## 8. Changes made in this audit (uncommitted)
+## 8. Changes made in the first audit pass (committed as `ffc1999`)
 
 **Backend**
 - `.dockerignore` (new) and `Dockerfile` (build-time `collectstatic`)
@@ -648,3 +659,177 @@ Not built (§3). Nothing to audit beyond the scheduled jobs and tool idempotency
 - Scratch databases and a scratch role were created and dropped.
 - The dev worker and Beat containers were restarted to load the heartbeat.
 - The local audit images: the leaky one was deleted; `leadgenius-audit:fixed` remains, with no secrets in it.
+
+---
+
+## 9. Release-readiness pass (2026-12-07)
+
+A second pass under the "final release readiness and production hardening" brief. Nothing was pushed or deployed. No paid service, live provider or real customer was used. All AI calls in tests are mocked.
+
+### 9.1 Starting state
+
+- The work in progress was reviewed and committed locally in five logical commits before anything else changed:
+  - `ddc9d8e` AI reliability overhaul
+  - `ffc1999` the first audit's production hardening
+  - `9a68955` web workspace
+  - `2fd4ed6` Flutter
+  - `585d466` iOS build configuration
+- The Flutter web dev server on port 5050 and the emulator session were left running throughout.
+
+### 9.2 Findings fixed in this pass
+
+Each entry: problem → evidence → fix → how it was verified.
+
+**SEC-12 · HIGH · Third-party scripts from public CDNs, no CSP**
+- **Problem:** the pages loaded Vue (`vue@3`, floating), axios (no version), Tailwind's in-browser build, dotlottie, Font Awesome and Lottie files from four CDNs, with no integrity hashes and no Content-Security-Policy. A changed or compromised CDN file would run with the staff token in reach.
+- **Fix:**
+  - Pinned copies are served from `frontend/static/vendor/`. The versions, sources, local changes and SHA-256 sums are in its README.
+  - Every HTML page and the customer page shell now send a CSP, `X-Frame-Options: DENY` and `Referrer-Policy: same-origin` (`project/page_security.py`, used by `serve_page` and `page_shell`).
+  - `connect-src 'self'` means a stolen token cannot be posted to another site.
+  - The only external origins left are Google Fonts and Google and Apple sign-in.
+- **Verified:**
+  - `PageSecurityHeadersTestCase` checks the headers and that every page loads scripts only from allowed origins.
+  - A headless-Chrome sweep of 24 workspace pages, the Dale guide and 5 public pages found no page errors and no CSP violations, both in dev and against the production-mode release image.
+  - The Lottie animation renders from the local WebAssembly file.
+- **Remaining:** the CSP needs `'unsafe-inline'` and `'unsafe-eval'` (SEC-14), and Tailwind still compiles in the browser (PERF-03). Both need a front-end build step.
+
+**SEC-13 · HIGH · Production database SSL silently dropped**
+- **Problem:** `settings.py` set `DATABASES['default']['OPTIONS'] = {...}` after `dj_database_url` had put `sslmode=require` there. The assignment replaced it, so production connections did not require TLS.
+- **Evidence:** reproduced inside the image with `DEBUG=False`: `sslmode` was missing from the final options.
+- **Fix:** the options are merged, not replaced. A `sslmode` given in `DATABASE_URL` (e.g. `verify-full`) is kept as given, and `require` is the production default.
+- **Verified:** `DatabaseOptionsTestCase` runs the production settings in a subprocess and checks both cases.
+
+**SEC-09 · MEDIUM · Container ran as root**
+- **Fix:** the `Dockerfile` creates the user `app` (uid 1000), gives it `/app/media` and `/app/private_media`, and switches to it.
+- **Verified:** the release image runs as `uid=1000(app)`; pages, static files and `/ready/` work; the image contains no `.env`.
+
+**SEC-10 · MEDIUM · HSTS subdomains and preload on by default**
+- **Fix:** `SECURE_HSTS_SECONDS` (default one year), `SECURE_HSTS_INCLUDE_SUBDOMAINS` and `SECURE_HSTS_PRELOAD` are read from the environment. The last two default to off, because preload is hard to undo and the domain is not chosen yet.
+- **Verified:** the release image sends `Strict-Transport-Security: max-age=31536000`. `check --deploy` raises only W005 and W021, which are these two deliberate defaults.
+
+**SEC-08 · LOW · Anonymous reads created database rows**
+- **Fix:** `_public_default_persona` returns an unsaved default bot for anonymous `bots/` and `persona/` reads. Members still get the default bot created as before.
+- **Verified:** `PublicBotReadsCreateNothingTests`.
+
+**PERF-02 · MEDIUM · Unbounded priority queue; no statement timeout**
+- **Fix:**
+  - `priority-queue` takes `?limit` (default 200, at most 500, most urgent first).
+  - `DB_STATEMENT_TIMEOUT_MS` sets a PostgreSQL `statement_timeout`. It is off by default so a long migration or report is never cut off unexpectedly.
+- **Verified:** `PriorityQueueLimitTests` and `DatabaseOptionsTestCase`.
+
+**AI-05 · MEDIUM · The model could not see knowledge trust**
+- **Fix:** passages now carry their status in the source label ("verified by the business", "may be out of date", "conflicts with another source"). The receptionist's rules say verified wins, and that a possibly stale detail must be flagged with an offer to have the team confirm.
+- **Verified:** `KnowledgeTrustAndFailureTests` (5 tests):
+  - verified and outdated labels reach the model;
+  - conflicting sources produce the conflict instruction and a conflict flag;
+  - a retrieval failure gives an honest `knowledge_error` reply, notifies the team, does not hand the conversation off, and the next turn recovers;
+  - with the task broker down, the visitor still gets a reply and the message is stored;
+  - the production cache ignores Redis errors.
+
+**DEP-05 · MEDIUM · Image build broken by vendored source-map comments (introduced and fixed in this pass)**
+- **Problem:** axios and dotlottie kept `//# sourceMappingURL=` comments to `.map` files that were not vendored. WhiteNoise's manifest storage failed `collectstatic`, so the image would not build.
+- **Evidence:** found only by building the release image. The dev server does not run `collectstatic`, so the browser sweep had passed.
+- **Fix:** the comments were removed, and the README notes the change and the new SHA-256 sums.
+- **Verified:** the image builds, and the files are served with the right content types.
+
+**MOB-02 (code part) · HIGH**
+- **Fix:**
+  - `android/app/build.gradle.kts` signs release builds with the key described in `android/key.properties` (git-ignored, like `*.jks`). Without it, Gradle warns and falls back to debug signing, so the runbook requires an explicit `apksigner` check.
+  - A release build without `--dart-define=API_BASE_URL` shows a "rebuild with API_BASE_URL" screen instead of calling a developer address.
+  - A Flutter web release defaults to the origin it is served from.
+- **Verified:** `flutter analyze` and `flutter test` pass, and the Android release APK builds.
+
+**UX-01 · LOW:** added `static/favicon.svg`, linked from every page.
+
+### 9.3 Performance (measured, not estimated)
+
+A scratch probe (kept outside the repository) seeded one business through the real APIs: leads captured from chats, half converted to deals. It then timed each list endpoint 5 times through the API client and counted SQL queries.
+
+| Endpoint | Queries at 20 records | Queries at 200 | Median ms at 20 | Median ms at 200 |
+|---|---|---|---|---|
+| `priority-queue/` | 6 | 6 | 3 | 7 |
+| `leads/` | 7 | 7 | 4 | 13 |
+| `deals/` | 6 | 6 | 3 | 5 |
+| `inbox/` | 8 | 8 | 12 | 14 |
+| `customers/` | 8 | 8 | 4 | 5 |
+| `follow-ups/` | 11 | 11 | 4 | 4 |
+| `dashboard/` | 22 | 22 | 9 | 10 |
+| `customer-requests/` | 7 | 7 | 2 | 2 |
+
+- **Query counts are constant**, so there is no N+1 on these lists.
+- The times are in-process (test client, local PostgreSQL in Docker, no network, a single user). They show the server's own cost, **not capacity under load**.
+- No load test was run (there is no staging environment). That remains in `PRODUCTION_BLOCKERS.md` §6.
+
+### 9.4 End-to-end business workflows
+
+`receptionist/test_e2e_workflows.py` chains the public and staff APIs the way a business and its customers use them. AI providers are mocked, and no message leaves the process.
+
+| Scenario | What the test does | Result |
+|---|---|---|
+| A. Onboarding | Register → log in → create a business → onboarding → add an FAQ → indexed by the real job (deterministic test embedder) → go live → the public chat answers from the FAQ. The unverified entry is not labelled as verified | Pass |
+| B. Customer acquisition | A visitor asks for a person → lead captured by the real task → on the team's lead list; another tenant gets 404. A public request form reaches the team's request list | Pass |
+| C. CRM and sales | Lead → deal (same customer) → follow-up created and completed → won → timeline and sales report load | Pass |
+| D. Restaurant | Manual confirmation: the public booking is `PENDING`, `confirmed: false`, and the message says the restaurant *will* confirm. No confirmation notice is sent; the portal shows pending. After staff confirm, it is `CONFIRMED` and a confirmation notification exists | Pass |
+| E. Communication | A staff reply from the inbox appears in the visitor's thread | Pass |
+| F. Human takeover | After takeover, a visitor message makes **no** AI call and gets no AI reply, but is stored; after release, the AI answers again | Pass |
+
+Also covered elsewhere:
+- the AI's unbacked booking claims are corrected in code (AI-01, `test_production_audit`);
+- queued AI channel replies are cancelled on takeover (`test_omnichannel`).
+
+**Not covered:** live email, SMS or Meta delivery, which needs credentials (COM-01).
+
+### 9.5 Changes in this pass
+
+- **Security:**
+  - `project/page_security.py` (new), `project/urls.py` and `receptionist/experience_views.py`: CSP and headers.
+  - `frontend/static/vendor/` (new) and `frontend/static/favicon.svg` (new).
+  - The HTML pages now use the local copies and link the favicon.
+  - `Dockerfile` (non-root).
+  - `project/settings.py`: HSTS from the environment, database options merged, statement timeout.
+  - `.env.example`.
+- **Backend:**
+  - `receptionist/views.py`: priority-queue limit; anonymous bot reads create nothing.
+  - `receptionist/knowledge/context.py` and `receptionist/chatbot.py`: trust labels and the rule that uses them.
+- **Tests:**
+  - `project/tests.py`: page security, database options.
+  - `receptionist/test_production_audit.py`: SEC-08, PERF-02.
+  - `receptionist/test_ai_reliability.py`: knowledge trust and failures.
+  - `receptionist/test_e2e_workflows.py` (new).
+- **Mobile:**
+  - `android/app/build.gradle.kts`: release signing.
+  - `lib/services/api_client.dart` and `lib/main.dart`: release URL guard.
+  - `lib/services/dashboard_api.dart` and `lib/screens/campaigns_screen.dart`: analyzer fixes.
+- **Docs:**
+  - this section and the updated findings table;
+  - `PRODUCTION_DEPLOYMENT_RUNBOOK.md` and `PRODUCTION_BLOCKERS.md` (new);
+  - `KNOWN_LIMITATIONS.md` and the deployment guide brought into line.
+- **Dev data:**
+  - The synthetic probe account and business used for the browser sweep were deleted.
+  - The local image `leadgenius-audit:release` remains; it contains no secrets.
+
+### 9.6 Final verification (2026-12-07)
+
+| Check | Result |
+|---|---|
+| Backend, full PostgreSQL suite (serial) | **1213 tests OK** (1 skipped). That is 1194 before this pass plus 19 new tests |
+| New tests | Page security and database options (`project/tests.py`); SEC-08 and PERF-02 (`test_production_audit`); knowledge trust and failures (5); end-to-end scenarios A–F (6) |
+| Flutter `analyze` | No issues found |
+| Flutter `test` | 122 pass |
+| Android release APK | Builds (debug-signed without `key.properties`, as designed) |
+| Release image | Builds. Runs as uid 1000, no `.env` in the image. Pages, vendored scripts, fonts and WebAssembly are served with the right types. CSP, HSTS, `X-Frame-Options` and `nosniff` are present, and `/ready/` reports database, broker and background ok |
+| `check --deploy` in the release image | Only W005 and W021 (the deliberate HSTS defaults) |
+| Browser sweep, production-mode image | 24 workspace pages, Dale and the public pages: no page errors and no CSP violations. The only failures were Google Fonts refusing a header that the test harness itself added |
+| Not run | A load test, real-device mobile tests, live email/SMS/Meta, a live Stripe payment and a backup restore. These need infrastructure or credentials (`PRODUCTION_BLOCKERS.md`) |
+
+### 9.7 Assessment after this pass
+
+**Ready for staging, and conditionally ready for a controlled pilot.** No CRITICAL code defect is open, and the HIGH code findings found in either pass are fixed. Launch is blocked by items outside the code:
+- file storage (STO-01);
+- backups and a tested restore (DB-01);
+- a live email channel (COM-01);
+- production AI keys on paid tiers (AI-03);
+- Stripe live mode (BILL-02);
+- mobile signing keys (MOB-02).
+
+They are listed by owner in `PRODUCTION_BLOCKERS.md`, and the steps to deploy once they are cleared are in `PRODUCTION_DEPLOYMENT_RUNBOOK.md`.

@@ -33,22 +33,22 @@ Already done locally on 2026-12-06 (no action needed):
 - [ ] ⛔ **Owner:** Choose the billing currency, and decide on tax (Stripe Tax or not). Confirm the prices in `accounts/pricing.py`. [BILL-02]
 - [ ] ⛔ **Owner:** Decide on malware scanning: run ClamAV, or turn uploads off for the pilot. [SEC-06]
 - [ ] ⛔ **Owner:** Choose the first customer channel to connect (Mailgun is recommended) and the account email provider.
-- [ ] **Owner:** Decide on HSTS preload and includeSubDomains for the chosen domain. [SEC-10]
+- [ ] **Owner:** Decide on HSTS preload and includeSubDomains for the chosen domain. Both are off by default; set `SECURE_HSTS_INCLUDE_SUBDOMAINS` / `SECURE_HSTS_PRELOAD` to turn them on. [SEC-10]
 - [ ] **Owner:** Decide on the support address. `DEFAULT_FROM_EMAIL` is currently a Gmail address.
 
 ## 2. Engineering before launch
 - [ ] ⛔ **Eng:** If object storage was chosen, add `django-storages`, a private attachments bucket with proxied downloads, and tests. [STO-01]
-- [ ] ⛔ **Eng:** Pin the web app's scripts: vendor Vue, axios and dotlottie with fixed versions, build the Tailwind CSS, then add a Content-Security-Policy. [SEC-12]
-- [ ] ⛔ **Eng:** Mobile release:
-  - an Android upload key and `signingConfig`
+- [x] **Eng:** Pin the web app's scripts and add a Content-Security-Policy. Done 2026-12-07 (vendored in `frontend/static/vendor/`). Still open, not blocking: a static Tailwind build and a CSP without `'unsafe-inline'`/`'unsafe-eval'`. [SEC-12, SEC-14, PERF-03]
+- [ ] ⛔ **Owner + Eng:** Mobile release. The `signingConfig` that reads `android/key.properties` and the release-URL guard are done (2026-12-07). Still to do:
+  - create the Android upload key and `key.properties`, then check the signature with `apksigner` (runbook §10)
   - Apple signing
   - release builds with `--dart-define=API_BASE_URL=https://<domain>`
-  - move tokens to secure storage
 
   [MOB-02]
-- [ ] **Eng:** Run the container as a non-root user. [SEC-09]
-- [ ] **Eng:** Paginate `priority-queue`, and set a database statement timeout. [PERF-02]
-- [ ] **Eng:** Add a favicon. [UX-01]
+- [ ] **Eng:** Move mobile tokens to secure storage. [MOB-03]
+- [x] **Eng:** Run the container as a non-root user. Done 2026-12-07. [SEC-09]
+- [x] **Eng:** Limit `priority-queue`, and make a database statement timeout available (`DB_STATEMENT_TIMEOUT_MS`). Done 2026-12-07. [PERF-02]
+- [x] **Eng:** Add a favicon. Done 2026-12-07. [UX-01]
 - [ ] **Eng:** Remove the committed localhost TLS keys from the repository. [SEC-07]
 
 ## 3. Accounts and credentials (Owner, with spending approval)

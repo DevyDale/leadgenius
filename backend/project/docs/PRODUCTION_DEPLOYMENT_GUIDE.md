@@ -1,6 +1,6 @@
 # LeadGenius — Production Deployment Guide
 
-**Status (2026-12-06):** This guide has not been executed. No production environment exists yet. The configuration it describes was built and run locally in production mode (`docs/PRODUCTION_READINESS_AUDIT.md` §2).
+**Status (2026-12-07):** This guide has not been executed. For the step-by-step version with checkboxes, use `PRODUCTION_DEPLOYMENT_RUNBOOK.md`; for what still blocks launch, `PRODUCTION_BLOCKERS.md`. No production environment exists yet. The configuration it describes was built and run locally in production mode (`docs/PRODUCTION_READINESS_AUDIT.md` §2).
 
 Anything that costs money or touches a real provider needs the owner's approval first.
 
@@ -74,6 +74,9 @@ Set these as platform secrets. **Never bake them into the image**: the `.dockeri
 | `CHANNEL_ATTACHMENT_ROOT` | The private attachment directory. Must be on persistent storage (§6) |
 | `AI_MODEL_PRICING_JSON`, `AI_EXTRA_MODELS_JSON` | Correct prices, or register a verified model, without a deploy |
 | `RECEPTIONIST_AI_TIMEOUT_SECONDS` | 5 |
+| `DB_STATEMENT_TIMEOUT_MS` | `0` (off). PostgreSQL `statement_timeout` for the process it is set on. Set it for web processes only (e.g. `30000`, in the `web` command rather than as a shared secret), never for migrations or long worker jobs |
+| `SECURE_HSTS_SECONDS` | `31536000` (one year) when `DEBUG` is off |
+| `SECURE_HSTS_INCLUDE_SUBDOMAINS`, `SECURE_HSTS_PRELOAD` | `False`. See §10 |
 
 ---
 
@@ -84,7 +87,7 @@ Set these as platform secrets. **Never bake them into the image**: the `.dockeri
 3. Use the pooler or direct connection string your host recommends:
    - Session pooling works as-is.
    - Transaction pooling also works: server-side cursors are already disabled.
-4. Keep SSL on. The app requires it whenever `DEBUG` is off unless `DATABASE_SSL_REQUIRE=false` is set.
+4. Keep SSL on. The app requires it whenever `DEBUG` is off unless `DATABASE_SSL_REQUIRE=false` is set. A `sslmode=` in `DATABASE_URL` (e.g. `verify-full` with the host's CA) is kept as given.
 
 ---
 
@@ -135,6 +138,8 @@ Choose one option:
 - **Option A: a persistent volume (no code change).** Only practical when the web process **and the worker** share one disk: for example, one VM running the containers with Docker Compose and a mounted directory for `/app/media` and `/app/private_media`. The worker writes inbound channel attachments, so on Fly.io, where a volume attaches to a single machine, Option A cannot serve both processes.
 - **Option B: object storage (code change).** Add `django-storages`, set `STORAGES['default']` to an S3-compatible bucket, and use a second private bucket for attachments with permission-checked proxy or signed downloads. Needed before running more than one web machine.
 
+The container runs as the unprivileged user `app` (uid 1000). A mounted volume for `/app/media` or `/app/private_media` must be writable by uid 1000 (`chown -R 1000:1000` on the host directory).
+
 Until one of these is in place, **uploads are lost on every deploy** (audit STO-01). A file that is missing now returns 404 instead of an error page.
 
 ---
@@ -182,11 +187,7 @@ Until one of these is in place, **uploads are lost on every deploy** (audit STO-
 1. Point your domain at the platform and let it issue the certificate (Fly: `fly certs add app.example.com`).
 2. Set `ALLOWED_HOSTS`, `EXTRA_CSRF_TRUSTED_ORIGINS`, `PUBLIC_SITE_URL` and `PUBLIC_WEBHOOK_BASE_URL` to the domain.
 3. With `DEBUG` off the app redirects to HTTPS. Behind the platform's TLS edge it trusts `X-Forwarded-Proto` (`SECURE_PROXY_SSL_HEADER`); do not expose it without such a proxy.
-4. HSTS is sent for one year with `includeSubDomains` and `preload`. Before production, decide:
-   - whether every subdomain of the domain is HTTPS-only;
-   - whether to submit the domain to the browser preload list (hard to undo).
-
-   If either answer is no, change `SECURE_HSTS_INCLUDE_SUBDOMAINS` or `SECURE_HSTS_PRELOAD` before the first deploy.
+4. HSTS is sent for one year (`SECURE_HSTS_SECONDS`). `includeSubDomains` and `preload` are **off** unless `SECURE_HSTS_INCLUDE_SUBDOMAINS` / `SECURE_HSTS_PRELOAD` are set to `True`. Turn them on only if every subdomain is HTTPS-only and you intend to submit the domain to the browser preload list (hard to undo). `check --deploy` warns (W005, W021) while they are off; that is expected.
 5. Add the origin to the Google OAuth client and, later, to Apple's Services ID.
 6. Customer pages are served at `https://app.example.com/b/<slug>/`. Per-business custom domains are not built.
 

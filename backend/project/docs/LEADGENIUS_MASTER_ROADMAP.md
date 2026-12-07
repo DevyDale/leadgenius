@@ -115,6 +115,16 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 | Flutter | 119 tests pass; `analyze` shows the same 3 infos; the Android release APK builds; the iOS release builds (unsigned) after raising the target to iOS 14 |
 | Production image | Built and run with `DEBUG=False`: no secrets in the image, static files served, dev pages hidden, HTTPS redirect and security headers on |
 
+**Release-readiness pass (2026-12-07):**
+
+| Suite | Result |
+|---|---|
+| Backend (PostgreSQL) | **1213 tests OK** (1 skipped): 1194 after the AI reliability overhaul plus 19 (page security, database options, knowledge trust and failures, end-to-end scenarios A–F) |
+| Flutter | 122 tests pass; `analyze` finds no issues; the Android release APK builds |
+| Release image | Non-root, CSP and HSTS on, vendored libraries served, `/ready/` ok; browser sweep clean |
+
+See `PRODUCTION_READINESS_AUDIT.md` §9, `PRODUCTION_BLOCKERS.md` and `PRODUCTION_DEPLOYMENT_RUNBOOK.md`.
+
 ## 1. What exists
 
 | Area | Implementation | State |

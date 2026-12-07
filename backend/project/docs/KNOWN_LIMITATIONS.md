@@ -40,21 +40,20 @@
 
 | ID | Item |
 |---|---|
-| SEC-12 | Web pages load floating CDN versions of Vue and axios, and Tailwind's in-browser compiler, without integrity hashes; no Content-Security-Policy |
-| SEC-11 | Staff and customer tokens are kept in browser localStorage |
-| SEC-09 | The container runs as root |
-| SEC-10 | HSTS preload and includeSubDomains are on by default |
+| SEC-11 | Staff and customer tokens are kept in browser localStorage. The page CSP (`connect-src 'self'`) limits where a stolen token could be sent |
+| SEC-14 | The page CSP still allows `'unsafe-inline'` and `'unsafe-eval'`: inline scripts, Vue's in-browser template compiler and the Tailwind in-browser build need them |
+| MOB-03 | Mobile tokens are in SharedPreferences, not Keychain/Keystore-backed secure storage |
 | SEC-07 | Localhost development TLS private keys are committed to Git |
-| SEC-08 | Public `bots/` and `persona/` reads auto-create a default bot for any business id; business ids are sequential |
 | — | Staff device tokens have no time-based expiry (revoked by logout or the session list) |
 
 ## 4. Performance and scale debt
 
-- `priority-queue` returns every conversation, unpaginated, and there is no database statement timeout (PERF-02).
+- The database statement timeout is available (`DB_STATEMENT_TIMEOUT_MS`) but off by default (PERF-02).
+- Tailwind compiles styles in the browser from a pinned local copy; a static stylesheet would paint faster (PERF-03).
 - `agents/performance` runs about 90 queries per call (constant, not growing).
 - Embedding search is in-process faiss per business. Move to pgvector or similar before thousands of businesses.
 - `icontains` searches (customers, reservations) have no trigram indexes.
-- No load test has been run. Capacity figures in the audit are planning estimates.
+- No load test has been run. Capacity figures in the audit are planning estimates. Query counts of the main lists are constant from 20 to 200 records (audit §9.3).
 
 ## 5. Code and documentation debt
 
@@ -63,7 +62,8 @@
 - The legacy outbound campaign product (Brevo, Klaviyo, Hunter, NeverBounce).
 - `interaction/consumers.py` (WebSocket) is not mounted.
 - `django_celery_beat` is installed but the default scheduler is used.
-- Single-file web clients: `receptionist.html` is about 8,700 lines and has no build step.
+- Single-file web clients: `receptionist.html` is about 8,700 lines and has no build step. Third-party libraries are vendored and pinned in `frontend/static/vendor/` (upgrade steps in its README).
+- The local dev Docker image predates `django-redis` in `requirements.txt`; rebuild it (`docker compose build`) to run `check --deploy` inside the dev container.
 - 163 stale collectstatic files are tracked in Git. The image now builds its own, but the tracked copies are misleading.
 - Root-level documents from earlier milestones are out of date: `PRODUCTION_SUMMARY.md`, `SYSTEM_READY.md`, `SETUP_COMPLETE.md`, `FRONTEND_COMPLETE.md`, `PHASE_*`. `DEPLOYMENT.md` is marked superseded.
 - Error format is mostly `{"error": …}`, but DRF validation errors return field dictionaries.
