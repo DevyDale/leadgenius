@@ -4,12 +4,43 @@ import 'package:flutter/material.dart';
 
 import 'screens/auth/auth_screen.dart';
 import 'screens/splash_screen.dart';
+import 'services/api_client.dart';
 import 'services/navigation.dart';
 import 'theme.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  if (ApiClient.releaseMisconfigured) {
+    runApp(const _MisconfiguredApp());
+    return;
+  }
   runApp(const LeadGeniusApp());
+}
+
+/// Shown instead of the app by a release build made without
+/// --dart-define=API_BASE_URL, so it can never silently talk to a
+/// development address.
+class _MisconfiguredApp extends StatelessWidget {
+  const _MisconfiguredApp();
+
+  @override
+  Widget build(BuildContext context) {
+    return const MaterialApp(
+      debugShowCheckedModeBanner: false,
+      home: Scaffold(
+        body: Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'This build of LeadGenius was made without a server address. '
+              'Rebuild it with --dart-define=API_BASE_URL=https://your-server.',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 class LeadGeniusApp extends StatefulWidget {

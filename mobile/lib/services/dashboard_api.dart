@@ -1782,7 +1782,7 @@ class DashboardApi {
         'tone': ?tone,
         'languages': ?languages,
         'greeting': ?greeting,
-        if (isDefault != null) 'is_default': isDefault,
+        'is_default': ?isDefault,
       }),
     );
     if (res.statusCode != 200) _throwFor(res, 'Could not update chatbot.');
@@ -1877,7 +1877,7 @@ class DashboardApi {
         'estimated_value': ?estimatedValue,
         if (followUpAt != null) 'follow_up_at': followUpAt.toIso8601String(),
         'notes': ?notes,
-        if (assignedTo != null) 'assigned_to': assignedTo,
+        'assigned_to': ?assignedTo,
         if (clearAssignedTo) 'assigned_to': null,
       }),
     );

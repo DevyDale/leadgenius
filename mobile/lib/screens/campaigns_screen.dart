@@ -381,9 +381,10 @@ class _CampaignDetailScreenState extends State<CampaignDetailScreen> {
                     onPressed: _busy
                         ? null
                         : () async {
+                            final messenger = ScaffoldMessenger.of(context);
                             final n = await OutboundApi.instance.processDueCampaignSends();
                             if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
+                              messenger.showSnackBar(
                                 SnackBar(content: Text('$n message${n == 1 ? '' : 's'} sent.')),
                               );
                               setState(_load);

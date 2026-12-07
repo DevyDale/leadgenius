@@ -5,7 +5,7 @@
 import 'dart:convert';
 import 'dart:io' show Platform;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode;
 import 'package:http/http.dart' as http;
 
 class ApiException implements Exception {
@@ -51,10 +51,20 @@ class ApiClient {
   /// localhost; iOS Simulator/macOS/web share the host's network namespace
   /// directly, so localhost works as-is. A physical device would need the
   /// Mac's real LAN IP instead - see README note near main().
+  static const String _configuredBaseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+  );
+
+  /// A release build must be told its server (production readiness audit
+  /// MOB-02): `--dart-define=API_BASE_URL=https://...`. Without it a phone
+  /// would talk to the emulator or localhost address below. Flutter web
+  /// served from the API's own origin uses that origin.
+  static bool get releaseMisconfigured =>
+      kReleaseMode && _configuredBaseUrl.isEmpty && !kIsWeb;
+
   static String get baseUrl {
-    const configured = String.fromEnvironment('API_BASE_URL');
-    if (configured.isNotEmpty) return configured;
-    if (kIsWeb) return 'http://localhost:8000';
+    if (_configuredBaseUrl.isNotEmpty) return _configuredBaseUrl;
+    if (kIsWeb) return kReleaseMode ? Uri.base.origin : 'http://localhost:8000';
     if (Platform.isAndroid) return 'http://10.0.2.2:8000';
     return 'http://localhost:8000';
   }
