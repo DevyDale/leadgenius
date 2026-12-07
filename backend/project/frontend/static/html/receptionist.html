@@ -65,7 +65,6 @@
       50% { transform: translate(24px, -20px) scale(1.06); }
     }
     .lg-welcome-inner { position: relative; z-index: 2; max-width: 640px; width: 100%; text-align: center; }
-    .lg-welcome-logo { width: 48px; height: 48px; filter: drop-shadow(0 0 24px rgba(6,182,212,0.35)); }
     .lg-welcome-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--cyan); margin-top: 6px; }
     .lg-welcome-title {
       font-family: 'Orbitron', sans-serif; font-weight: 700; font-size: clamp(1.15rem, 2vw, 1.5rem);
@@ -291,6 +290,7 @@
       display: flex; align-items: center; justify-content: center; color: white; font-size: 15px;
     }
     .lg-dale-messages { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.lg-dale-typing{display:inline-flex;gap:4px;align-items:center}.lg-dale-typing span{width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.4;animation:lgDaleDot 1s infinite}.lg-dale-typing span:nth-child(2){animation-delay:.15s}.lg-dale-typing span:nth-child(3){animation-delay:.3s}@keyframes lgDaleDot{0%,100%{opacity:.25}50%{opacity:.9}}
     .lg-dale-messages .lg-bubble { max-width: 88%; }
     .lg-dale-messages .lg-bubble-reply { align-self: flex-start; }
     .lg-dale-messages .lg-bubble-visitor { align-self: flex-end; }
@@ -443,6 +443,22 @@
     .lg-quick-chevron {font-size:12px;color:var(--text-faint);transition:transform 0.2s ease;flex-shrink:0}
     .lg-quick-chevron-open {transform:rotate(180deg);color:var(--accent)}
     .lg-quick-panel {display:flex;flex-direction:column;gap:10px;padding:2px 0 16px;border-bottom:1px solid var(--border)}
+    /* Home action feed: the three actions sit side by side as tiles; an opened
+       panel spans the full width below them (dense flow back-fills the row). */
+    .lg-home-feed .lg-card{padding-top:18px;padding-bottom:18px}
+    .lg-home-feed .lg-card .mb-4{margin-bottom:12px}
+    .lg-page-home > * + *{margin-top:12px!important}
+    .lg-page-home > section.lg-card{padding-top:18px;padding-bottom:18px}
+    .lg-home-feed .lg-home-card-body{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-flow:row dense;gap:12px}
+    .lg-home-feed .lg-home-action{border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px}
+    .lg-home-feed .lg-home-action[aria-expanded="true"]{border-color:var(--accent)}
+    .lg-home-feed .lg-quick-panel{grid-column:1/-1;border-bottom:0;padding-top:4px}
+    .lg-perf-leads .lg-home-leads{display:flex;flex-direction:column}
+    .lg-perf-top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:16px;align-items:stretch}
+    .lg-perf-top .lg-home-stats{grid-template-columns:repeat(2,minmax(0,1fr));align-content:stretch}
+    .lg-perf-top .lg-perf-leads,.lg-perf-top .lg-home-leads{height:100%}
+    @media(max-width:1100px){.lg-perf-top{grid-template-columns:1fr}}
+    @media(max-width:900px){.lg-home-feed .lg-home-card-body{grid-template-columns:1fr}}
     .lg-quick-empty {font-size:12px;color:var(--text-faint);padding:4px 0}
     .lg-quick-item {background:rgba(15,23,42,0.6);border:1px solid var(--border);border-radius:var(--radius);padding:12px}
     @media(max-width:1100px){.lg-home-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.lg-home-columns{grid-template-columns:1fr}}
@@ -462,6 +478,7 @@
     .lg-workspace-header {flex-wrap:wrap;align-items:center;margin-bottom:22px}
     .lg-workspace-actions {flex-wrap:wrap;justify-content:flex-end;max-width:100%}
     .lg-workspace-actions .lg-btn,.lg-workspace-actions .lg-notif-btn {padding:10px 14px;font-size:13px}
+    .lg-workspace-actions .lg-nav-btn-success,.lg-workspace-actions .lg-nav-btn-accent,.lg-workspace-actions .lg-nav-btn-danger {padding:10px 14px;font-size:13px;gap:8px;white-space:nowrap;flex-shrink:0}
     .lg-page-context {display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:22px;color:var(--text-muted);font-size:13px}
     .lg-page .lg-card {padding:22px}
     .lg-section-toolbar {display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}
@@ -500,7 +517,7 @@
       .lg-sidebar nav{flex-direction:row;flex-wrap:wrap;overflow-x:visible;padding-bottom:8px;flex:none}
       .lg-sidebar .lg-nav-link{white-space:nowrap;flex-shrink:0;padding:10px;font-size:12px}
       .lg-sidebar .lg-nav-divider{flex-basis:100%;height:0}
-      .lg-sidebar>div:last-child{flex-direction:row;gap:8px}.lg-sidebar>div:last-child button{flex:1;padding:8px;font-size:12px;justify-content:center}
+      .lg-sidebar-footer{flex-direction:row;gap:8px}.lg-sidebar-footer button{flex:1;padding:8px;font-size:12px;justify-content:center}
       .lg-main{margin-left:0;width:100%;padding:20px 16px}
       .lg-page-install input,.lg-page-install .flex>div{min-width:0!important;max-width:100%}
       .lg-page-settings .lg-card{min-width:0}.lg-settings-nav{max-width:100%}
@@ -642,6 +659,11 @@
 .lg-settings-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px;padding:6px;background:var(--surface);border:1px solid var(--border);border-radius:12px}
 .lg-settings-tabs button{display:flex;align-items:center;justify-content:center;gap:9px;padding:12px 18px;border-radius:8px;font-size:13px;color:var(--text-muted);flex:1;white-space:nowrap}
 .lg-settings-tabs button.selected{background:var(--accent-bg);color:var(--cyan);box-shadow:inset 0 0 0 1px var(--cyan)}
+/* Tabs that split a long page into parts (AI Agents, Business setup, Customer page). */
+.lg-page-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:16px;padding:6px;background:var(--surface);border:1px solid var(--border);border-radius:12px}
+.lg-page-tabs button{display:flex;align-items:center;gap:8px;padding:10px 16px;border-radius:8px;font-size:13px;color:var(--text-muted);white-space:nowrap}
+.lg-page-tabs button:hover{color:var(--text)}
+.lg-page-tabs button.selected{background:var(--accent-bg);color:var(--cyan);box-shadow:inset 0 0 0 1px var(--cyan)}
 .lg-settings-tabs button:hover{color:var(--text)}
 .lg-page-settings .lg-settings-content{padding:0;overflow:hidden}
 .lg-security-sections{display:block}
@@ -657,6 +679,25 @@
 @media(min-width:701px){:root{--sidebar-w:250px}}
 .lg-sidebar .lg-nav-link{white-space:nowrap;text-align:left}
 .lg-sidebar .lg-nav-link i{flex-shrink:0}
+
+/* Desktop sidebar: exactly one screen tall, with every link and the footer
+   buttons visible without scrolling. Spacing scales with the viewport height,
+   so short laptop screens get a tighter list instead of a cut-off one. */
+/* --nav-fit runs from 1 (roomy) to 0 (tightest); fitSidebar() below lowers it
+   only as far as needed for the current screen and the links shown. */
+@media(min-width:701px){
+  .lg-sidebar{--nav-fit:1;height:100vh;height:100dvh;min-height:0;overflow:hidden;padding-top:calc(6px + 14px*var(--nav-fit));padding-bottom:calc(6px + 14px*var(--nav-fit))}
+  .lg-sidebar>div:first-child{margin-bottom:calc(4px + 24px*var(--nav-fit))!important}
+  .lg-sidebar>div:first-child dotlottie-wc{width:calc(22px + 18px*var(--nav-fit))!important;height:calc(22px + 18px*var(--nav-fit))!important}
+  .lg-sidebar nav{min-height:0;gap:calc(4px*var(--nav-fit));overflow-y:auto;scrollbar-width:none}
+  .lg-sidebar nav::-webkit-scrollbar{display:none}
+  .lg-sidebar-footer{flex-shrink:0;gap:calc(4px + 4px*var(--nav-fit));padding-top:calc(4px + 6px*var(--nav-fit))}
+  .lg-sidebar-footer button{padding-top:calc(4px + 6px*var(--nav-fit));padding-bottom:calc(4px + 6px*var(--nav-fit));font-size:calc(12px + 2px*var(--nav-fit))}
+  .lg-sidebar-footer button{transition:background .3s ease,color .3s ease,box-shadow .3s ease,transform .25s ease}
+  .lg-sidebar .lg-nav-link{transition:background .3s ease,color .3s ease,box-shadow .3s ease,transform .25s ease}
+  .lg-sidebar .lg-nav-link{padding-top:calc(2px + 8px*var(--nav-fit));padding-bottom:calc(2px + 8px*var(--nav-fit));font-size:calc(12px + 2px*var(--nav-fit));line-height:1.25;flex-shrink:0}
+  .lg-sidebar .lg-nav-divider{margin:calc(1px + 5px*var(--nav-fit)) 14px!important;padding-top:calc(1px + 5px*var(--nav-fit))!important}
+}
 
 .lg-knowledge-directory .lg-section-toolbar{margin-bottom:24px}
 .lg-kc-chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
@@ -902,9 +943,8 @@
         <button v-if="ws && navShows('channels')" @click="page='channels'" class="lg-nav-link" :class="page==='channels' ? 'active' : ''"><i class="fas fa-plug"></i> Channels</button>
         <button v-if="ws && navShows('customer_page')" @click="page='customer_page'" class="lg-nav-link" :class="page==='customer_page' ? 'active' : ''"><i class="fas fa-store"></i> Customer page</button>
       </nav>
-      <div class="flex flex-col gap-2">
+      <div class="lg-sidebar-footer flex flex-col gap-2">
         <button @click="page='settings'" class="lg-nav-btn-success" :class="page==='settings' ? 'active' : ''"><i class="fas fa-gear"></i> Settings</button>
-        <button @click="logout" class="lg-nav-btn-danger"><i class="fas fa-arrow-right-from-bracket"></i> Log out</button>
         <button @click="page='billing'" class="lg-nav-btn-accent" :class="page==='billing' ? 'active' : ''"><i class="fas fa-credit-card"></i> Billing</button>
       </div>
     </aside>
@@ -925,6 +965,7 @@
             <i v-else class="fas fa-bell"></i>
             Notifications
           </button>
+          <button @click="logout" class="lg-nav-btn-danger"><i class="fas fa-arrow-right-from-bracket"></i> Log out</button>
         </div>
       </div>
 
@@ -1153,16 +1194,6 @@
 
         <!-- ==================== HOME ==================== -->
         <div v-if="page === 'home'" class="space-y-4 lg-page lg-page-home lg-page-fill">
-          <div class="flex items-center justify-between gap-3 flex-wrap">
-            <div><h2 class="lg-h2">All your businesses at a glance</h2><p class="text-sm mt-2" style="color:var(--text-muted)">Combined performance across your businesses · All time</p></div>
-            <span class="lg-badge lg-badge-neutral">{{ overview.live_businesses ?? '—' }} live / {{ businesses.length }} businesses</span>
-          </div>
-          <div class="lg-home-stats">
-            <div class="lg-card"><p class="lg-stat-label">Conversations</p><p class="lg-stat mt-2">{{ overview.total_conversations ?? '—' }}</p><p class="text-xs mt-2" style="color:var(--text-muted)">Customer chats started</p></div>
-            <div class="lg-card"><p class="lg-stat-label">Leads captured</p><p class="lg-stat mt-2">{{ overview.captured_leads ?? '—' }}</p><p class="text-xs mt-2" style="color:var(--text-muted)">Opportunities in your pipeline</p></div>
-            <div class="lg-card"><p class="lg-stat-label">Active opportunities</p><p class="lg-stat mt-2">{{ overview.lead_stages ? activeLeadCount : '—' }}</p><p class="text-xs mt-2" style="color:var(--text-muted)">New through booked</p></div>
-            <div class="lg-card"><p class="lg-stat-label">Customers won</p><p class="lg-stat mt-2">{{ overview.lead_stages ? (overview.lead_stages.WON || 0) : '—' }}</p><p class="text-xs mt-2" style="color:var(--text-muted)">Leads marked as won</p></div>
-          </div>
           <section v-if="currentBusiness && (dbWidgets.length || dbLoading)" class="lg-card" aria-labelledby="lg-ws-today">
             <div class="lg-section-toolbar"><div><h3 id="lg-ws-today" class="lg-h2">{{ currentBusiness.name }} today</h3>
               <p class="text-sm mt-2" style="color:var(--text-muted)">From your real conversations and leads<span v-if="ws?.scope?.restricted"> · only your locations and departments</span>.</p></div></div>
@@ -1175,18 +1206,7 @@
               </button>
             </div>
           </section>
-          <div class="lg-home-columns">
-            <section class="lg-card">
-              <h3 class="lg-h2">Where your leads stand</h3><p class="text-sm mt-2" style="color:var(--text-muted)">See which opportunities are moving towards a sale.</p>
-              <div class="lg-home-card-body">
-                <div v-if="overview.lead_stages" class="lg-home-chart">
-                  <div class="lg-home-donut" :style="{background: leadDonutBackground}" role="img" :aria-label="leadChartLabel"><div class="lg-home-donut-centre"><strong class="lg-stat">{{ overview.captured_leads || 0 }}</strong><span class="text-xs">Total leads</span></div></div>
-                  <div class="lg-home-legend"><div v-for="stage in homeLeadStages" :key="stage.key" class="lg-home-legend-row" :style="{opacity: stageShade(stage.percent)}"><span class="lg-home-dot" :style="{background:stage.color}"></span><span>{{ stage.label }}</span><strong>{{ stage.count }}</strong><span style="color:var(--text-muted)">{{ stage.percent }}%</span></div></div>
-                </div>
-                <p v-else class="text-sm mt-4" role="status">Loading your pipeline…</p>
-                <p v-if="overview.lead_stages && !overview.captured_leads" class="text-sm" style="color:var(--text-muted)">Your first captured lead will appear here. No leads yet.</p>
-              </div>
-            </section>
+          <div class="lg-home-feed">
             <section class="lg-card">
               <h3 class="lg-h2">Across your businesses</h3><p class="text-sm mt-2 mb-4" style="color:var(--text-muted)">Your action feed — ranked by urgency, actionable right here.</p>
               <p v-if="quickActionsError" role="alert" class="text-xs mb-2" style="color:var(--danger)">{{ quickActionsError }}</p>
@@ -1240,11 +1260,34 @@
             </section>
           </div>
 
-
         </div>
 
         <div v-if="page === 'performance'" class="space-y-5 lg-page lg-page-performance">
-          <div class="lg-section-toolbar"><p class="text-sm" style="color:var(--text-muted)">All businesses · All time</p><button class="lg-btn lg-btn-secondary" @click="loadOverview">Refresh data <i class="fas fa-rotate"></i></button></div>
+          <div class="flex items-center justify-between gap-3 flex-wrap">
+            <div><h2 class="lg-h2">All your businesses at a glance</h2><p class="text-sm mt-2" style="color:var(--text-muted)">Combined performance across your businesses · All time</p></div>
+            <div class="flex items-center gap-3"><span class="lg-badge lg-badge-neutral">{{ overview.live_businesses ?? '—' }} live / {{ businesses.length }} businesses</span><button class="lg-btn lg-btn-secondary" @click="loadOverview">Refresh data <i class="fas fa-rotate"></i></button></div>
+          </div>
+          <div class="lg-perf-top">
+          <div class="lg-home-stats">
+            <div class="lg-card"><p class="lg-stat-label">Conversations</p><p class="lg-stat mt-2">{{ overview.total_conversations ?? '—' }}</p><p class="text-xs mt-2" style="color:var(--text-muted)">Customer chats started</p></div>
+            <div class="lg-card"><p class="lg-stat-label">Leads captured</p><p class="lg-stat mt-2">{{ overview.captured_leads ?? '—' }}</p><p class="text-xs mt-2" style="color:var(--text-muted)">Opportunities in your pipeline</p></div>
+            <div class="lg-card"><p class="lg-stat-label">Active opportunities</p><p class="lg-stat mt-2">{{ overview.lead_stages ? activeLeadCount : '—' }}</p><p class="text-xs mt-2" style="color:var(--text-muted)">New through booked</p></div>
+            <div class="lg-card"><p class="lg-stat-label">Customers won</p><p class="lg-stat mt-2">{{ overview.lead_stages ? (overview.lead_stages.WON || 0) : '—' }}</p><p class="text-xs mt-2" style="color:var(--text-muted)">Leads marked as won</p></div>
+          </div>
+          <div class="lg-perf-leads">
+            <section class="lg-card lg-home-leads">
+              <h3 class="lg-h2">Where your leads stand</h3><p class="text-sm mt-2" style="color:var(--text-muted)">See which opportunities are moving towards a sale.</p>
+              <div class="lg-home-card-body">
+                <div v-if="overview.lead_stages" class="lg-home-chart">
+                  <div class="lg-home-donut" :style="{background: leadDonutBackground}" role="img" :aria-label="leadChartLabel"><div class="lg-home-donut-centre"><strong class="lg-stat">{{ overview.captured_leads || 0 }}</strong><span class="text-xs">Total leads</span></div></div>
+                  <div class="lg-home-legend"><div v-for="stage in homeLeadStages" :key="stage.key" class="lg-home-legend-row" :style="{opacity: stageShade(stage.percent)}"><span class="lg-home-dot" :style="{background:stage.color}"></span><span>{{ stage.label }}</span><strong>{{ stage.count }}</strong><span style="color:var(--text-muted)">{{ stage.percent }}%</span></div></div>
+                </div>
+                <p v-else class="text-sm mt-4" role="status">Loading your pipeline…</p>
+                <p v-if="overview.lead_stages && !overview.captured_leads" class="text-sm" style="color:var(--text-muted)">Your first captured lead will appear here. No leads yet.</p>
+              </div>
+            </section>
+          </div>
+          </div>
           <section class="lg-card">
             <div class="lg-section-toolbar"><h3 class="lg-h2">Business performance</h3><input v-model="overviewSearch" class="lg-input" style="max-width:280px" placeholder="Find a business…" aria-label="Find a business in the overview"></div><p class="text-sm mt-2 mb-4" style="color:var(--text-muted)">Businesses needing replies or follow-ups appear first.</p>
             <p v-if="overviewError" role="alert">{{ overviewError }}</p>
@@ -1457,7 +1500,12 @@
           </section>
 
           <template v-if="agData">
-            <section v-for="a in agData.agents" :key="a.id" class="lg-card lg-ag-card" :class="{'is-off': !a.enabled}">
+            <div class="lg-page-tabs" role="tablist" aria-label="AI team sections">
+              <button v-for="a in agData.agents" :key="'tab-' + a.id" type="button" role="tab" :aria-selected="agActiveTab() === a.id" :class="{selected: agActiveTab() === a.id}" @click="agTab = a.id"><span>{{ a.name.replace(/^AI /, '') }}</span><span v-if="!a.enabled" class="lg-badge lg-badge-neutral">off</span></button>
+              <button v-if="agStaffAgents.length" type="button" role="tab" :aria-selected="agActiveTab() === 'team'" :class="{selected: agActiveTab() === 'team'}" @click="agTab = 'team'"><i class="fas fa-comments"></i> Ask your team</button>
+              <button v-if="agData.can_manage" type="button" role="tab" :aria-selected="agActiveTab() === 'activity'" :class="{selected: agActiveTab() === 'activity'}" @click="agTab = 'activity'"><i class="fas fa-clock-rotate-left"></i> Activity</button>
+            </div>
+            <section v-for="a in agData.agents" v-show="agActiveTab() === a.id" :key="a.id" class="lg-card lg-ag-card" :class="{'is-off': !a.enabled}">
               <div class="lg-ag-head">
                 <div class="min-w-0">
                   <h3 class="lg-h2">{{ a.name }}</h3>
@@ -1527,7 +1575,7 @@
               </details>
             </section>
 
-            <section class="lg-card" v-if="agStaffAgents.length">
+            <section class="lg-card" v-if="agStaffAgents.length" v-show="agActiveTab() === 'team'">
               <h3 class="lg-h2"><i class="fas fa-comments"></i> Ask your team agents</h3>
               <p class="text-sm mt-2" style="color:var(--text-muted)">Ask about your leads, conversations and follow-ups. Answers come from your records; anything the agent wants to change waits for approval.</p>
               <div class="lg-ag-toolbar mt-3">
@@ -1549,7 +1597,7 @@
               </form>
             </section>
 
-            <section class="lg-card" v-if="agData.can_manage">
+            <section class="lg-card" v-if="agData.can_manage" v-show="agActiveTab() === 'activity'">
               <div class="lg-section-toolbar">
                 <div><h3 class="lg-h2"><i class="fas fa-clock-rotate-left"></i> Agent activity</h3>
                   <p class="text-sm mt-2" style="color:var(--text-muted)">What each agent did, why it was chosen and how it went. Only decisions are recorded, never the messages or the AI’s reasoning.</p></div>
@@ -1574,7 +1622,14 @@
                   <div v-if="agObs.tools.length"><h4 class="lg-ai-title">Actions</h4><div v-for="t in agObs.tools" :key="t.tool + t.status" class="lg-ai-brow"><span>{{ agToolName(t.tool) }} <span class="lg-badge" :class="actStatusBadge(t.status)">{{ actStatusLabel(t.status) }}</span></span><span>{{ t.count }}</span></div></div>
                   <div v-if="agObs.handovers.length"><h4 class="lg-ai-title">Handovers</h4><div v-for="h in agObs.handovers" :key="h.from_agent + h.to_agent + h.reason" class="lg-ai-brow"><span>{{ agName(h.from_agent) }} → {{ agName(h.to_agent) }} · {{ agReason(h.reason) }}</span><span>{{ h.count }}</span></div></div>
                   <div v-if="agObs.flags.length"><h4 class="lg-ai-title">Worth checking</h4><div v-for="f in agObs.flags" :key="f.flag" class="lg-ai-brow"><span>{{ agFlag(f.flag) }}</span><span>{{ f.count }}</span></div></div>
+                  <div v-if="agObs.latency && agObs.latency.sample"><h4 class="lg-ai-title">Reply speed</h4>
+                    <div v-if="agObs.latency.ai_turns.count" class="lg-ai-brow" title="Half of AI answers were faster than the first figure; 95 in 100 were faster than the second."><span>AI answers ({{ agObs.latency.ai_turns.count }})</span><span>{{ agSecs(agObs.latency.ai_turns.p50_ms) }} typical · {{ agSecs(agObs.latency.ai_turns.p95_ms) }} slowest 5%</span></div>
+                    <div v-if="agObs.latency.instant_replies.count" class="lg-ai-brow"><span>Instant replies ({{ agObs.latency.instant_replies.count }})</span><span>{{ agSecs(agObs.latency.instant_replies.p95_ms) }} or less</span></div>
+                    <div v-for="(ms, stage) in agObs.latency.avg_stage_ms" :key="stage" class="lg-ai-brow"><span>Average time {{ {retrieval: 'searching your information', ai: 'waiting for the AI', tools: 'taking actions'}[stage] || stage }}</span><span>{{ agSecs(ms) }}</span></div>
+                  </div>
                   <div v-if="agObs.usage"><h4 class="lg-ai-title">AI usage</h4>
+                    <div v-if="agObs.usage.availability_pct !== null && agObs.usage.availability_pct !== undefined" class="lg-ai-brow"><span>Answered by an AI provider</span><span>{{ agObs.usage.availability_pct }}%<template v-if="agObs.usage.fallback_answers"> · {{ agObs.usage.fallback_answers }} by a backup</template></span></div>
+                    <div v-if="agObs.usage.failures_by_cause && agObs.usage.failures_by_cause.length" class="lg-ai-brow"><span>Failed attempts by cause</span><span>{{ agObs.usage.failures_by_cause.map(f => agFailureCause(f.cause) + ' ' + f.count).join(' · ') }}</span></div>
                     <div class="lg-ai-brow"><span>Requests</span><span>{{ agObs.usage.requests }}<template v-if="agObs.usage.failed_attempts"> ({{ agObs.usage.failed_attempts }} failed attempts)</template></span></div>
                     <div class="lg-ai-brow"><span>Tokens</span><span>{{ agObs.usage.total_tokens.toLocaleString() }}</span></div>
                     <div class="lg-ai-brow"><span>Estimated cost</span><span><template v-if="agObs.usage.estimated_cost.length">{{ agObs.usage.estimated_cost.map(c => c.currency + ' ' + c.amount).join(' + ') }}</template><template v-else>Not available</template></span></div>
@@ -1602,7 +1657,7 @@
                 </div>
               </div>
             </section>
-            <p v-if="agPerf" class="text-xs" style="color:var(--text-muted)">How we count: “resolved by AI” means {{ agPerf.definitions.resolved.charAt(0).toLowerCase() + agPerf.definitions.resolved.slice(1) }} An answered conversation that later went to your team counts as answered, not resolved. Figures cover the last {{ agPerf.days }} days.</p>
+            <p v-if="agPerf" v-show="agActiveTab() === 'activity'" class="text-xs" style="color:var(--text-muted)">How we count: “resolved by AI” means {{ agPerf.definitions.resolved.charAt(0).toLowerCase() + agPerf.definitions.resolved.slice(1) }} An answered conversation that later went to your team counts as answered, not resolved. Figures cover the last {{ agPerf.days }} days.</p>
           </template>
         </div>
 
@@ -2121,9 +2176,10 @@
           </section>
 
           <!-- page & branding -->
-          <section v-if="cxSettings && cxTab === 'page'" class="lg-card">
-            <form @submit.prevent="cxSave()">
+          <section v-if="cxSettings && cxFormTabs.includes(cxTab)" class="lg-card">
+            <form ref="cxPageForm" @submit.prevent="cxSave()">
               <fieldset :disabled="!cxSettings.can_manage || cxBusy" style="border:0;padding:0;margin:0">
+              <div v-show="cxTab === 'page'" data-cx-tab="page">
               <h4 class="lg-h3">Publishing</h4>
               <label class="lg-cx-check mt-2"><input type="checkbox" v-model="cxForm.published"> <span>Published: anyone with the address can see this page</span></label>
               <div class="lg-cx-grid mt-2">
@@ -2138,7 +2194,9 @@
                   <small v-if="cxFieldErrors[f[0]]" class="lg-field-error">{{ cxFieldErrors[f[0]] }}</small>
                 </div>
               </div>
-              <h4 class="lg-h3 mt-4">Branding</h4>
+              </div>
+              <div v-show="cxTab === 'branding'" data-cx-tab="branding">
+              <h4 class="lg-h3">Branding</h4>
               <div class="lg-cx-grid mt-2">
                 <div><label class="lg-label" for="cx-primary">Main colour</label><div class="lg-cu-inline"><input type="color" v-model="cxForm.primary_color" aria-label="Pick main colour"><input id="cx-primary" v-model="cxForm.primary_color" class="lg-input" maxlength="7"></div><small v-if="cxFieldErrors.primary_color" class="lg-field-error">{{ cxFieldErrors.primary_color }}</small></div>
                 <div><label class="lg-label" for="cx-secondary">Second colour</label><div class="lg-cu-inline"><input type="color" v-model="cxForm.secondary_color" aria-label="Pick second colour"><input id="cx-secondary" v-model="cxForm.secondary_color" class="lg-input" maxlength="7"></div><small v-if="cxFieldErrors.secondary_color" class="lg-field-error">{{ cxFieldErrors.secondary_color }}</small></div>
@@ -2160,7 +2218,9 @@
               <div class="lg-cx-grid mt-2">
                 <div v-for="k in cxSocials" :key="k"><label class="lg-label" :for="'cx-so-' + k">{{ k[0].toUpperCase() + k.slice(1) }}</label><input :id="'cx-so-' + k" v-model="cxForm.social_links[k]" class="lg-input" placeholder="https://" autocomplete="off"><small v-if="cxFieldErrors['social_links.' + k]" class="lg-field-error">{{ cxFieldErrors['social_links.' + k] }}</small></div>
               </div>
-              <h4 class="lg-h3 mt-4">What customers can do</h4>
+              </div>
+              <div v-show="cxTab === 'customers'" data-cx-tab="customers">
+              <h4 class="lg-h3">What customers can do</h4>
               <div class="lg-cx-grid mt-2">
                 <label v-for="f in cxFlags" :key="f[0]" class="lg-cx-check"><input type="checkbox" v-model="cxForm[f[0]]"> <span>{{ f[1] }}<small class="block text-xs" style="color:var(--text-muted)">{{ f[2] }}</small></span></label>
               </div>
@@ -2175,7 +2235,8 @@
                 <div><label class="lg-label" for="cx-cats">Enquiry topics (one per line)</label><textarea id="cx-cats" v-model="cxCategories" class="lg-input" rows="3"></textarea><small v-if="cxFieldErrors.enquiry_categories" class="lg-field-error">{{ cxFieldErrors.enquiry_categories }}</small></div>
                 <div><label class="lg-label" for="cx-ack">Extra line in the acknowledgement</label><textarea id="cx-ack" v-model="cxForm.acknowledgement_note" class="lg-input" rows="3" placeholder="For example: We usually reply within one working day."></textarea><small v-if="cxFieldErrors.acknowledgement_note" class="lg-field-error">{{ cxFieldErrors.acknowledgement_note }}</small></div>
               </div>
-              <div class="lg-cu-form-actions mt-4"><button class="lg-btn lg-btn-primary" :disabled="cxBusy"><i class="fas fa-floppy-disk"></i> Save</button></div>
+              </div>
+              <div class="lg-cu-form-actions mt-4" style="align-items:center"><button class="lg-btn lg-btn-primary" :disabled="cxBusy"><i class="fas fa-floppy-disk"></i> Save</button><small class="text-xs" style="color:var(--text-muted)">Saves the Page &amp; details, Branding &amp; links and Customer options tabs together.</small></div>
               </fieldset>
             </form>
           </section>
@@ -3108,7 +3169,10 @@
           <p v-if="!currentBusiness" class="lg-card text-sm">Add a business first.</p>
           <p v-else-if="suLoading && !suData" class="text-sm" style="color:var(--text-muted)">Loading your business setup…</p>
           <p v-if="suMessage" class="text-sm" role="status" :style="suError ? 'color:var(--danger)' : 'color:var(--success)'">{{ suMessage }}</p>
-          <section v-if="obData" class="lg-card" aria-labelledby="lg-ob-title">
+          <div v-if="obData || suData" class="lg-page-tabs" role="tablist" aria-label="Business setup sections">
+            <button v-for="t in suTabs()" :key="t.id" type="button" role="tab" :aria-selected="suActiveTab() === t.id" :class="{selected: suActiveTab() === t.id}" @click="suTab = t.id"><i :class="t.icon"></i> {{ t.label }}</button>
+          </div>
+          <section v-if="obData" v-show="suActiveTab() === 'workspace'" class="lg-card" aria-labelledby="lg-ob-title">
             <div class="lg-section-toolbar"><div><h3 id="lg-ob-title" class="lg-h2"><i class="fas fa-route"></i> Set up your workspace</h3>
               <p class="text-sm mt-2" style="color:var(--text-muted)">A few questions so LeadGenius only switches on what you need. You can change these at any time.</p></div>
               <span class="lg-badge" :class="obData.completed ? 'lg-badge-success' : 'lg-badge-accent'">{{ obData.done }} of {{ obData.total }} answered</span></div>
@@ -3118,7 +3182,7 @@
                 <select id="ob-team" class="lg-select" v-model="obAnswers.team_size" :disabled="!obData.can_manage"><option value="">Choose…</option><option v-for="t in obData.team_sizes" :key="t.id" :value="t.id">{{ t.label }}</option></select></div>
               <div><label class="lg-label" for="ob-premises">Do customers visit you?</label>
                 <select id="ob-premises" class="lg-select" v-model="obAnswers.premises" :disabled="!obData.can_manage"><option value="">Choose…</option><option value="yes">Yes — we have premises</option><option value="no">No — we work online or go to customers</option></select>
-                <p v-if="obAnswers.premises === 'yes' && !obData.primary_location" class="text-xs mt-1" style="color:var(--text-muted)">Add your address under Location below.</p></div>
+                <p v-if="obAnswers.premises === 'yes' && !obData.primary_location" class="text-xs mt-1" style="color:var(--text-muted)">Add your address under Location in <button type="button" class="lg-link-btn" @click="suTab = 'details'">Business details</button>.</p></div>
             </div>
             <h4 class="lg-ai-title mt-4">What should LeadGenius do for you?</h4>
             <div class="lg-su-choices mt-2">
@@ -3132,7 +3196,7 @@
             <div v-if="obData.can_manage" class="mt-4"><button class="lg-btn lg-btn-primary" :disabled="obBusy" @click="saveOnboarding()">{{ obBusy ? 'Saving…' : 'Save answers' }}</button></div>
           </section>
           <template v-if="suData">
-            <section class="lg-card">
+            <section class="lg-card" v-show="suActiveTab() === 'overview'">
               <div class="lg-section-toolbar">
                 <div><h3 class="lg-h2"><i class="fas fa-store"></i> {{ currentBusiness?.name }} · {{ suData.template.name }}</h3>
                   <p class="text-sm mt-2" style="color:var(--text-muted)">{{ suTemplateDescription }}</p></div>
@@ -3154,7 +3218,7 @@
               <p v-if="suData.planned_industries.length" class="text-xs mt-3" style="color:var(--text-muted)">Coming later: {{ suData.planned_industries.map(i => i.name).join(', ') }}.</p>
             </section>
 
-            <section class="lg-card">
+            <section class="lg-card" v-show="suActiveTab() === 'details'">
               <h3 class="lg-h2">About your business</h3>
               <p class="text-sm mt-2" style="color:var(--text-muted)">Your receptionist uses these answers. Saving adds them to your Knowledge Centre as verified information.</p>
               <div class="lg-kc-grid mt-3">
@@ -3192,7 +3256,7 @@
               <div v-if="suData.can_manage" class="mt-4"><button class="lg-btn lg-btn-primary" :disabled="suBusy" @click="suSave()">{{ suBusy ? 'Saving…' : 'Save business details' }}</button></div>
             </section>
 
-            <section class="lg-card">
+            <section class="lg-card" v-show="suActiveTab() === 'knowledge'">
               <h3 class="lg-h2">What your receptionist should know</h3>
               <p class="text-sm mt-2" style="color:var(--text-muted)">Add these in the Knowledge Centre. Essential ones are what customers ask most.</p>
               <div v-for="c in suData.template.knowledge_categories" :key="c.id" class="lg-kc-row">
@@ -3201,7 +3265,7 @@
               </div>
             </section>
 
-            <section class="lg-card">
+            <section class="lg-card" v-show="suActiveTab() === 'features'">
               <h3 class="lg-h2">What LeadGenius does for a {{ suData.template.name.toLowerCase() }}</h3>
               <p class="text-sm mt-2" style="color:var(--text-muted)">An honest view of what works today and what is still to come.</p>
               <div v-for="m in suData.template.modules" :key="m.id" class="lg-kc-row">
@@ -4546,7 +4610,6 @@
         <div class="lg-welcome-orb lg-welcome-orb-1"></div>
         <div class="lg-welcome-orb lg-welcome-orb-2"></div>
         <div class="lg-welcome-inner">
-          <dotlottie-wc src="https://lottie.host/e9708fb4-6571-4c87-bdc0-6a77971defe5/cXKtlzOZSU.lottie" autoplay loop class="lg-welcome-logo"></dotlottie-wc>
           <p class="lg-welcome-eyebrow">Welcome to LeadGenius</p>
           <h2 class="lg-welcome-title">Let's build your first AI receptionist</h2>
           <p class="lg-welcome-sub">Paste your website's URL and LeadGenius crawls it, builds a knowledge base, and gives you a chatbot ready to capture leads — usually in under a minute.</p>
@@ -4598,13 +4661,14 @@
       </div>
       <div class="lg-dale-messages" ref="daleMessages">
         <div v-for="(m, i) in daleConversation" :key="i" class="lg-bubble" :class="m.role === 'user' ? 'lg-bubble-visitor' : 'lg-bubble-reply'">{{ m.text }}</div>
+        <div v-if="daleThinking" class="lg-bubble lg-bubble-reply lg-dale-typing" role="status" aria-label="Dale is typing"><span></span><span></span><span></span></div>
       </div>
       <div v-if="daleQuickReplies.length" class="lg-dale-quick-replies">
         <button v-for="q in daleQuickReplies" :key="q" @click="sendDaleMessage(q)" class="lg-btn lg-btn-secondary" style="padding: 7px 12px; font-size: 12px;">{{ q }}</button>
       </div>
       <form class="lg-dale-input-row" @submit.prevent="sendDaleMessage(daleInput)">
         <input v-model="daleInput" class="lg-input" placeholder="Ask Dale anything about LeadGenius…" aria-label="Message Dale">
-        <button type="submit" class="lg-btn lg-btn-primary" :disabled="!daleInput.trim()" aria-label="Send"><i class="fas fa-paper-plane"></i></button>
+        <button type="submit" class="lg-btn lg-btn-primary" :disabled="!daleInput.trim() || daleThinking" aria-label="Send"><i class="fas fa-paper-plane"></i></button>
       </form>
     </div>
   </div>
@@ -4695,12 +4759,60 @@
       quickReplies: ['How do I install the widget?', 'Do I need to be a developer?'],
     },
     settings: {
-      welcome: "Settings covers your account, team members, and security. Invite teammates here - they'll get access to every business under this workspace.",
+      welcome: "Settings covers your account, team members, and security. Invite teammates here and choose what each one can access.",
       quickReplies: ['How do I invite a teammate?'],
     },
     billing: {
       welcome: "Billing shows your current plan and usage. You can see what each tier includes here before switching.",
       quickReplies: ['What happens when my trial ends?'],
+    },
+    inbox: {
+      welcome: "The Inbox holds every customer conversation from your website chat and any channels you've connected. Open one to read it, assign it to a teammate, or take over from the AI and reply yourself.",
+      quickReplies: ['How do I take over from the AI?', 'Why isn\'t a message sending?'],
+    },
+    customers: {
+      welcome: "Customers keeps one profile per person, built from their conversations and what your team records - their contact details, history and notes in one place.",
+      quickReplies: ['Where do customer profiles come from?'],
+    },
+    sales: {
+      welcome: "Sales tracks deals - opportunities with a customer. A deal's value is your estimate until you mark it won.",
+      quickReplies: ['How do I mark a deal as won?'],
+    },
+    follow_ups: {
+      welcome: "Follow-ups are the calls, emails and tasks your team owes customers. Overdue ones are flagged in the sidebar. Completing a follow-up never closes a deal by itself.",
+      quickReplies: ['Do follow-ups close deals?'],
+    },
+    customer_requests: {
+      welcome: "Customer requests collects enquiries, bookings and service requests sent from your customer page or taken by the AI receptionist, so nothing gets lost.",
+      quickReplies: ['Where do customer requests come from?'],
+    },
+    requests: {
+      welcome: "Requests lists what customers asked for through your receptionist, with the time they wanted and how to reach them, so your team can confirm each one.",
+      quickReplies: ['Where do customer requests come from?'],
+    },
+    restaurant: {
+      welcome: "Restaurant is your front of house: reservations, walk-ins, the waitlist and the floor. Availability comes from your service periods, tables and existing bookings, and a table is never double-booked.",
+      quickReplies: ['Can a table be double-booked?', 'How do customers pay?'],
+    },
+    orders: {
+      welcome: "Orders & kitchen shows orders as they move through the kitchen. Totals are calculated from your menu. There's no online payment - record payments you take at the restaurant.",
+      quickReplies: ['How do customers pay?', 'How often does the kitchen screen update?'],
+    },
+    agents: {
+      welcome: "AI Agents is your AI team. The receptionist talks to every customer, and a specialist can take over in the same chat when someone is ready to buy or reports a problem. Customers only ever see your business.",
+      quickReplies: ['What does the AI do when it can\'t answer?'],
+    },
+    setup: {
+      welcome: "Business setup asks a few questions about your business so LeadGenius only switches on the features you need. You can change your answers at any time.",
+      quickReplies: ['Can I change my answers later?'],
+    },
+    channels: {
+      welcome: "Channels connects your own email, SMS, WhatsApp, Instagram or Messenger accounts so customers can reach you there. A channel only shows as working after a real message has been received and sent on it.",
+      quickReplies: ['Why isn\'t a message sending?', 'Which channels can I connect?'],
+    },
+    customer_page: {
+      welcome: "Customer page is a public page where customers see what you offer, send enquiries and requests, and follow up on them. Nothing is public until you publish it, and only items you mark public are shown.",
+      quickReplies: ['When does my page go public?'],
     },
     default: {
       welcome: "Hi, I'm Dale - ask me how anything in LeadGenius works, or pick a quick question below.",
@@ -4712,14 +4824,33 @@
   // reviewed fact about the product, so Dale can never confidently state
   // something false about how LeadGenius works. First match wins.
   const DALE_FAQ = [
+    { k: ['after i add a business', 'add a business', 'add my business'], a: "After you add a business, LeadGenius reads its website and builds a knowledge base from it. Then you get a chatbot that answers visitors from that content. Test it under Chat Bots, then put it on your site from Install." },
+    { k: ['counts as a conversation', 'what is a conversation'], a: "A conversation is one customer chat, from their first message onwards - on your website chat or a connected channel. Test messages in the Chat Bots sandbox don't count." },
+    { k: ['stage'], a: "Open the lead in the Lead Pipeline and pick its new stage: New, Contacted, Qualified, Booked, Won or Lost." },
+    { k: ['different from the pipeline', 'difference', 'different'], a: "The Lead Pipeline fills itself: it's every lead your chatbot captured from real conversations. Outbound Leads are people you add yourself to contact through campaigns." },
+    { k: ['messages actually send', 'when do messages'], a: "Campaign messages don't send in the background yet. Open Campaigns and press \"Check for sends\" to send every step that is due right now." },
+    { k: ['developer', 'code', 'coding'], a: "No. On WordPress or Webflow you connect in a few clicks. On any other site you paste one short snippet, which whoever manages your website can do in a minute." },
+    { k: ['take over', 'takeover', 'hand back'], a: "Open the conversation in the Inbox and press \"Take over\". The AI stops replying and you answer the customer yourself. Press \"Hand back to AI\" when you're done." },
+    { k: ["isn't a message sending", 'not sending', "isn't sending", 'not delivered', 'message failed'], a: "Check Channels: a channel with a problem is flagged there and at the top of the Inbox. A channel only works once it's connected to your own provider account and has sent and received a real message." },
+    { k: ['which channels', 'channels can i connect'], a: "Email, SMS, WhatsApp, Instagram and Facebook Messenger, each through your own provider account. Website chat works without connecting anything." },
+    { k: ['customer profiles come from', 'profiles come from'], a: "Profiles are built from customers' conversations with your business and from what your team records. You can also add or edit details yourself." },
+    { k: ['deal as won', 'mark won', 'won'], a: "Open the deal in Sales and press \"Mark won\". Until then its value is only your estimate." },
+    { k: ['follow-ups close', 'follow ups close', 'close deals'], a: "No. Completing a follow-up only marks the task done. Deals change only when someone updates the deal itself." },
+    { k: ['requests come from', 'customer requests'], a: "From two places: customers who send an enquiry or request on your customer page, and conversations where the AI receptionist took a request. Each shows how to reach the customer." },
+    { k: ['double-book', 'double book'], a: "No. LeadGenius checks your tables, service periods and existing bookings, and the database refuses two overlapping bookings for the same table." },
+    { k: ['pay', 'payment'], a: "There's no online payment yet. Customers pay at the restaurant, and staff record the payment on the order with \"Record payment\"." },
+    { k: ['kitchen screen', 'kitchen display', 'update'], a: "The kitchen screen refreshes about every 5 seconds, so new orders and changes appear shortly after they're made." },
+    { k: ["can't answer", 'cannot answer', "doesn't know"], a: "It doesn't guess. It tells the customer it has flagged the question for your team to follow up. The question also shows up as a knowledge gap, so you can add the answer." },
+    { k: ['change my answers', 'change these', 'later'], a: "Yes. Open Business setup at any time and change your answers. Features switch on or off to match." },
+    { k: ['go public', 'publish', 'public'], a: "Only when you publish it. Until then you can preview it privately, and only items you mark public are shown. Only the owner or an admin can publish." },
+    { k: ['crawl fail', 'crawl error', 'failed'], a: "A crawl fails if the site couldn't be reached, doesn't return normal HTML, or times out. The exact reason shows next to the \"Learn website\" button - it's safe to just try again once you've fixed whatever it reported." },
     { k: ['crawl', 'learn', 'learning', 'how long'], a: "Crawling fetches up to 8 pages from the business's website, usually finishing in under a minute. The button shows \"Learning…\" the whole time, and you'll see a success or error message the moment it's done - no need to refresh." },
     { k: ['knowledge gap'], a: "A knowledge gap is a real question a visitor asked that your knowledge base couldn't confidently answer. They're grouped by topic, so if 10 people ask about weekend hours in different words, that's one gap, not ten. Click \"Answer\" to give your receptionist the answer straight away, or dismiss it." },
     { k: ['no contact info', 'contact info'], a: "That badge means the conversation escalated to a human before the visitor gave their name, email, or phone. The conversation itself is still there - open it to see what they actually asked, in case you want to follow up another way." },
-    { k: ['crawl fail', 'crawl error', 'failed'], a: "A crawl fails if the site couldn't be reached, doesn't return normal HTML, or times out. The exact reason shows next to the \"Learn website\" button - it's safe to just try again once you've fixed whatever it reported." },
     { k: ['tone', 'personality', 'greeting'], a: "Open a bot in Chat Bots, pick a tone (Friendly, Professional, Casual, or Formal), and write a custom greeting if you want one. Test it in the sandbox on the right before saving - nothing goes live until you click Save." },
     { k: ['no matching information', 'no matching'], a: "That means your knowledge base genuinely doesn't have anything relevant to answer that test question - which is intentional. LeadGenius's receptionist won't make up an answer it can't ground in your real content; it hands off instead." },
     { k: ['install', 'widget', 'embed', 'wordpress', 'webflow'], a: "Go to Install, paste your website address, and LeadGenius detects whether you're on WordPress, Webflow, or something else, then shows the right next step - a one-click connection for those two, or a short code snippet to paste anywhere else. No coding needed either way." },
-    { k: ['invite', 'teammate', 'team member', 'member'], a: "Settings → Team → Invite. They'll get access to every business in this workspace once they accept - there's no per-business permission split yet." },
+    { k: ['invite', 'teammate', 'team member', 'member'], a: "Open Settings and invite them by email. Once they accept they can help manage conversations and leads; what they can see and change depends on the role and access you give them." },
     { k: ['trial', 'plan', 'upgrade', 'pricing'], a: "Check Billing for your current plan and what each tier includes. I can't tell you what happens to your specific account without you checking there - I don't have access to your billing details from here." },
     { k: ['campaign', 'outbound', 'sequence'], a: "Create a campaign, add leads to it, and it sends each step in order. Nothing sends automatically in the background yet - open Campaigns and use \"Check for sends\" to process anything due, or just visit the page regularly." },
     { k: ['conversion rate', 'convert'], a: "Conversion rate is captured leads divided by total conversations, as a percentage - it's a simple count, not an estimate of revenue or deal value." },
@@ -4728,10 +4859,15 @@
 
   function daleReplyFor(userText, page) {
     const lower = userText.toLowerCase();
+    const greetingWords = lower.replace(/[^\w\s]/g, ' ').trim().split(/\s+/).filter(Boolean);
+    const greetingVocabulary = new Set(['hi','hii','hey','heya','hello','hiya','howdy','yo','there','dale','good','morning','afternoon','evening','day']);
+    if (greetingWords.length && greetingWords.every(word => greetingVocabulary.has(word))) {
+      return "Hi, I'm Dale. I can explain how to use LeadGenius, or help you find the right part of this screen.";
+    }
     const hit = DALE_FAQ.find(entry => entry.k.some(k => lower.includes(k)));
     if (hit) return hit.a;
     const guide = DALE_GUIDES[page] || DALE_GUIDES.default;
-    return "I don't have a specific answer for that yet - here's what this page does: " + guide.welcome;
+    return "I don't have an answer for that one yet. Here's what this page does: " + guide.welcome + " You can also ask me about crawling, installing the chat widget, the Inbox, channels, leads, campaigns or billing.";
   }
 
   const { createApp } = Vue;
@@ -4769,7 +4905,8 @@
         cxBlobs: {}, cxCat: null, cxCatQ: '', cxCatKind: '', cxCatPublic: '', cxCatCategories: [], cxItem: null, cxInfo: null, cxStats: null, cxDays: 30,
         cxReq: null, cxReqStatus: 'OPEN', cxReqKind: '', cxReqQ: '', cxOpenReq: null, cxNote: '', cxResponse: '',
         cxOrigin: window.location.origin,
-        cxTabs: [['page', 'Page & branding', 'fas fa-palette'], ['catalogue', 'Catalogue', 'fas fa-tags'], ['info', 'Public information', 'fas fa-circle-info'], ['analytics', 'Analytics', 'fas fa-chart-simple']],
+        cxFormTabs: ['page', 'branding', 'customers'],
+        cxTabs: [['page', 'Page & details', 'fas fa-store'], ['branding', 'Branding & links', 'fas fa-palette'], ['customers', 'Customer options', 'fas fa-list-check'], ['catalogue', 'Catalogue', 'fas fa-tags'], ['info', 'Public information', 'fas fa-circle-info'], ['analytics', 'Analytics', 'fas fa-chart-simple']],
         cxTextFields: [['display_name', 'Name on the page (blank uses your business name)'], ['tagline', 'Tagline'], ['public_phone', 'Public phone'], ['public_email', 'Public email'], ['website_url', 'Website'], ['about', 'About', true], ['welcome_message', 'Welcome message', true]],
         cxSocials: ['facebook', 'instagram', 'x', 'tiktok', 'linkedin', 'youtube'],
         cxFlags: [['show_prices', 'Show prices', 'Turn off to hide every price on the page.'], ['show_hours', 'Show opening hours', 'From the opening hours you set for channels.'], ['show_locations', 'Show locations', 'Branch names and addresses.'], ['enquiries_enabled', 'Enquiries', 'Customers can send questions.'], ['requests_enabled', 'Bookings and requests', 'Customers can ask for bookings, appointments and services. Your team decides.'], ['chat_enabled', 'Chat with the AI receptionist', 'Uses your website chat assistant.'], ['portal_enabled', 'Customer portal', 'Customers can follow their requests and replies.'], ['notify_customers', 'Send customers updates', 'Updates about their own requests only, through a working channel. Never marketing.']],
@@ -4793,10 +4930,11 @@
         orgLocForm: {id: null, name: '', kind: 'BRANCH', address: '', city: '', phone: '', email: ''},
         orgDepForm: {name: '', location: ''},
         obData: null, obAnswers: {team_size: '', premises: '', operations: []}, obBusy: false, obMessage: '', obError: false, obFieldErrors: {},
-        agData: null, agPerf: null, agActivity: null, agLoading: false, agBusy: false, agMessage: '', agError: false,
+        agTab: '', agData: null, agPerf: null, agActivity: null, agLoading: false, agBusy: false, agMessage: '', agError: false,
         agDays: 30, agDrafts: {}, agChatAgent: 'assistant', agChat: [], agAsk: '', agAsking: false, agChatError: '',
         agObs: null, agObsError: '', agFilter: {agent: '', kind: '', location: '', department: '', days: 7}, agQual: {},
         agCustomerContext: 'PREFERENCES',
+        suTab: '',
         suData: null, suLoading: false, suBusy: false, suMessage: '', suError: false, suFieldErrors: {}, suIndustry: 'general',
         suProfile: {}, suHours: [], suLocation: {},
         pageTitles: {
@@ -4912,7 +5050,7 @@
         knowledgeGaps: [],
         daleOpen: false,
         daleInput: '',
-        daleConversation: [],
+        daleConversation: [], daleThinking: false,
         daleSeenPages: new Set(),
         knowledgeSearch: '',
         collapsedPages: new Set(),
@@ -5413,6 +5551,32 @@
       },
     },
     methods: {
+      // AI Agents page tab: the chosen agent, 'team' or 'activity'; the first agent until one is chosen.
+      // Business setup tabs; 'overview' (progress and industry) first.
+      suTabs() {
+        const tabs = [];
+        if (this.suData) tabs.push({id: 'overview', label: 'Overview', icon: 'fas fa-store'});
+        if (this.obData) tabs.push({id: 'workspace', label: 'Your workspace', icon: 'fas fa-route'});
+        if (this.suData) tabs.push({id: 'details', label: 'Business details', icon: 'fas fa-address-card'},
+                                   {id: 'knowledge', label: 'What the receptionist knows', icon: 'fas fa-book'},
+                                   {id: 'features', label: 'Features', icon: 'fas fa-puzzle-piece'});
+        return tabs;
+      },
+      suActiveTab() {
+        const tabs = this.suTabs();
+        return tabs.some(t => t.id === this.suTab) ? this.suTab : (tabs[0] ? tabs[0].id : '');
+      },
+      agSecs(ms) { return ms === null || ms === undefined ? '—' : (ms < 1000 ? ms + ' ms' : (ms / 1000).toFixed(1) + 's'); },
+      agFailureCause(cause) {
+        return {rate_limit: 'busy (rate limit)', outage: 'provider down', timeout: 'too slow', authentication: 'key rejected',
+                account: 'account or payment problem', model_unavailable: 'model unavailable', configuration: 'not set up',
+                invalid_response: 'unusable answer'}[cause] || cause;
+      },
+      agActiveTab() {
+        const agents = (this.agData && this.agData.agents) || [];
+        const valid = agents.some(a => a.id === this.agTab) || ['team', 'activity'].includes(this.agTab);
+        return valid ? this.agTab : (agents[0] ? agents[0].id : '');
+      },
       openDale() {
         this.daleOpen = true;
         if (!this.daleSeenPages.has(this.page)) {
@@ -5422,12 +5586,26 @@
           this.$nextTick(this.scrollDaleToBottom);
         }
       },
-      sendDaleMessage(text) {
+      async sendDaleMessage(text) {
         const trimmed = (text || '').trim();
-        if (!trimmed) return;
+        if (!trimmed || this.daleThinking) return;
+        const history = this.daleConversation.slice(-6);
         this.daleConversation.push({ role: 'user', text: trimmed });
         this.daleInput = '';
-        this.daleConversation.push({ role: 'dale', text: daleReplyFor(trimmed, this.page) });
+        this.$nextTick(this.scrollDaleToBottom);
+        // Quick replies have reviewed answers, so they stay instant. Anything
+        // typed goes to the AI guide (POST guide/), and the scripted answer is
+        // used whenever the AI can't answer, so Dale always replies.
+        let reply = this.daleQuickReplies.includes(trimmed) ? daleReplyFor(trimmed, this.page) : null;
+        if (!reply) {
+          this.daleThinking = true;
+          try {
+            const res = await axios.post('/api/receptionist/guide/', { message: trimmed, page: this.page, history }, { timeout: 15000 });
+            reply = res.data && res.data.reply;
+          } catch (err) { reply = null; }
+          finally { this.daleThinking = false; }
+        }
+        this.daleConversation.push({ role: 'dale', text: reply || daleReplyFor(trimmed, this.page) });
         this.$nextTick(this.scrollDaleToBottom);
       },
       scrollDaleToBottom() {
@@ -7377,7 +7555,15 @@
           const res = await axios.patch(this.wsUrl('customer-experience/'), body);
           this.cxFillForm({...this.cxSettings, ...res.data});
           this.cxOk(res.data.published ? 'Saved. Your customer page is published.' : 'Saved. The page is not published yet.');
-        } catch (err) { this.cxFail(err, 'Could not save.'); }
+        } catch (err) {
+          this.cxFail(err, 'Could not save.');
+          // A field error can sit on another tab of this form: open the first one that has an error.
+          this.$nextTick(() => {
+            const bad = this.$refs.cxPageForm && this.$refs.cxPageForm.querySelector('.lg-field-error');
+            const tab = bad && bad.closest('[data-cx-tab]');
+            if (tab) this.cxTab = tab.dataset.cxTab;
+          });
+        }
         finally { this.cxBusy = false; }
       },
       async cxUploadBrand(role, event) {
@@ -8701,6 +8887,41 @@
       }
     },
   }).mount('#app');
+
+  // Keep every sidebar link on screen: pick the roomiest
+  // spacing (--nav-fit, 1 down to 0) at which the link list needs no scrolling.
+  // Re-run when the window resizes or the set of links changes (business,
+  // industry and role decide which links appear).
+  (function fitSidebar() {
+    const side = document.querySelector('.lg-sidebar');
+    const nav = side && side.querySelector('nav');
+    if (!nav) return;
+    const fits = () => nav.scrollHeight <= nav.clientHeight;
+    let pending = false;
+    const fit = () => {
+      pending = false;
+      if (window.innerWidth <= 700) { side.style.removeProperty('--nav-fit'); return; }
+      side.style.setProperty('--nav-fit', '1');
+      if (fits()) return;
+      let lo = 0, hi = 1;
+      for (let i = 0; i < 7; i++) {
+        const mid = (lo + hi) / 2;
+        side.style.setProperty('--nav-fit', mid.toFixed(3));
+        if (fits()) lo = mid; else hi = mid;
+      }
+      side.style.setProperty('--nav-fit', lo.toFixed(3));
+      // Rounding can leave the chosen value a pixel short; step down until it fits.
+      while (!fits() && lo > 0) {
+        lo = Math.max(0, lo - 0.02);
+        side.style.setProperty('--nav-fit', lo.toFixed(3));
+      }
+    };
+    const schedule = () => { if (!pending) { pending = true; requestAnimationFrame(fit); } };
+    window.addEventListener('resize', schedule);
+    new MutationObserver(schedule).observe(nav, { childList: true, subtree: true, characterData: true });
+    if (window.ResizeObserver) new ResizeObserver(schedule).observe(side);
+    schedule();
+  })();
 </script>
 </body>
 </html>

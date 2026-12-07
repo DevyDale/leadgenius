@@ -450,7 +450,7 @@
             });
             localStorage.setItem('lg_token', res.data.token);
             localStorage.setItem('lg_tenant', res.data.tenant_id);
-            window.location.href = 'receptionist.html';
+            this.goToWorkspace('Signed in with Google — welcome!');
           } catch (e) {
             if (e.response?.data?.requires_2fa) {this.requires2FA = true; this.mode = 'signin';}
             this.showSnack(e.response?.data?.error || 'Google sign-in failed.', 'error');
@@ -484,13 +484,19 @@
             });
             localStorage.setItem('lg_token', res.data.token);
             localStorage.setItem('lg_tenant', res.data.tenant_id);
-            window.location.href = 'receptionist.html';
+            this.goToWorkspace('Signed in with Apple — welcome!');
           } catch (e) {
             if (e.response?.data?.requires_2fa) {this.requires2FA = true; this.mode = 'signin';}
             this.showSnack(e.response?.data?.error || 'Apple sign-in was cancelled or failed.', 'error');
           } finally {
             this.appleLoading = false;
           }
+        },
+        // Show the success snackbar first, then open the workspace once the
+        // user has had time to read it.
+        goToWorkspace(message) {
+          this.showSnack(message, 'success');
+          setTimeout(() => { window.location.href = 'receptionist.html'; }, 1500);
         },
         showSnack(message, type = 'success') {
           const snack = document.getElementById('snackbar');
@@ -520,7 +526,6 @@
               tenant_name: `${this.signup.username}'s Workspace`,
               terms_accepted: this.signup.termsAccepted,
             });
-            this.showSnack('Account created!', 'success');
             await this.autoLogin();
           } catch (e) {
             this.showSnack(e.response?.data?.detail || JSON.stringify(e.response?.data) || e.message, 'error');
@@ -533,7 +538,7 @@
             const res = await axios.post('/api/auth/login/', { username: this.loginForm.username, password: this.loginForm.password, otp: this.loginForm.otp });
             localStorage.setItem('lg_token', res.data.token);
             localStorage.setItem('lg_tenant', res.data.tenant_id);
-            window.location.href = 'receptionist.html';
+            this.goToWorkspace('Signed in — welcome back!');
           } catch (e) {
             if (e.response?.data?.requires_2fa) this.requires2FA = true;
             this.showSnack(e.response?.data?.detail || e.response?.data?.error || 'Invalid username or password.', 'error');
@@ -573,7 +578,7 @@
             const res = await axios.post('/api/auth/login/', { username: this.signup.username, password: this.signup.password });
             localStorage.setItem('lg_token', res.data.token);
             localStorage.setItem('lg_tenant', res.data.tenant_id);
-            window.location.href = 'receptionist.html';
+            this.goToWorkspace('Account created — welcome to LeadGenius!');
           } catch (e) {
             this.showSnack('Account created — please sign in.', 'success');
             this.mode = 'signin';
