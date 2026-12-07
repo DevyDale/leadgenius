@@ -1,0 +1,38 @@
+# Keep secrets, private customer files and local state out of every image.
+# (docs/PRODUCTION_READINESS_AUDIT.md, finding SEC-01.) Production reads its
+# configuration from the host's environment, never from a baked-in .env.
+
+# Environment files and keys
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.crt
+
+# Private and uploaded files (customer data lives in storage, not images)
+private_media/
+media/
+
+# Local runtime state
+celerybeat-schedule*
+celerybeat.pid
+db.sqlite3*
+*.log
+staticfiles/
+
+# Python and tooling caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# Version control and editors
+.git/
+.gitignore
+.vscode/
+.idea/
+.DS_Store

@@ -44,6 +44,7 @@ from rest_framework.throttling import SimpleRateThrottle
 from . import roles
 from .experience import (access as customer_access, branding, images, portal, public,
                          requests as request_service, stats)
+from .messaging.attachments import open_stored
 from .models import AISettingsChange, CustomerRequest, CustomerRequestEvent, KnowledgeEntry, PublicImage
 
 MANAGERS_ONLY = 'Only the business owner or an admin can change the customer page.'
@@ -149,7 +150,10 @@ def public_image(request, image_id):
     image = PublicImage.objects.select_related('entry').filter(pk=image_id).first()
     if image is None or not public.image_visible(image):
         raise Http404('No such image.')
-    response = FileResponse(image.file.open('rb'), content_type=image.content_type)
+    handle = open_stored(image.file)
+    if handle is None:
+        raise Http404('No such image.')
+    response = FileResponse(handle, content_type=image.content_type)
     response['X-Content-Type-Options'] = 'nosniff'
     response['Content-Security-Policy'] = "default-src 'none'"
     response['Cache-Control'] = 'public, max-age=3600'
@@ -531,7 +535,10 @@ class ExperienceActions:
         """Members see images before they are published (the page preview)."""
         business = self.get_object()
         image = get_object_or_404(PublicImage, pk=image_id, business=business)
-        response = FileResponse(image.file.open('rb'), content_type=image.content_type)
+        handle = open_stored(image.file)
+        if handle is None:
+            return Response({'error': 'This image is no longer available.'}, status=status.HTTP_404_NOT_FOUND)
+        response = FileResponse(handle, content_type=image.content_type)
         response['X-Content-Type-Options'] = 'nosniff'
         response['Cache-Control'] = 'private, no-store'
         return response

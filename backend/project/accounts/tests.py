@@ -1021,3 +1021,143 @@ class FunctionalAccountRegressionTests(TestCase):
         self.assertEqual(self.client.post('/api/auth/2fa/setup/').status_code, 400)
         factor.refresh_from_db()
         self.assertTrue(factor.enabled)
+
+
+PRODUCTION_AUTH_RATES = {'auth_login': '30/min', 'auth_register': '30/hour', 'auth_reset': '10/hour',
+                         'auth_verify': '30/hour', 'auth_social': '30/min'}
+
+
+class AuthBruteForceProtectionTestCase(TestCase):
+    """Production readiness audit (SEC-03): sign-in guessing is limited per
+    username (failures only) and per IP on every public auth endpoint."""
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.user = User.objects.create_user(username='guarded', password='Correct-Horse-9', email='g@example.com')
+        from .models import Tenant
+        Tenant.objects.create(owner=self.user, name='Guarded', is_active=True)
+
+    def login(self, password, **extra):
+        return self.client.post('/api/auth/login/', {'username': 'guarded', 'password': password, **extra},
+                                content_type='application/json')
+
+    def test_ten_failures_lock_the_username_even_for_the_right_password(self):
+        from accounts.throttles import LOGIN_FAILURE_LIMIT
+        for i in range(LOGIN_FAILURE_LIMIT):
+            self.assertEqual(self.login(f'wrong-{i}').status_code, 400)
+        response = self.login('Correct-Horse-9')
+        self.assertEqual(response.status_code, 429)
+        self.assertNotIn('token', response.json())
+
+    def test_a_successful_sign_in_clears_earlier_failures(self):
+        for i in range(5):
+            self.login(f'wrong-{i}')
+        self.assertEqual(self.login('Correct-Horse-9').status_code, 200)
+        for i in range(9):
+            self.assertEqual(self.login(f'wrong-again-{i}').status_code, 400)
+        self.assertEqual(self.login('Correct-Horse-9').status_code, 200)
+
+    def test_wrong_two_factor_codes_count_as_failures(self):
+        import pyotp
+        from accounts.models import UserTOTP
+        from accounts.throttles import LOGIN_FAILURE_LIMIT
+        secret = pyotp.random_base32()
+        UserTOTP.objects.create(user=self.user, secret=secret, enabled=True)
+        first = self.login('Correct-Horse-9')                  # step one: no code yet, not a failure
+        self.assertTrue(first.json().get('requires_2fa'))
+        good = pyotp.TOTP(secret).now()
+        wrong = '000000' if good != '000000' else '111111'
+        for _ in range(LOGIN_FAILURE_LIMIT):
+            self.login('Correct-Horse-9', otp=wrong)
+        self.assertEqual(self.login('Correct-Horse-9', otp=good).status_code, 429)
+
+    def test_the_lockout_is_per_username(self):
+        from accounts.throttles import LOGIN_FAILURE_LIMIT
+        from .models import Tenant
+        other = User.objects.create_user(username='neighbour', password='Other-Pass-77')
+        Tenant.objects.create(owner=other, name='N', is_active=True)
+        for i in range(LOGIN_FAILURE_LIMIT):
+            self.login(f'wrong-{i}')
+        response = self.client.post('/api/auth/login/', {'username': 'neighbour', 'password': 'Other-Pass-77'},
+                                    content_type='application/json')
+        self.assertEqual(response.status_code, 200)
+
+    def test_the_production_rates_match_the_settings_defaults(self):
+        from project import settings as production
+        self.assertEqual(production.AUTH_THROTTLE_RATES, PRODUCTION_AUTH_RATES)
+
+    def test_password_reset_requests_are_throttled_per_ip(self):
+        from django.test import override_settings
+        with override_settings(AUTH_THROTTLE_RATES=PRODUCTION_AUTH_RATES):
+            self._reset_requests()
+
+    def _reset_requests(self):
+        statuses = [self.client.post('/api/auth/password/reset/request/', {'email': 'g@example.com'},
+                                     content_type='application/json').status_code for _ in range(12)]
+        self.assertEqual(statuses[:10], [200] * 10)
+        self.assertEqual(statuses[10:], [429, 429])
+
+    def test_sign_in_is_throttled_per_ip(self):
+        from django.test import override_settings
+        with override_settings(AUTH_THROTTLE_RATES=PRODUCTION_AUTH_RATES):
+            self._many_sign_ins()
+
+    def _many_sign_ins(self):
+        statuses = set()
+        for i in range(35):
+            statuses.add(self.client.post('/api/auth/login/', {'username': f'nobody-{i}', 'password': 'x'},
+                                          content_type='application/json').status_code)
+        self.assertIn(429, statuses)
+
+
+class SingleSubscriptionCheckoutTestCase(TestCase):
+    """Production readiness audit (BILL-01): an account with a live Stripe
+    subscription cannot start a second checkout."""
+
+    def setUp(self):
+        from .models import Subscription, Tenant
+        self.user = User.objects.create_user(username='payer', password='x', email='p@example.com')
+        self.tenant = Tenant.objects.create(owner=self.user, name='Payer', is_active=True)
+        self.sub = Subscription.objects.create(tenant=self.tenant, plan='starter', status='active', location_count=1,
+                                               stripe_subscription_id='sub_live_1')
+        self.client = APIClient()
+        self.client.force_authenticate(self.user)
+
+    def checkout(self):
+        return self.client.post('/api/auth/create-checkout/', {'plan': 'starter', 'location_count': 1,
+                                                                'terms_accepted': True}, format='json')
+
+    def test_an_active_subscription_blocks_a_second_checkout(self):
+        from unittest.mock import patch
+        with patch('accounts.views.stripe') as stripe:
+            response = self.checkout()
+        self.assertEqual(response.status_code, 409)
+        stripe.checkout.Session.create.assert_not_called()
+
+    def test_a_past_due_subscription_also_blocks_it(self):
+        from unittest.mock import patch
+        self.sub.status = 'past_due'
+        self.sub.save()
+        with patch('accounts.views.stripe') as stripe:
+            self.assertEqual(self.checkout().status_code, 409)
+        stripe.checkout.Session.create.assert_not_called()
+
+    def test_a_cancelled_subscription_may_subscribe_again(self):
+        from unittest.mock import patch
+        self.sub.status = 'cancelled'
+        self.sub.save()
+        with patch('accounts.views.stripe') as stripe:
+            stripe.checkout.Session.create.return_value = type('S', (), {'id': 'cs_1', 'url': 'https://stripe.test/c'})()
+            self.assertEqual(self.checkout().status_code, 200)
+
+    def test_stripe_errors_are_not_shown_to_the_customer(self):
+        from unittest.mock import patch
+        self.sub.status = 'cancelled'
+        self.sub.save()
+        with patch('accounts.views.stripe') as stripe:
+            stripe.checkout.Session.create.side_effect = Exception('Invalid API Key provided: sk_live_****abcd')
+            response = self.checkout()
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn('sk_live', response.json()['error'])

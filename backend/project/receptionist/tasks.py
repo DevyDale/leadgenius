@@ -387,6 +387,23 @@ def fetch_channel_attachment(attachment_id):
     attachments.fill(row, content, content_type, filename)
 
 
+HEARTBEAT_KEY = 'leadgenius:heartbeat:background'
+
+
+@shared_task(ignore_result=True)
+def heartbeat():
+    """Beat queues this every minute and a worker runs it, so a recent
+    timestamp proves both are alive (project/health.py reads it). Written
+    to the broker's Redis rather than the Django cache, which is per-process
+    in development."""
+    import time
+
+    import redis
+    from django.conf import settings
+    client = redis.from_url(settings.CELERY_BROKER_URL, socket_connect_timeout=2, socket_timeout=2)
+    client.set(HEARTBEAT_KEY, str(int(time.time())), ex=24 * 3600)
+
+
 @shared_task(ignore_result=True)
 def channel_sweep():
     from .messaging import outbound

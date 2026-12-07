@@ -11,7 +11,7 @@ logger = logging.getLogger(__name__)
 
 import requests
 from django.conf import settings
-from django.db.models import Case, Count, IntegerField, Max, Q, When
+from django.db.models import Case, Count, IntegerField, Max, OuterRef, Q, Subquery, When
 from django.shortcuts import get_object_or_404
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action, api_view, permission_classes
@@ -898,16 +898,25 @@ class BusinessViewSet(RestaurantActions, ExperienceActions, CommunicationActions
             .annotate(max_urgency_rank=Max(urgency_rank_case))
             .order_by('-max_urgency_rank', '-updated_at')
         )
+        # The newest message per conversation in one query (it used to be
+        # one query per conversation; production readiness audit PERF-01).
+        # Same message as messages.last(): ChatMessage has no default
+        # ordering, so "last" is the highest id.
+        last_text = dict(
+            ChatMessage.objects.filter(pk__in=Subquery(
+                ChatMessage.objects.filter(conversation_id=OuterRef('conversation_id'))
+                .order_by('-pk').values('pk')[:1]
+            ), conversation__in=conversations.values('pk')).values_list('conversation_id', 'text')
+        )
         rank_to_label = {v: k for k, v in URGENCY_RANK.items()}
         results = []
         for conversation in conversations:
-            last_message = conversation.messages.last()
             results.append({
                 "conversation_id": conversation.id,
                 "visitor_id": conversation.visitor_id,
                 "status": conversation.status,
                 "urgency": rank_to_label.get(conversation.max_urgency_rank, 'LOW'),
-                "last_message": last_message.text if last_message else '',
+                "last_message": last_text.get(conversation.id, ''),
                 "updated_at": conversation.updated_at,
                 # Who's actually talking to this visitor right now - the AI
                 # bot persona, or a staff member who's taken the

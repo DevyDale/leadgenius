@@ -237,8 +237,11 @@ def index(request):
 from rest_framework import generics, status, permissions
 from rest_framework.views import APIView
 from rest_framework.response import Response
-from rest_framework.decorators import api_view, permission_classes
+from rest_framework.decorators import api_view, permission_classes, throttle_classes
+from rest_framework.exceptions import ValidationError
 from rest_framework.authtoken.views import ObtainAuthToken
+from .throttles import (LoginIPThrottle, PasswordResetIPThrottle, RegisterIPThrottle, SocialIPThrottle,
+                        VerifyIPThrottle, clear_login_failures, login_locked, record_login_failure)
 from rest_framework.authtoken.models import Token
 
 from django.contrib.auth import get_user_model
@@ -319,6 +322,17 @@ class CreateCheckoutSession(APIView):
         if not request.data.get("terms_accepted"):
             return Response({"error": "You must agree to the Terms of Service to subscribe."}, status=status.HTTP_400_BAD_REQUEST)
 
+        # One Stripe subscription per account. A second checkout would start a
+        # second subscription that is billed while the webhook overwrites the
+        # local record with it, orphaning the first (production readiness
+        # audit, BILL-01). Location changes re-price the existing subscription
+        # (accounts.billing.update_subscription_price).
+        existing = getattr(tenant, "subscription", None)
+        if existing and existing.stripe_subscription_id and existing.status in ("active", "past_due"):
+            return Response({"error": "This account already has a subscription. Change locations from Billing, or "
+                                      "cancel the current subscription before starting a new one."},
+                            status=status.HTTP_409_CONFLICT)
+
         price_cents = pricing.price_cents_for(plan, location_count)
 
         try:
@@ -346,8 +360,11 @@ class CreateCheckoutSession(APIView):
                 user=request.user, version=CURRENT_TERMS_VERSION, ip_address=request.META.get("REMOTE_ADDR"),
             )
             return Response({"id": session.id, "url": session.url})
-        except Exception as e:
-            return Response({"error": str(e)},
+        except Exception:
+            # Stripe's own error text can name configuration (key prefixes,
+            # account state); the person subscribing gets a plain message.
+            logger.exception("Stripe checkout session could not be created for tenant %s", tenant.id)
+            return Response({"error": "Could not start checkout. Please try again, or contact support if this continues."},
                             status=status.HTTP_400_BAD_REQUEST)
 
 
@@ -367,8 +384,10 @@ class CancelSubscriptionView(APIView):
             return Response({"error": "No active subscription to cancel."}, status=status.HTTP_400_BAD_REQUEST)
         try:
             billing.cancel_subscription(sub)
-        except Exception as e:
-            return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
+            logger.exception("Stripe cancel failed for subscription %s", sub.pk)
+            return Response({"error": "Billing could not be updated just now. Please try again, or contact support."},
+                            status=status.HTTP_400_BAD_REQUEST)
         return Response({"detail": "Your subscription will end at the close of your current billing period."})
 
 
@@ -389,8 +408,10 @@ class ResumeSubscriptionView(APIView):
             return Response({"error": "This subscription isn't scheduled to cancel."}, status=status.HTTP_400_BAD_REQUEST)
         try:
             billing.resume_subscription(sub)
-        except Exception as e:
-            return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
+            logger.exception("Stripe resume failed for subscription %s", sub.pk)
+            return Response({"error": "Billing could not be updated just now. Please try again, or contact support."},
+                            status=status.HTTP_400_BAD_REQUEST)
         return Response({"detail": "Your subscription will keep renewing automatically."})
 
 
@@ -565,6 +586,7 @@ class TenantRegistrationView(generics.CreateAPIView):
     """
     serializer_class = TenantRegistrationSerializer
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [RegisterIPThrottle]
 
     @transaction.atomic
     def create(self, request, *args, **kwargs):
@@ -622,15 +644,29 @@ class CustomAuthToken(ObtainAuthToken):
     Custom login that returns Tenant info and API Key.
     """
 
+    throttle_classes = [LoginIPThrottle]
+
     def post(self, request, *args, **kwargs):
+        # Brute-force protection (accounts/throttles.py): failed attempts per
+        # username, on top of the per-IP throttle above.
+        username = request.data.get('username')
+        if login_locked(username):
+            return Response({"error": "Too many failed sign-in attempts. Wait 15 minutes and try again, or reset your password."},
+                            status=status.HTTP_429_TOO_MANY_REQUESTS)
         serializer = self.serializer_class(data=request.data, context={'request': request})
-        serializer.is_valid(raise_exception=True)
+        if not serializer.is_valid():
+            record_login_failure(username)
+            raise ValidationError(serializer.errors)
         user = serializer.validated_data['user']
         second_factor = UserTOTP.objects.filter(user=user, enabled=True).first()
         if second_factor:
             code = str(request.data.get('otp') or '').strip()
             if not code or not pyotp.TOTP(second_factor.secret).verify(code, valid_window=1):
+                if code:
+                    # A wrong code counts; the first step (no code yet) does not.
+                    record_login_failure(username)
                 return Response({"error": "Enter the current code from your authenticator app.", "requires_2fa": True}, status=400)
+        clear_login_failures(username)
         # Retrieve tenant - owner or active member, not owner-only, otherwise
         # an invited team member can never log in at all (found live while
         # verifying the H3/M3 accessible_tenants fix end to end).
@@ -771,6 +807,7 @@ class GoogleAuthView(APIView):
     first sign-in.
     """
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [SocialIPThrottle]
 
     def post(self, request, *args, **kwargs):
         credential = request.data.get("credential")
@@ -793,6 +830,7 @@ class AppleAuthView(APIView):
     first authorization, so the frontend passes it along separately.
     """
     permission_classes = [permissions.AllowAny]
+    throttle_classes = [SocialIPThrottle]
 
     def post(self, request, *args, **kwargs):
         id_token = request.data.get("id_token")
@@ -862,6 +900,7 @@ def _send_password_reset_email(request, user, token):
 
 @api_view(["POST"])
 @permission_classes([permissions.AllowAny])
+@throttle_classes([PasswordResetIPThrottle])
 def request_password_reset(request):
     email = str(request.data.get("email") or "").strip().lower()
     user = User.objects.filter(email__iexact=email).first() if email else None
@@ -884,6 +923,7 @@ class PasswordResetConfirmSerializer(serializers.Serializer):
 
 @api_view(["POST"])
 @permission_classes([permissions.AllowAny])
+@throttle_classes([VerifyIPThrottle])
 def confirm_password_reset(request):
     serializer = PasswordResetConfirmSerializer(data=request.data)
     if not serializer.is_valid():
@@ -926,6 +966,7 @@ def _send_verification_email(request, user, token):
 
 @api_view(["POST"])
 @permission_classes([permissions.AllowAny])
+@throttle_classes([VerifyIPThrottle])
 def verify_email(request):
     token = str(request.data.get("token") or "").strip()
     verification = EmailVerification.objects.filter(token=token).first()

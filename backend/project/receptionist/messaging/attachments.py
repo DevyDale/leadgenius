@@ -13,6 +13,7 @@ Channel attachments (docs/OMNICHANNEL.md §15).
   scanner is down files are HELD and rescanned by the sweep.
 """
 import hashlib
+import logging
 import os
 import re
 
@@ -29,6 +30,20 @@ ALLOWED = {
 }
 DANGEROUS_PREFIXES = (b'MZ', b'\x7fELF', b'#!', b'\xca\xfe\xba\xbe', b'\xcf\xfa\xed\xfe', b'\xfe\xed\xfa')
 TEXT_TYPES = {'text/plain', 'text/csv'}
+
+
+logger = logging.getLogger(__name__)
+
+
+def open_stored(field):
+    """Open a stored file for download, or return None when its bytes are
+    gone (a lost volume, a storage migration). The caller answers 404
+    instead of a server error, and the loss is logged for operators."""
+    try:
+        return field.open('rb')
+    except (ValueError, OSError):
+        logger.warning('stored file missing: %s %s', field.instance.__class__.__name__, field.instance.pk)
+        return None
 
 
 def sniff(content):

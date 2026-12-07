@@ -1,6 +1,6 @@
 # LeadGenius 3.0 — Master Roadmap
 
-**Status as of 2026-12-05 (branch `leadgenius-3`)**
+**Status as of 2026-12-06 (branch `leadgenius-3`)**
 
 | Phase | State |
 |---|---|
@@ -10,7 +10,10 @@
 | Phase 3, agent intelligence | ✅ Done (Milestone 9); see `docs/AGENT_INTELLIGENCE.md` |
 | Phase 4, omnichannel communication | ✅ Done in code (Milestone 10); see `docs/OMNICHANNEL.md`. Every channel except the website chat is *implemented, awaiting credentials*: email was validated end to end locally against a Mailgun stand-in, and nothing has run against a real provider yet |
 | Phase 5, customer experience | ✅ Done in code (Milestone 11); see `docs/CUSTOMER_EXPERIENCE.md`. Public pages, branding, catalogue, enquiries and requests, passwordless customer portal, truthful notifications, recorded analytics, web and Flutter customer mode, workspace screens. Sign-in codes and customer updates need a connected email or SMS channel, which is still awaiting credentials; until then customers use their private request link and see updates in the portal |
-| Phases 6–12 | Not started |
+| Phase 6, restaurant operations | ✅ Done in code (Milestone 12); see `docs/RESTAURANT_OPERATIONS.md`. Orders are partial: no online payment, no delivery |
+| Phases 7–10, 12 | Not started (workflow automation, business intelligence layer, further industries, enterprise, commercial release) |
+| Phase 11, security and performance | **Production readiness audit done (2026-12-06)**: see `docs/PRODUCTION_READINESS_AUDIT.md`. Verdict: ready for internal testing and staging, not for commercial production. Launch blockers are in `docs/PRODUCTION_LAUNCH_CHECKLIST.md` |
+| AI reliability overhaul | **Done locally (2026-12-06), not committed**. Live evaluation of 39 turns: escalations went from 14 to 0 and empty replies from 3 to 0. Final run P50 840 ms, P95 2.7 s, and greetings about 40 ms. Fixes: small talk, unknown questions no longer escalate, date and restaurant facts in prompts, menu search, tool-result fallback, and Gemini in the customer chain. Dale is now an AI guide with a scripted fallback, and per-turn stage timings appear on the agents dashboard. Production throughput needs paid provider capacity. See `docs/AI_RELIABILITY_OVERHAUL.md` |
 
 The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `docs/M6_ARCHITECTURE_AUDIT.md`) describe the plan before this roadmap; where they disagree, this file wins.
 
@@ -102,6 +105,16 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 | Flutter `analyze` | The same 3 known infos |
 | Builds | The Android debug APK builds |
 
+**Production readiness audit (2026-12-06):**
+
+| Suite | Result |
+|---|---|
+| Backend (PostgreSQL) | **1166 tests OK** (1 skipped): the 1135 Phase 6 baseline plus 31 audit tests (cross-tenant route sweep, auth brute force, billing, heartbeat, CORS, AI reply checks) |
+| Backend (SQLite settings) | 1166 tests, 7 skipped. Only the two known SQLite-only failures |
+| Web (headless Chrome) | All 23 workspace pages and 8 public pages: no page errors, no failed requests, no overflow at 1366, 390 or 360 px |
+| Flutter | 119 tests pass; `analyze` shows the same 3 infos; the Android release APK builds; the iOS release builds (unsigned) after raising the target to iOS 14 |
+| Production image | Built and run with `DEBUG=False`: no secrets in the image, static files served, dev pages hidden, HTTPS redirect and security headers on |
+
 ## 1. What exists
 
 | Area | Implementation | State |
@@ -120,7 +133,7 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 | Outbound (older product) | `lead.Lead`, `campaign`, `interaction` (Klaviyo email), meetings | Working for email only; account-level, not per business |
 | DaleAI (older) | Insights, actions, config; `ask` deprecated, sunset 2027-06-30 | Legacy |
 | Restaurant (Phase 6) | `receptionist/restaurant/`: menus with modifiers and allergens, areas, tables and combinations, the availability engine (row locks plus a PostgreSQL exclusion constraint), reservations, waitlist, walk-ins, dining sessions, Decimal pricing, orders, kitchen display, offline payment records, reports, AI tools and a Booking Agent; web, customer page and Flutter screens (`docs/RESTAURANT_OPERATIONS.md`) | Working; orders partial (no online payment, no delivery) |
-| Website | `frontend/static/html/receptionist.html`: a single 6,000-line Vue 3 page | Working |
+| Website | `frontend/static/html/receptionist.html`: a single Vue 3 page of about 8,700 lines | Working |
 | Flutter | `mobile/`: dashboard, inbox, leads, knowledge, agents, platform screens | Working |
 
 ## 2. Incomplete and missing capabilities
@@ -144,7 +157,7 @@ The code is the source of truth. Older documents (`docs/LEADGENIUS_2_PLAN.md`, `
 
 1. **No customer entity.** A `CapturedLead` is fixed 1:1 to a conversation, so a returning customer becomes a new lead each time. Phase 1 addresses this.
 2. **Two lead models.** `lead.Lead` (outbound, account-level) and `receptionist.CapturedLead` (inbound, business-level). They are still separate: Phase 2's CRM builds on `CapturedLead` and `Customer` only, and outbound `lead.Lead` records are not part of it. Reconciling them is open for a later phase.
-3. **Single-file clients.** The website is one 6,000-line Vue page, and `dashboard_api.dart` is 3,000 lines. New modules go in separate sections and files; splitting the page needs a build step and is deferred until a module requires it.
+3. **Single-file clients.** The website is one Vue page of about 8,700 lines, and `dashboard_api.dart` is 3,000 lines. New modules go in separate sections and files; splitting the page needs a build step and is deferred until a module requires it.
 4. **Large view modules.** `receptionist/views.py` and `platform_views.py` are big. New domains get their own modules (`customers/`, later `crm/` and `restaurant/`), plugged into `BusinessViewSet` the way `PlatformActions` is.
 5. **Embeddings.** Stored as JSON and searched with in-process faiss. This is fine at current scale; evaluate pgvector before any separate vector database (Phase 11).
 6. **ASGI serves HTTP only.** There is no live WebSocket push yet, so the dashboards poll.
@@ -206,7 +219,7 @@ P11 Security/perf         continuous; full audit before P12
 | 8 | Business intelligence | Metrics layer, role dashboards, analyst answers from that layer that state their periods | ⏳ |
 | 9 | Industries | Hospitality, real estate, retail, education, professional services (templates, widgets, workflows) | ⏳ |
 | 10 | Enterprise and mobile | Location managers, granular permissions, central audit, API keys, webhooks, SSO review, Flutter operational parity | ⏳ |
-| 11 | Security and performance | Full audit, indexes and N+1 review, monitoring, backup and restore drills | ⏳ |
+| 11 | Security and performance | Full audit, indexes and N+1 review, monitoring, backup and restore drills | 🟡 Audit done (2026-12-06, `docs/PRODUCTION_READINESS_AUDIT.md`): 20 findings fixed locally, including secrets in the image, a missing scheduler, brute-force protection and invisible errors. Monitoring, backups and restore drills need production infrastructure (owner) |
 | 12 | Commercial release | Entitlement and billing verification, production config, deployment docs, release validation | ⏳ |
 
 Each phase is delivered as its own milestone and commit, with tests, documentation and an update to this table. Anything that needs the owner's authorisation is listed in §5 and is never done silently: production deploys, remote pushes, live billing changes, paid services, real customer messages, and destructive or irreversible data operations.

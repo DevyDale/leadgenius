@@ -402,7 +402,10 @@ class CommunicationActions:
                                 business=business, status='STORED')
         if not scope.can_see(row.message.conversation):
             return Response({'error': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
-        response = FileResponse(row.file.open('rb'), as_attachment=True, filename=row.filename,
+        handle = attachment_store.open_stored(row.file)
+        if handle is None:
+            return Response({'error': 'This file is no longer available.'}, status=status.HTTP_404_NOT_FOUND)
+        response = FileResponse(handle, as_attachment=True, filename=row.filename,
                                 content_type=row.content_type or 'application/octet-stream')
         response['X-Content-Type-Options'] = 'nosniff'
         response['Content-Security-Policy'] = "default-src 'none'; sandbox"

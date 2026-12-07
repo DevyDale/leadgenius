@@ -480,7 +480,7 @@ class RestaurantActions:
             q = p['q'].strip()[:80]
             qs = qs.filter(Q(name__icontains=q) | Q(phone__icontains=q) | Q(email__icontains=q) |
                            Q(reference__iexact=q))
-        rows = list(qs.order_by('start_at', 'pk')[:300])
+        rows = list(qs.order_by('start_at', 'pk').prefetch_related(reservations.active_allocations_prefetch())[:300])
         return Response({'results': [reservations.staff_dict(r) for r in rows],
                          'counts': _counts(rows)})
 

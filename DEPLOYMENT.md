@@ -1,3 +1,8 @@
+> **Superseded (2026-12-06).** Use `backend/project/docs/PRODUCTION_DEPLOYMENT_GUIDE.md`. This staging runbook
+> predates Celery Beat being required (three scheduled jobs and a heartbeat now run on it), the
+> `btree_gist` prerequisite, the `.dockerignore`, build-time `collectstatic` and the private file store.
+> Parts of it are wrong today, starting with "No `beat` process" in §1.
+
 # LeadGenius Staging Deployment
 
 This document is the staging deployment runbook and post-deployment

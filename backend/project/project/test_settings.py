@@ -26,3 +26,8 @@ RAG_RERANKER_PROVIDER = "none"
 AI_USAGE_RECORDING = "sync"
 OPENAI_API_KEY = ""
 ANTHROPIC_API_KEY = ""
+
+# The whole suite signs up and signs in from one address with a shared cache,
+# so the per-IP auth caps are lifted here. accounts.tests applies the
+# production rates explicitly (override_settings) to test the throttles.
+AUTH_THROTTLE_RATES = {scope: "10000/min" for scope in AUTH_THROTTLE_RATES}

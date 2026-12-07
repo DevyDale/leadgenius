@@ -23,29 +23,29 @@ app = "leadgenius-REPLACE-ME"
 primary_region = "REPLACE-ME"
 
 [build]
-  # Uses the Dockerfile in this same directory as-is - no build-time
-  # secrets required (collectstatic now runs in release_command below,
-  # where real secrets ARE available, specifically so SECRET_KEY doesn't
-  # need to be injected as a build arg just to satisfy the fail-loudly
-  # check in settings.py when DEBUG=False).
+  # Uses the Dockerfile in this same directory as-is. No build-time secrets
+  # are needed: the Dockerfile runs collectstatic with a throwaway
+  # build-only key and no database.
 
 [deploy]
   # Runs once per deploy, before new machines start taking traffic, with
-  # the full secret set available (unlike the build step). Combines
-  # migrate + collectstatic here rather than at build time - this
-  # Dockerfile has no DB/secrets access during `docker build`, and
-  # baking collectstatic into the image would need a throwaway SECRET_KEY
-  # build-arg for no real benefit over just running it here.
-  release_command = "sh -c 'python manage.py migrate --noinput && python manage.py collectstatic --noinput'"
+  # the full secret set available (unlike the build step). Migrations only:
+  # static files are collected into the image by the Dockerfile, because this
+  # command runs on a temporary machine whose files never reach web machines.
+  release_command = "python manage.py migrate --noinput"
 
 [processes]
-  # No `beat` entry - django_celery_beat is installed but genuinely
-  # unused (confirmed: campaign/views.py's process_due action is the
-  # actual trigger for due campaign sends - the Campaigns page calls it
-  # on load and via a manual button, not a scheduler). Add one only if
-  # that changes.
-  web    = "gunicorn project.wsgi:application --bind 0.0.0.0:8000 --workers 2 --timeout 60"
+  # web matches the Dockerfile CMD and Procfile: gthread workers, so a chat
+  # request waiting on an AI provider (up to ~20 s) does not hold a whole
+  # worker. Tune WEB_CONCURRENCY / GUNICORN_THREADS with secrets, not here.
+  web    = "sh -c 'exec gunicorn project.wsgi:application --bind 0.0.0.0:8000 --workers ${WEB_CONCURRENCY:-2} --threads ${GUNICORN_THREADS:-4} --worker-class gthread --timeout ${GUNICORN_TIMEOUT:-30}'"
   worker = "celery -A project worker --loglevel=info --concurrency=2"
+  # Exactly ONE beat machine, ever (`fly scale count beat=1`): two would
+  # send every scheduled job twice. settings.CELERY_BEAT_SCHEDULE holds the
+  # CRM follow-up alerts (5 min), daily summaries (hourly) and the channel
+  # delivery sweep (5 min: retries, held-attachment rescans). Without this
+  # process none of them run.
+  beat   = "celery -A project beat --loglevel=info --schedule /tmp/celerybeat-schedule"
 
 [http_service]
   internal_port = 8000
@@ -77,6 +77,13 @@ primary_region = "REPLACE-ME"
   cpu_kind = "shared"
   cpus = 1
   memory_mb = 512
+
+[[vm]]
+  processes = ["beat"]
+  # Beat only sends schedule ticks; it does no work itself.
+  cpu_kind = "shared"
+  cpus = 1
+  memory_mb = 256
 
 [[vm]]
   processes = ["worker"]

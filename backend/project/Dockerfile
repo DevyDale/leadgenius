@@ -14,6 +14,15 @@ RUN pip install --no-cache-dir -r requirements.txt pyotp
 
 COPY . .
 
+# Static files are collected into the image at build time. Every web
+# machine serves them from STATIC_ROOT through WhiteNoise, so they must be
+# in the image itself: a release/pre-deploy command runs on a temporary
+# machine whose files never reach the web machines (docs/
+# PRODUCTION_DEPLOYMENT_GUIDE.md). collectstatic needs no database and no
+# real secret; the throwaway key below exists only for this build step.
+RUN DEBUG=False SECRET_KEY=collectstatic-build-only DATABASE_URL=sqlite:////tmp/build.sqlite3 \
+    python manage.py collectstatic --noinput
+
 EXPOSE 8000
 
 # gthread (real OS threads, not gevent): the codebase already assumes real

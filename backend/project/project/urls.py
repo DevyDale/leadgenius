@@ -2,6 +2,7 @@ from django.contrib import admin
 from django.urls import path, include, re_path
 from django.conf import settings
 from django.conf.urls.static import static  # ADD THIS IMPORT
+from django.http import Http404
 from django.views.static import serve
 import os
 from accounts import views
@@ -35,9 +36,17 @@ urlpatterns = [
     path('', views.index, name='index'),
 ]
 
-# Serve HTML files directly from static/html folder
+# Serve HTML files directly from static/html folder. Pages whose name starts
+# with "_" are local development helpers (one signs in with test
+# credentials) and are never served when DEBUG is off.
+def serve_page(request, path, document_root):
+    if not settings.DEBUG and any(part.startswith('_') for part in path.split('/')):
+        raise Http404('No such page.')
+    return serve(request, path, document_root=document_root)
+
+
 urlpatterns += [
-    re_path(r'^(?P<path>.*\.html)$', serve, {
+    re_path(r'^(?P<path>.*\.html)$', serve_page, {
         'document_root': os.path.join(settings.FRONTEND_DIR, 'static/html'),
     }),
 ]

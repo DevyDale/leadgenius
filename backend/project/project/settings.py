@@ -270,6 +270,21 @@ REST_FRAMEWORK = {
     "NUM_PROXIES": int(os.environ.get("NUM_TRUSTED_PROXIES", "0")),
 }
 
+# Per-IP limits on the public account endpoints (accounts/throttles.py).
+# Coarse caps: the per-username sign-in lockout is the main defence. Raise
+# them (JSON in AUTH_THROTTLE_RATES_JSON) if customers sit behind
+# carrier-grade NAT and legitimately share one address.
+AUTH_THROTTLE_RATES = {
+    "auth_login": "30/min",
+    "auth_register": "30/hour",
+    "auth_reset": "10/hour",
+    "auth_verify": "30/hour",
+    "auth_social": "30/min",
+}
+if os.environ.get("AUTH_THROTTLE_RATES_JSON"):
+    import json as _json
+    AUTH_THROTTLE_RATES.update(_json.loads(os.environ["AUTH_THROTTLE_RATES_JSON"]))
+
 # =============================================================================
 # CORS
 # =============================================================================
@@ -281,8 +296,17 @@ CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
     "http://localhost:5173",
+    "http://localhost:5050",   # Flutter web dev server (flutter run -d chrome --web-port 5050)
     "https://localhost:8000"
 ]
+# Production and Flutter web origins, exact and comma-separated (for example
+# "https://app.example.com"). No wildcards: the widget's public endpoints
+# already allow any origin through PublicWidgetCorsMiddleware, and staff
+# APIs must only answer the origins that host LeadGenius's own clients.
+_extra_cors = [o.strip().rstrip("/") for o in os.environ.get("EXTRA_CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()]
+if any("*" in o for o in _extra_cors):
+    raise RuntimeError("EXTRA_CORS_ALLOWED_ORIGINS must list exact origins; wildcards are not allowed.")
+CORS_ALLOWED_ORIGINS += _extra_cors
 
 CORS_ALLOW_CREDENTIALS = True
 
@@ -364,6 +388,8 @@ CELERY_BEAT_SCHEDULE = {
     "crm-follow-up-alerts": {"task": "receptionist.tasks.crm_follow_up_alerts", "schedule": 300.0},
     "crm-daily-summaries": {"task": "receptionist.tasks.crm_daily_summaries", "schedule": 3600.0},
     "channel-delivery-sweep": {"task": "receptionist.tasks.channel_sweep", "schedule": 300.0},
+    # Proves Beat and a worker are both alive; /ready/ reports its age.
+    "background-heartbeat": {"task": "receptionist.tasks.heartbeat", "schedule": 60.0},
 }
 
 # =============================================================================
@@ -406,7 +432,13 @@ MEDIA_ROOT = BASE_DIR / "media"
 # (request.build_absolute_uri), matching how Stripe's success/cancel URLs
 # are already built elsewhere in this file, rather than a separate
 # hardcoded frontend base URL.
-EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend")
+# Production default is the dummy backend (sends nothing, logs nothing):
+# the console backend writes whole messages - password-reset and
+# verification links included - to stdout, i.e. into the platform's logs,
+# where anyone with log access could use them (production readiness audit
+# SEC-05). Set EMAIL_BACKEND and EMAIL_* to send real mail.
+EMAIL_BACKEND = os.environ.get("EMAIL_BACKEND", "django.core.mail.backends.console.EmailBackend" if DEBUG
+                               else "django.core.mail.backends.dummy.EmailBackend")
 EMAIL_HOST = os.environ.get("EMAIL_HOST", "")
 EMAIL_PORT = int(os.environ.get("EMAIL_PORT", "587"))
 EMAIL_HOST_USER = os.environ.get("EMAIL_HOST_USER", "")
@@ -651,6 +683,30 @@ META_GRAPH_BASE = os.environ.get("META_GRAPH_BASE", "https://graph.facebook.com"
 INSTAGRAM_GRAPH_BASE = os.environ.get("INSTAGRAM_GRAPH_BASE", "https://graph.instagram.com")
 TWILIO_API_BASE = os.environ.get("TWILIO_API_BASE", "https://api.twilio.com")
 CHANNEL_WEBHOOK_MAX_AGE_SECONDS = 15 * 60
+
+# =============================================================================
+# LOGGING - everything to stdout, where the platform collects it
+# =============================================================================
+# Without this, Django's defaults send unhandled-exception tracebacks
+# (django.request) only to mail_admins when DEBUG is off - and no ADMINS are
+# configured - so a production 500 left no trace anywhere unless Sentry was
+# set up. INFO logs from the app were dropped too (production readiness
+# audit OPS-01). LOG_LEVEL adjusts the app's level; tracebacks always log.
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "formatters": {
+        "plain": {"format": "%(asctime)s %(levelname)s %(name)s %(process)d %(message)s"},
+    },
+    "handlers": {
+        "stdout": {"class": "logging.StreamHandler", "formatter": "plain"},
+    },
+    "root": {"handlers": ["stdout"], "level": os.environ.get("LOG_LEVEL", "WARNING" if DEBUG else "INFO")},
+    "loggers": {
+        "django.request": {"handlers": ["stdout"], "level": "ERROR", "propagate": False},
+        "django.security": {"handlers": ["stdout"], "level": "WARNING", "propagate": False},
+    },
+}
 
 # =============================================================================
 # ERROR MONITORING (Sentry) - inert unless SENTRY_DSN is set

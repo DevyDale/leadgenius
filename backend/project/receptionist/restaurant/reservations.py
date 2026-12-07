@@ -438,9 +438,21 @@ def convert_request(customer_request, data, *, user):
 
 # ── output ───────────────────────────────────────────────────────────────
 
+def active_allocations_prefetch():
+    """For lists: load every row's active tables in one query
+    (production readiness audit PERF-01); tables_of() uses it when present."""
+    from django.db.models import Prefetch
+    from ..models import ReservationTable
+    return Prefetch('allocations', to_attr='prefetched_active_allocations',
+                    queryset=ReservationTable.objects.filter(active=True).select_related('table')
+                    .order_by('table__number'))
+
+
 def tables_of(res):
-    return [{'id': a.table_id, 'number': a.table.number}
-            for a in res.allocations.filter(active=True).select_related('table').order_by('table__number')]
+    allocations = getattr(res, 'prefetched_active_allocations', None)
+    if allocations is None:
+        allocations = res.allocations.filter(active=True).select_related('table').order_by('table__number')
+    return [{'id': a.table_id, 'number': a.table.number} for a in allocations]
 
 
 def staff_dict(res, events=False):

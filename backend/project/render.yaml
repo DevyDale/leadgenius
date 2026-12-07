@@ -1,3 +1,8 @@
+# NOT A SUPPORTED DEPLOYMENT TARGET (production readiness audit, DEP-04).
+# This early file predates the worker, Beat, Redis, the private file store
+# and the btree_gist prerequisite: deploying it would run the web process
+# alone, with no background jobs, no shared cache and no persistent files.
+# Kept only for history. Use docs/PRODUCTION_DEPLOYMENT_GUIDE.md.
 services:
   - type: web
     name: django-backend

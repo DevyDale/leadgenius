@@ -61,3 +61,70 @@ class HealthEndpointTestCase(TestCase):
         body = response.content.decode()
         for leaky in ('Traceback', 'DATABASE_URL', 'postgres://', 'postgresql://', 'SECRET_KEY'):
             self.assertNotIn(leaky, body)
+
+
+class BackgroundHeartbeatTestCase(TestCase):
+    """Production readiness audit: /ready/ reports whether a Celery worker
+    and Beat are running (docs/PRODUCTION_READINESS_AUDIT.md, REL-02)."""
+
+    def _ready_with(self, stored):
+        with patch('redis.from_url') as from_url:
+            from_url.return_value.ping.return_value = True
+            from_url.return_value.get.return_value = stored
+            return self.client.get('/ready/')
+
+    def test_a_recent_heartbeat_reports_background_ok(self):
+        import time
+        response = self._ready_with(str(int(time.time()) - 30).encode())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['checks']['background'], 'ok')
+
+    def test_an_old_heartbeat_is_stale_but_does_not_fail_readiness(self):
+        import time
+        response = self._ready_with(str(int(time.time()) - 3600).encode())
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()['checks']['background'], 'stale')
+
+    def test_no_heartbeat_is_unknown(self):
+        response = self._ready_with(None)
+        self.assertEqual(response.json()['checks']['background'], 'unknown')
+
+    @patch('redis.from_url')
+    def test_broker_down_makes_background_unknown(self, from_url):
+        from_url.return_value.ping.side_effect = Exception('refused')
+        response = self.client.get('/ready/')
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()['checks']['background'], 'unknown')
+
+    def test_the_heartbeat_task_records_the_time(self):
+        from receptionist import tasks
+        with patch('redis.from_url') as from_url:
+            tasks.heartbeat()
+        key, value = from_url.return_value.set.call_args.args
+        self.assertEqual(key, tasks.HEARTBEAT_KEY)
+        self.assertTrue(value.isdigit())
+
+    def test_beat_schedules_the_heartbeat(self):
+        from django.conf import settings
+        tasks = {entry['task'] for entry in settings.CELERY_BEAT_SCHEDULE.values()}
+        self.assertIn('receptionist.tasks.heartbeat', tasks)
+
+
+class CorsOriginsTestCase(TestCase):
+    """Production readiness audit (CFG-03): staff APIs answer only listed
+    origins; production and Flutter web origins come from
+    EXTRA_CORS_ALLOWED_ORIGINS."""
+
+    def preflight(self, origin):
+        return self.client.options('/api/auth/login/', HTTP_ORIGIN=origin,
+                                   HTTP_ACCESS_CONTROL_REQUEST_METHOD='POST')
+
+    def test_an_unlisted_origin_gets_no_cors_grant(self):
+        response = self.preflight('https://evil.example')
+        self.assertNotIn('access-control-allow-origin', response.headers)
+
+    def test_a_listed_origin_is_granted(self):
+        from django.test import override_settings
+        with override_settings(CORS_ALLOWED_ORIGINS=list(settings.CORS_ALLOWED_ORIGINS) + ['https://app.example.com']):
+            response = self.preflight('https://app.example.com')
+        self.assertEqual(response.headers.get('access-control-allow-origin'), 'https://app.example.com')
