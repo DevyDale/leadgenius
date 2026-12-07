@@ -23,6 +23,15 @@ COPY . .
 RUN DEBUG=False SECRET_KEY=collectstatic-build-only DATABASE_URL=sqlite:////tmp/build.sqlite3 \
     python manage.py collectstatic --noinput
 
+# Run as an unprivileged user (production readiness audit SEC-09). The code
+# stays owned by root and read-only to the app; only the upload folders are
+# writable (Beat keeps its schedule in /tmp, see fly.toml). UID 1000 matches
+# the usual Linux developer account for the bind-mounted dev stack.
+RUN useradd --uid 1000 --create-home --shell /usr/sbin/nologin app \
+    && mkdir -p /app/media /app/private_media \
+    && chown -R app:app /app/media /app/private_media
+USER app
+
 EXPOSE 8000
 
 # gthread (real OS threads, not gevent): the codebase already assumes real

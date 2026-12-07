@@ -1,15 +1,16 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <title>LeadGenius — AI Receptionist</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css" rel="stylesheet">
-  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
-  <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+  <script src="/static/vendor/tailwindcss/tailwindcss-play-3.4.17.js"></script>
+  <link href="/static/vendor/fontawesome/css/all.min.css" rel="stylesheet">
+  <script src="/static/vendor/vue/vue.global.prod.js"></script>
+  <script src="/static/vendor/axios/axios.min.js"></script>
   <script src="/static/js/restaurant-workspace.js"></script>
-  <script src="https://unpkg.com/@lottiefiles/dotlottie-wc@0.8.5/dist/dotlottie-wc.js" type="module"></script>
+  <script src="/static/vendor/dotlottie-wc/dotlottie-wc.js" type="module"></script>
   <link rel="stylesheet" href="/static/css/design-system.css">
   <style>
     [v-cloak] { display: none; }
@@ -912,7 +913,7 @@
     <!-- SIDEBAR -->
     <aside class="lg-sidebar">
       <div class="flex items-center gap-2 px-1 mb-8">
-        <dotlottie-wc src="https://lottie.host/e9708fb4-6571-4c87-bdc0-6a77971defe5/cXKtlzOZSU.lottie" autoplay loop style="width: 40px; height: 40px;"></dotlottie-wc>
+        <dotlottie-wc src="/static/vendor/lottie/e9708fb4-6571-4c87-bdc0-6a77971defe5-cXKtlzOZSU.lottie" autoplay loop style="width: 40px; height: 40px;"></dotlottie-wc>
         <span class="lg-logo text-sm">LeadGenius</span>
       </div>
       <nav class="flex-1 flex flex-col gap-1">
@@ -961,7 +962,7 @@
           <button v-if="businesses.length" @click="$refs.businessDialog.showModal()" class="lg-btn lg-btn-secondary" aria-haspopup="dialog" style="flex-shrink:0;white-space:nowrap"><i class="fas fa-building"></i> Your businesses</button>
           <button v-if="businesses.length" @click="showNewBusiness = true; businessPriceConfirm = null; newBizError = ''" class="lg-btn lg-btn-secondary" style="flex-shrink: 0; white-space: nowrap;"><i class="fas fa-plus"></i> New Business</button>
           <button v-if="businesses.length && !isBusinessLibrary" @click="openNotifications" class="lg-notif-btn" style="flex-shrink: 0; white-space: nowrap;">
-            <dotlottie-wc v-if="hasNewNotifications" src="https://lottie.host/1e9943e4-d553-4a0d-81e1-a82f81e8a920/4cBKCJbOdT.lottie" autoplay loop class="lg-notif-icon-anim"></dotlottie-wc>
+            <dotlottie-wc v-if="hasNewNotifications" src="/static/vendor/lottie/1e9943e4-d553-4a0d-81e1-a82f81e8a920-4cBKCJbOdT.lottie" autoplay loop class="lg-notif-icon-anim"></dotlottie-wc>
             <i v-else class="fas fa-bell"></i>
             Notifications
           </button>
@@ -1011,7 +1012,7 @@
             <!-- Conversations: list -->
             <template v-if="notifTab === 'conversations' && !activeConversation">
               <div v-if="!filteredNotifQueue.length" class="lg-empty-state">
-                <dotlottie-wc src="https://lottie.host/3cee2be7-3dc8-4fa9-8e04-cbc37e6eca6d/En6hmceYyc.lottie" autoplay loop class="lg-empty-lottie"></dotlottie-wc>
+                <dotlottie-wc src="/static/vendor/lottie/3cee2be7-3dc8-4fa9-8e04-cbc37e6eca6d-En6hmceYyc.lottie" autoplay loop class="lg-empty-lottie"></dotlottie-wc>
                 <p class="lg-empty-title">No conversations yet</p>
                 <p class="lg-empty-sub">Once your widget is installed, visitor chats show up here ranked by urgency.</p>
               </div>
@@ -1050,7 +1051,7 @@
             <!-- Leads -->
             <template v-else>
               <div v-if="!filteredNotifLeads.length" class="lg-empty-state">
-                <dotlottie-wc src="https://lottie.host/3cee2be7-3dc8-4fa9-8e04-cbc37e6eca6d/En6hmceYyc.lottie" autoplay loop class="lg-empty-lottie"></dotlottie-wc>
+                <dotlottie-wc src="/static/vendor/lottie/3cee2be7-3dc8-4fa9-8e04-cbc37e6eca6d-En6hmceYyc.lottie" autoplay loop class="lg-empty-lottie"></dotlottie-wc>
                 <p class="lg-empty-title">You have no leads yet</p>
                 <p class="lg-empty-sub">Captured leads from escalated conversations show up here.</p>
               </div>
@@ -1136,7 +1137,7 @@
 
           <div v-if="!filteredBusinesses.length" class="lg-card">
             <div class="lg-empty-state">
-              <dotlottie-wc src="https://lottie.host/3cee2be7-3dc8-4fa9-8e04-cbc37e6eca6d/En6hmceYyc.lottie" autoplay loop class="lg-empty-lottie"></dotlottie-wc>
+              <dotlottie-wc src="/static/vendor/lottie/3cee2be7-3dc8-4fa9-8e04-cbc37e6eca6d-En6hmceYyc.lottie" autoplay loop class="lg-empty-lottie"></dotlottie-wc>
               <p class="lg-empty-title">No businesses found</p>
               <p class="lg-empty-sub">Try a different search, or add a new business.</p>
             </div>
@@ -1411,7 +1412,7 @@
               </table>
             </div>
             <div v-if="!filteredLeadsTable.length" class="lg-empty-state">
-              <dotlottie-wc src="https://lottie.host/3cee2be7-3dc8-4fa9-8e04-cbc37e6eca6d/En6hmceYyc.lottie" autoplay loop class="lg-empty-lottie"></dotlottie-wc>
+              <dotlottie-wc src="/static/vendor/lottie/3cee2be7-3dc8-4fa9-8e04-cbc37e6eca6d-En6hmceYyc.lottie" autoplay loop class="lg-empty-lottie"></dotlottie-wc>
               <p class="lg-empty-title">You have no leads yet</p>
               <p class="lg-empty-sub">Captured leads from your chatbot's conversations will show up here.</p>
             </div>
@@ -3294,7 +3295,7 @@
             </section>
             <div v-if="!filteredKbBusinesses.length" class="lg-card">
               <div class="lg-empty-state">
-                <dotlottie-wc src="https://lottie.host/3cee2be7-3dc8-4fa9-8e04-cbc37e6eca6d/En6hmceYyc.lottie" autoplay loop class="lg-empty-lottie"></dotlottie-wc>
+                <dotlottie-wc src="/static/vendor/lottie/3cee2be7-3dc8-4fa9-8e04-cbc37e6eca6d-En6hmceYyc.lottie" autoplay loop class="lg-empty-lottie"></dotlottie-wc>
                 <p class="lg-empty-title">No businesses found</p>
                 <p class="lg-empty-sub">Try a different search, or add a new business.</p>
               </div>
@@ -3545,7 +3546,7 @@
             </div>
             <div v-if="!filteredChatbotBusinesses.length" class="lg-card">
               <div class="lg-empty-state">
-                <dotlottie-wc src="https://lottie.host/3cee2be7-3dc8-4fa9-8e04-cbc37e6eca6d/En6hmceYyc.lottie" autoplay loop class="lg-empty-lottie"></dotlottie-wc>
+                <dotlottie-wc src="/static/vendor/lottie/3cee2be7-3dc8-4fa9-8e04-cbc37e6eca6d-En6hmceYyc.lottie" autoplay loop class="lg-empty-lottie"></dotlottie-wc>
                 <p class="lg-empty-title">No businesses found</p>
                 <p class="lg-empty-sub">Try a different search, or add a new business.</p>
               </div>
@@ -4092,7 +4093,7 @@
                 <span v-if="sessions.length" class="lg-badge lg-badge-accent">{{ sessions.length }}</span>
               </div>
               <div v-if="!sessions.length" class="lg-empty-state">
-                <dotlottie-wc src="https://lottie.host/3cee2be7-3dc8-4fa9-8e04-cbc37e6eca6d/En6hmceYyc.lottie" autoplay loop class="lg-empty-lottie"></dotlottie-wc>
+                <dotlottie-wc src="/static/vendor/lottie/3cee2be7-3dc8-4fa9-8e04-cbc37e6eca6d-En6hmceYyc.lottie" autoplay loop class="lg-empty-lottie"></dotlottie-wc>
                 <p class="lg-empty-title">No active sessions</p>
                 <p class="lg-empty-sub">Sessions from signing in will show up here.</p>
               </div>
@@ -4646,7 +4647,7 @@
 
     <!-- Dale: persistent product guide, visible on every page of the app -->
     <button v-if="!daleOpen" @click="openDale" class="lg-dale-fab" aria-label="Open Dale, your LeadGenius guide">
-      <dotlottie-wc src="https://lottie.host/ef648f0f-6118-475c-9753-6ff4ba099114/P33iyR6Mqn.lottie" autoplay loop class="lg-dale-fab-lottie"></dotlottie-wc><span>Dale</span>
+      <dotlottie-wc src="/static/vendor/lottie/ef648f0f-6118-475c-9753-6ff4ba099114-P33iyR6Mqn.lottie" autoplay loop class="lg-dale-fab-lottie"></dotlottie-wc><span>Dale</span>
     </button>
     <div v-else class="lg-dale-panel" role="dialog" aria-label="Dale, your LeadGenius guide">
       <div class="lg-dale-header">

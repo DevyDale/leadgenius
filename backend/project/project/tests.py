@@ -128,3 +128,69 @@ class CorsOriginsTestCase(TestCase):
         with override_settings(CORS_ALLOWED_ORIGINS=list(settings.CORS_ALLOWED_ORIGINS) + ['https://app.example.com']):
             response = self.preflight('https://app.example.com')
         self.assertEqual(response.headers.get('access-control-allow-origin'), 'https://app.example.com')
+
+
+class PageSecurityHeadersTestCase(TestCase):
+    """Production readiness audit SEC-12: pages carry a Content-Security-Policy
+    and load their libraries from this server, not public CDNs."""
+
+    ALLOWED_EXTERNAL = ('https://accounts.google.com/', 'https://appleid.cdn-apple.com/',
+                        'https://fonts.googleapis.com/')
+
+    def test_html_pages_send_a_content_security_policy(self):
+        for url in ('/receptionist.html', '/auth1.html', '/splash.html', '/b/no-such-page/'):
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 200, url)
+            csp = response['Content-Security-Policy']
+            self.assertIn("default-src 'self'", csp, url)
+            self.assertIn("frame-ancestors 'none'", csp, url)
+            self.assertIn("connect-src 'self' https://accounts.google.com", csp, url)
+            self.assertNotIn('unpkg.com', csp, url)
+            self.assertEqual(response['X-Frame-Options'], 'DENY', url)
+
+    def test_pages_load_scripts_and_styles_only_from_allowed_origins(self):
+        import glob
+        import os
+        import re
+        from django.conf import settings
+        pattern = re.compile(r'<(?:script|link)\b[^>]*\b(?:src|href)="(https?://[^"]+)"')
+        for path in glob.glob(os.path.join(settings.FRONTEND_DIR, 'static/html/*.html')):
+            with open(path, encoding='utf-8') as handle:
+                for url in pattern.findall(handle.read()):
+                    self.assertTrue(url.startswith(self.ALLOWED_EXTERNAL), f'{os.path.basename(path)} loads {url}')
+
+    def test_vendored_libraries_are_present(self):
+        import os
+        from django.conf import settings
+        vendor = os.path.join(settings.FRONTEND_DIR, 'static/vendor')
+        for name in ('vue/vue.global.prod.js', 'axios/axios.min.js', 'tailwindcss/tailwindcss-play-3.4.17.js',
+                     'dotlottie-wc/dotlottie-wc.js', 'dotlottie-wc/dotlottie-player.wasm',
+                     'fontawesome/css/all.min.css', 'fontawesome/webfonts/fa-solid-900.woff2'):
+            self.assertTrue(os.path.getsize(os.path.join(vendor, name)) > 0, name)
+
+
+class DatabaseOptionsTestCase(TestCase):
+    """SEC-13: the settings must keep the TLS mode dj_database_url sets."""
+
+    def test_ssl_mode_from_the_url_is_kept(self):
+        import subprocess
+        import sys
+        code = ("import os,django;os.environ['DJANGO_SETTINGS_MODULE']='project.settings';django.setup();"
+                "from django.conf import settings as s;o=s.DATABASES['default']['OPTIONS'];"
+                "print(o.get('sslmode'), o['options'])")
+        env = {**__import__('os').environ, 'DEBUG': 'False', 'SECRET_KEY': 'test-only', 'ALLOWED_HOSTS': 'a.example',
+               'DATABASE_URL': 'postgres://u:p@db.example:5432/app?sslmode=verify-full',
+               'DB_STATEMENT_TIMEOUT_MS': '30000'}
+        out = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.stdout.strip().splitlines()[-1], 'verify-full -c statement_timeout=30000', out.stderr[-500:])
+
+    def test_production_requires_tls_when_the_url_does_not_say(self):
+        import subprocess
+        import sys
+        code = ("import os,django;os.environ['DJANGO_SETTINGS_MODULE']='project.settings';django.setup();"
+                "from django.conf import settings as s;print(s.DATABASES['default']['OPTIONS'].get('sslmode'))")
+        env = {**__import__('os').environ, 'DEBUG': 'False', 'SECRET_KEY': 'test-only', 'ALLOWED_HOSTS': 'a.example',
+               'DATABASE_URL': 'postgres://u:p@db.example:5432/app'}
+        env.pop('DATABASE_SSL_REQUIRE', None)
+        out = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(out.stdout.strip().splitlines()[-1], 'require', out.stderr[-500:])

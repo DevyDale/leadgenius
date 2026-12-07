@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="en" class="dark">
 <head>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -8,15 +9,15 @@
   <meta http-equiv="Expires" content="0">
   <title>LeadGenius — Sign In / Sign Up</title>
   <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.6.0/css/all.min.css" rel="stylesheet"/>
-  <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
-  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <link href="/static/vendor/fontawesome/css/all.min.css" rel="stylesheet"/>
+  <script src="/static/vendor/axios/axios.min.js"></script>
+  <script src="/static/vendor/vue/vue.global.prod.js"></script>
   <!-- Loaded blocking (not async/defer) like the libraries above, so
        window.google / window.AppleID are guaranteed ready before the Vue
        app below initializes the buttons. -->
   <script src="https://accounts.google.com/gsi/client"></script>
   <script src="https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js"></script>
-  <script src="https://unpkg.com/@lottiefiles/dotlottie-wc@0.8.5/dist/dotlottie-wc.js" type="module"></script>
+  <script src="/static/vendor/dotlottie-wc/dotlottie-wc.js" type="module"></script>
   <style>
     /* Pairs with onboarding.html's matching rule + view-transition-name so
        the hero logo keeps morphing smoothly across the whole entry flow. */
@@ -204,7 +205,7 @@
         <div class="orb orb-2"></div>
         <div class="orb orb-3"></div>
         <div class="visual-core">
-          <dotlottie-wc src="https://lottie.host/e9708fb4-6571-4c87-bdc0-6a77971defe5/cXKtlzOZSU.lottie" autoplay loop></dotlottie-wc>
+          <dotlottie-wc src="/static/vendor/lottie/e9708fb4-6571-4c87-bdc0-6a77971defe5-cXKtlzOZSU.lottie" autoplay loop></dotlottie-wc>
           <div class="visual-eyebrow">{{ {signin:'Welcome Back', signup:'Get Started', forgot:'Account Recovery', reset:'Account Recovery'}[mode] }}</div>
           <h1 class="visual-title">LeadGenius</h1>
           <p class="visual-tagline">{{ {signin:'Sign in to keep watching every lead — day or night.', signup:'Create your account and your AI receptionist is minutes away.', forgot:"We'll email you a secure link to get back in.", reset:'Almost there — set a new password to continue.'}[mode] }}</p>

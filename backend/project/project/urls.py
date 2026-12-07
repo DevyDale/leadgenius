@@ -7,6 +7,7 @@ from django.views.static import serve
 import os
 from accounts import views
 from . import health
+from .page_security import apply_page_headers
 from receptionist import experience_views
 
 urlpatterns = [
@@ -42,7 +43,7 @@ urlpatterns = [
 def serve_page(request, path, document_root):
     if not settings.DEBUG and any(part.startswith('_') for part in path.split('/')):
         raise Http404('No such page.')
-    return serve(request, path, document_root=document_root)
+    return apply_page_headers(serve(request, path, document_root=document_root))
 
 
 urlpatterns += [

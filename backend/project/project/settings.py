@@ -94,9 +94,13 @@ CSRF_TRUSTED_ORIGINS = [
 # =============================================================================
 SECURE_BROWSER_XSS_FILTER = True
 SECURE_CONTENT_TYPE_NOSNIFF = True
-SECURE_HSTS_SECONDS = 31536000 if not DEBUG else 0
-SECURE_HSTS_INCLUDE_SUBDOMAINS = True
-SECURE_HSTS_PRELOAD = True
+# HSTS for this host is on in production. Covering every subdomain and asking
+# browsers to preload the domain are hard to undo, so they are opt-in once the
+# production domain and its subdomains are known to be HTTPS-only
+# (production readiness audit SEC-10; PRODUCTION_DEPLOYMENT_RUNBOOK.md).
+SECURE_HSTS_SECONDS = int(os.environ.get("SECURE_HSTS_SECONDS", "31536000")) if not DEBUG else 0
+SECURE_HSTS_INCLUDE_SUBDOMAINS = os.environ.get("SECURE_HSTS_INCLUDE_SUBDOMAINS", "False").lower() == "true"
+SECURE_HSTS_PRELOAD = os.environ.get("SECURE_HSTS_PRELOAD", "False").lower() == "true"
 SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_SECURE = not DEBUG
 SECURE_SSL_REDIRECT = not DEBUG
@@ -205,15 +209,24 @@ DATABASES = {
         default=os.environ.get("DATABASE_URL"),
         conn_max_age=600,
         conn_health_checks=True,
-        ssl_require=os.environ.get("DATABASE_SSL_REQUIRE", "false" if DEBUG else "true").lower() == "true",
+        # An explicit ?sslmode= in DATABASE_URL (for example verify-full) wins;
+        # otherwise production requires TLS.
+        ssl_require=("sslmode=" not in (os.environ.get("DATABASE_URL") or "")
+                     and os.environ.get("DATABASE_SSL_REQUIRE", "false" if DEBUG else "true").lower() == "true"),
     )
 }
 
-# Optional: add client_encoding and options directly
-DATABASES["default"]["OPTIONS"] = {
+# Merge (never replace) the connection options: dj_database_url puts
+# sslmode there (from ssl_require, or ?sslmode= in DATABASE_URL), and
+# replacing the dict silently dropped it, so production never required TLS
+# to the database (production readiness audit SEC-13).
+# DB_STATEMENT_TIMEOUT_MS stops one runaway query holding a connection
+# (PERF-02); 0 = no limit. Set it for web processes (for example 30000),
+# not for migrations or long Celery jobs (PRODUCTION_DEPLOYMENT_RUNBOOK.md).
+DATABASES["default"].setdefault("OPTIONS", {}).update({
     "client_encoding": "utf8",
-    "options": "-c statement_timeout=0",
-}
+    "options": f"-c statement_timeout={int(os.environ.get('DB_STATEMENT_TIMEOUT_MS', '0'))}",
+})
 
 # Required if this pooler endpoint is ever in (or switched to) PgBouncer-style
 # transaction/statement pooling mode - server-side cursors can't safely

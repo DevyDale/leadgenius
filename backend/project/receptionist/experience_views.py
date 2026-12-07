@@ -455,8 +455,8 @@ def page_shell(request, slug, rest=''):
     description = escape((row.tagline or row.about[:150]) if row else '')
     html = html.replace('{{PAGE_TITLE}}', title).replace('{{PAGE_DESCRIPTION}}', description)
     response = HttpResponse(html, content_type='text/html; charset=utf-8')
-    response['X-Frame-Options'] = 'DENY'
-    response['Referrer-Policy'] = 'same-origin'
+    from project.page_security import apply_page_headers
+    apply_page_headers(response)
     return response
 
 
