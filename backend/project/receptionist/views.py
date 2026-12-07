@@ -109,6 +109,10 @@ from .restaurant_views import RestaurantActions
 CRAWL_COOLDOWN_SECONDS = 60
 
 
+PRIORITY_QUEUE_DEFAULT_LIMIT = 200
+PRIORITY_QUEUE_MAX_LIMIT = 500
+
+
 class ChatVisitorThrottle(SimpleRateThrottle):
     """
     Per-visitor-per-business: stops a single script/browser from hammering
@@ -539,6 +543,17 @@ class BusinessViewSet(RestaurantActions, ExperienceActions, CommunicationActions
         if roles.business_role(request.user, business) not in roles.CURATOR_ROLES:
             raise PermissionDenied("Only the business owner or an admin can change this.")
 
+    def _public_default_persona(self, request, business):
+        """The default bot for a public GET. Members of the business get it
+        auto-provisioned as before; anyone else gets the unsaved default, so
+        an anonymous request can never create rows (production readiness
+        audit SEC-08: business ids are sequential, and every GET used to
+        create a bot). The first chat message provisions it for real."""
+        if request.user.is_authenticated and _accessible_tenants(request.user).filter(pk=business.tenant_id).exists():
+            return business.get_default_persona()
+        existing = business.personas.filter(is_default=True).first() or business.personas.first()
+        return existing or ChatbotPersona(business=business, is_default=True)
+
     @action(detail=True, methods=['get', 'put'], permission_classes=[permissions.AllowAny])
     def persona(self, request, pk=None):
         """
@@ -547,9 +562,9 @@ class BusinessViewSet(RestaurantActions, ExperienceActions, CommunicationActions
         (dashboard + widget) uses the bots/ actions below instead.
         """
         business = get_object_or_404(Business, pk=pk)
-        persona = business.get_default_persona()
         if request.method == 'GET':
-            return Response(ChatbotPersonaSerializer(persona).data)
+            return Response(ChatbotPersonaSerializer(self._public_default_persona(request, business)).data)
+        persona = business.get_default_persona()
 
         self._require_owner(request, business)
         serializer = ChatbotPersonaSerializer(persona, data=request.data, partial=True)
@@ -567,8 +582,10 @@ class BusinessViewSet(RestaurantActions, ExperienceActions, CommunicationActions
         """
         business = get_object_or_404(Business, pk=pk)
         if request.method == 'GET':
-            business.get_default_persona()  # auto-provisions one if none exist yet
-            return Response(ChatbotPersonaSerializer(business.personas.all(), many=True).data)
+            personas = list(business.personas.all())
+            if not personas:
+                personas = [self._public_default_persona(request, business)]
+            return Response(ChatbotPersonaSerializer(personas, many=True).data)
 
         self._require_owner(request, business)
         entitlements.enforce_bot_allowance(business)
@@ -898,6 +915,15 @@ class BusinessViewSet(RestaurantActions, ExperienceActions, CommunicationActions
             .annotate(max_urgency_rank=Max(urgency_rank_case))
             .order_by('-max_urgency_rank', '-updated_at')
         )
+        # Most urgent and most recent first, capped (production readiness
+        # audit PERF-02: a long-lived business returned every conversation it
+        # ever had). ?limit= up to PRIORITY_QUEUE_MAX_LIMIT.
+        try:
+            limit = int(request.query_params.get('limit', PRIORITY_QUEUE_DEFAULT_LIMIT))
+        except ValueError:
+            limit = PRIORITY_QUEUE_DEFAULT_LIMIT
+        limit = max(1, min(limit, PRIORITY_QUEUE_MAX_LIMIT))
+        conversations = list(conversations[:limit])
         # The newest message per conversation in one query (it used to be
         # one query per conversation; production readiness audit PERF-01).
         # Same message as messages.last(): ChatMessage has no default
@@ -906,7 +932,7 @@ class BusinessViewSet(RestaurantActions, ExperienceActions, CommunicationActions
             ChatMessage.objects.filter(pk__in=Subquery(
                 ChatMessage.objects.filter(conversation_id=OuterRef('conversation_id'))
                 .order_by('-pk').values('pk')[:1]
-            ), conversation__in=conversations.values('pk')).values_list('conversation_id', 'text')
+            ), conversation_id__in=[c.pk for c in conversations]).values_list('conversation_id', 'text')
         )
         rank_to_label = {v: k for k, v in URGENCY_RANK.items()}
         results = []

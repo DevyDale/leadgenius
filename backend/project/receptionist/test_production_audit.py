@@ -3,7 +3,7 @@ added for defects found while auditing, outside the isolation sweep
 (test_isolation_sweep.py)."""
 from types import SimpleNamespace
 
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase
 
 from .chatbot import UNBACKED_BOOKING_NOTE, correct_unbacked_booking_claim
 from .tools.restaurant_tools import price_text
@@ -78,3 +78,66 @@ class PriceTextTests(SimpleTestCase):
         self.assertEqual(price_text('1250000', 'UGX'), 'UGX 1,250,000')
         self.assertEqual(price_text('12.50', 'USD'), 'USD 12.50')
         self.assertIsNone(price_text(None, 'UGX'))
+
+
+class PublicBotReadsCreateNothingTests(TestCase):
+    """SEC-08: anonymous GETs of a business's bots never write to the database."""
+
+    def setUp(self):
+        from django.contrib.auth.models import User
+        from accounts.models import Tenant
+        from .models import Business
+        self.owner = User.objects.create_user(username='sec08-owner', password='x')
+        tenant = Tenant.objects.create(name='Sec08', owner=self.owner, is_active=True)
+        self.business = Business.objects.create(tenant=tenant, name='Sec08 Cafe', status='LIVE')
+
+    def test_anonymous_gets_return_a_default_without_creating_one(self):
+        from rest_framework.test import APIClient
+        from .models import ChatbotPersona
+        client = APIClient()
+        for url in (f'/api/receptionist/businesses/{self.business.pk}/bots/',
+                    f'/api/receptionist/businesses/{self.business.pk}/persona/'):
+            response = client.get(url)
+            self.assertEqual(response.status_code, 200, url)
+        self.assertFalse(ChatbotPersona.objects.filter(business=self.business).exists())
+        bots = client.get(f'/api/receptionist/businesses/{self.business.pk}/bots/').data
+        self.assertEqual(len(bots), 1)
+        self.assertTrue(bots[0]['is_default'])
+
+    def test_a_member_still_gets_the_default_bot_provisioned(self):
+        from rest_framework.test import APIClient
+        from .models import ChatbotPersona
+        client = APIClient()
+        client.force_authenticate(self.owner)
+        response = client.get(f'/api/receptionist/businesses/{self.business.pk}/bots/')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(ChatbotPersona.objects.filter(business=self.business).count(), 1)
+        self.assertEqual(response.data[0]['id'], ChatbotPersona.objects.get(business=self.business).pk)
+
+
+class PriorityQueueLimitTests(TestCase):
+    """PERF-02: the priority queue is capped, most urgent first."""
+
+    def test_limit_is_applied_and_bounded(self):
+        from django.contrib.auth.models import User
+        from rest_framework.test import APIClient
+        from accounts.models import Tenant
+        from .models import Business, ChatConversation, ChatMessage
+        from .views import PRIORITY_QUEUE_MAX_LIMIT
+        owner = User.objects.create_user(username='perf02-owner', password='x')
+        tenant = Tenant.objects.create(name='Perf02', owner=owner, is_active=True)
+        business = Business.objects.create(tenant=tenant, name='Perf02 Shop')
+        for i in range(5):
+            conversation = ChatConversation.objects.create(business=business, visitor_id=f'v{i}')
+            ChatMessage.objects.create(conversation=conversation, role='VISITOR', text=f'hello {i}',
+                                       urgency='HIGH' if i == 2 else 'LOW')
+        client = APIClient()
+        client.force_authenticate(owner)
+        url = f'/api/receptionist/businesses/{business.pk}/priority-queue/'
+        rows = client.get(url, {'limit': 2}).json()
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0]['urgency'], 'HIGH')
+        self.assertEqual(rows[0]['last_message'], 'hello 2')
+        self.assertEqual(len(client.get(url).json()), 5)
+        self.assertEqual(len(client.get(url, {'limit': 'abc'}).json()), 5)
+        self.assertEqual(len(client.get(url, {'limit': PRIORITY_QUEUE_MAX_LIMIT * 10}).json()), 5)
