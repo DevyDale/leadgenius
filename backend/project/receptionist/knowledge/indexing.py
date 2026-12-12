@@ -102,6 +102,11 @@ def refresh_business_status(business_id, job_status=None):
     if job_status in ('SUCCEEDED', 'PARTIAL'):
         updates['knowledge_indexed_at'] = timezone.now()
     Business.objects.filter(pk=business_id).update(**updates)
+    if status in ('INDEXED', 'PARTIAL'):
+        # Instant go-live: once the assistant has learned anything it starts
+        # answering, with no separate "Go live" step. A business its owner
+        # paused stays paused; one mid-crawl is promoted when the crawl ends.
+        Business.objects.filter(pk=business_id, status__in=('DRAFT', 'READY')).update(status='LIVE')
     return status
 
 

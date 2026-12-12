@@ -14,6 +14,7 @@
 | Restaurant delivery | Not built |
 | Booking deposits | Not built |
 | Native mobile push | Not built (Web Push only, through LeadPulse) |
+| Voice calling | Not built. No voice provider: LeadGenius cannot place, receive or record calls. The AI never offers a call, and a call follow-up is a reminder for a person (COMMUNICATION_CAPABILITIES.md) |
 | Live updates | No WebSockets: ASGI serves HTTP only, the kitchen display polls every 5 s and the inbox every 25 s (RT-01) |
 | Object storage | Files on local disk (STO-01) |
 | Per-business custom domains for customer pages | Not built |
@@ -23,10 +24,11 @@
 
 - **Customer channels:** email, SMS, WhatsApp, Instagram and Messenger are built and mock-tested, but none is live-tested (COM-01). Customer sign-in codes and notifications depend on one.
 - **AI action turns** (bookings, orders, lead capture) run only on Groq models, the only ones marked tool-capable. A rate limit or outage hands those conversations to staff (AI-03).
+- **AI contact promises:** checked in code against the communication resolver, in all ten bot languages (COMMUNICATION_CAPABILITIES.md §4.3). The check is pattern based. A reply in another language is only checked for channel names, and a channel is only promised once real messages have been received and sent on it.
 - **AI wording:** prompts plus code checks. The booking-claim correction (AI-01) covers restaurant bookings; other action claims rely on tool results and prompts. The AI can understate a real result (AI-04: a confirmed booking described as "will confirm shortly", without the reference).
 - **AI cost** is estimated from token counts and a price table. Some models have no verified price, and no provider billing data is read.
 - **Malware scanning** is built but off (SEC-06).
-- **Billing:** Stripe in test mode only; currency default `aud`; no tax handling; prices fixed in code (BILL-02).
+- **Billing:** Stripe in test mode only. Prices are in AUD only and exclude GST; no tax is charged until the GST decision (`pricing.TAX_INCLUSIVE`, Stripe Tax off). Other markets need a price entry per plan in `accounts/pricing.py`. Card and invoice changes need the Stripe Customer Portal saved once in the Dashboard. Lowering billed locations is a support task (PLATFORM.md). See BILL-02.
 - **Mobile:**
   - Android release builds are signed with the debug key.
   - Builds need `--dart-define=API_BASE_URL` (the default points at the emulator and localhost).
@@ -59,6 +61,7 @@
 
 - Two lead models: `lead.Lead` (outbound, account-level) and `CapturedLead` (inbound, business-level).
 - The legacy DaleAI module; `ask` is deprecated with a sunset date of 2027-06-30.
+- The product guide (Dale) runs only three actions; guide analytics has no UI (staff API only). See `docs/AI_GUIDE.md` § Limitations.
 - The legacy outbound campaign product (Brevo, Klaviyo, Hunter, NeverBounce).
 - `interaction/consumers.py` (WebSocket) is not mounted.
 - `django_celery_beat` is installed but the default scheduler is used.
@@ -79,3 +82,10 @@ Not covered by automated tests:
 - real devices
 - live providers
 - backup restore
+
+## 7. Website install
+
+See `ZERO_TOUCH_INSTALL.md`.
+- Sites with no connector still need someone to paste the code. LeadGenius emails that person the steps and notices the chat by itself, but cannot install it on Shopify, Wix, Squarespace and similar sites without the platform apps described there.
+- `wp-inject/test` and `wp-inject/apply` in `views.py` are not used by any screen and fetch the user-supplied site URL without `safe_fetch`. Do not expose them as they are.
+- The hourly watcher reads only the homepage. A site that shows the chat only on inner pages is caught by the widget's own report instead.

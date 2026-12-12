@@ -111,7 +111,9 @@ def start_connection(business, site_url, brand_color, redirect_uri):
         return connection, {'type': 'redirect', 'url': authorize_url}
     if platform == 'wordpress':
         return None, _manual_install_action(site_url)
-    return None, {'type': 'manual_snippet'}
+    # The platform picks the steps shown to the owner and the web person
+    # (installations/guides.py); there is still nothing to connect.
+    return None, {'type': 'manual_snippet', 'platform': platform}
 
 
 def build_plugin_archive():

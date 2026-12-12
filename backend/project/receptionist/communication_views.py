@@ -16,8 +16,8 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from . import roles
-from .messaging import analytics, attachments as attachment_store, channels as channel_service, hours, inbox, outbound, \
-    registry, verification
+from .messaging import analytics, attachments as attachment_store, capabilities, channels as channel_service, hours, \
+    inbox, outbound, registry, verification
 from .messaging.inbox import FilterError
 from .models import (AISettingsChange, Channel, ChannelIdentity, ChatConversation, ChatMessage, CommunicationSettings,
                      ContactVerification, ConversationEvent, ConversationNote, ConversationRead, Customer,
@@ -85,7 +85,21 @@ class CommunicationActions:
             'channels': [channel_service.serialize(c, manager, request) for c in rows],
             'providers': [a.describe() for a in registry.all_adapters()] if manager else [],
             'can_manage': manager,
+            'communication': capabilities.business_summary(business),
         })
+
+    # Communication capabilities (docs/COMMUNICATION_CAPABILITIES.md): the one
+    # resolver the AI uses, shown to staff so the web and Flutter apps never
+    # work out channel availability themselves.
+    @action(detail=True, methods=['get'], url_path='communication-capabilities')
+    def communication_capabilities(self, request, pk=None):
+        return Response(capabilities.business_summary(self.get_object()))
+
+    @action(detail=True, methods=['get'], url_path=r'inbox/(?P<conversation_id>[0-9]+)/contact-options')
+    def inbox_contact_options(self, request, pk=None, conversation_id=None):
+        business = self.get_object()
+        conversation = self._conversation(business, self._comm_scope(business), conversation_id)
+        return Response(capabilities.resolve(business, conversation=conversation).as_dict())
 
     @action(detail=True, methods=['get', 'patch', 'delete'], url_path=r'channels/(?P<channel_id>[0-9]+)')
     def channel_detail(self, request, pk=None, channel_id=None):

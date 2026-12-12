@@ -55,6 +55,8 @@ class CapabilityInfo {
   final String id, name, description, category, status, note, reason, message;
   final bool entitled, active, canSwitchOff;
   final String upgradeMessage;
+  /// Plans that include this capability (first is the cheapest).
+  final List<String> upgradePlans;
   final List<String> industries;
   CapabilityInfo.fromJson(Map<String, dynamic> j)
     : id = _s(j['id']),
@@ -71,6 +73,9 @@ class CapabilityInfo {
       upgradeMessage = j['upgrade'] is Map
           ? _s((j['upgrade'] as Map)['message'])
           : '',
+      upgradePlans = j['upgrade'] is Map && (j['upgrade'] as Map)['plans'] is List
+          ? ((j['upgrade'] as Map)['plans'] as List).map((e) => '$e').toList()
+          : const [],
       industries = j['industries'] is List
           ? (j['industries'] as List).map((e) => '$e').toList()
           : const [];

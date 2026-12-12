@@ -8,11 +8,13 @@
 // the website for owners and admins.
 import 'dart:async';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
 import '../services/dashboard_api.dart';
 import '../theme.dart';
 import 'crm_common.dart';
+import '../widgets/page_help.dart';
 
 IconData channelIcon(String type) => switch (type) {
   'EMAIL' => Icons.email_outlined,
@@ -33,7 +35,20 @@ class InboxScreen extends StatefulWidget {
   final int businessId;
   final int userId;
   final bool canManage;
-  const InboxScreen({super.key, required this.businessId, this.userId = 0, this.canManage = false});
+  /// embedded: shown as the Inbox tab (shared tab header, no app bar).
+  final bool embedded;
+  final String businessName;
+  /// Requests that arrive outside a chat, shown under the header.
+  final Widget? shortcuts;
+  const InboxScreen({
+    super.key,
+    required this.businessId,
+    this.userId = 0,
+    this.canManage = false,
+    this.embedded = false,
+    this.businessName = '',
+    this.shortcuts,
+  });
   @override
   State<InboxScreen> createState() => _InboxScreenState();
 }
@@ -106,133 +121,256 @@ class _InboxScreenState extends State<InboxScreen> {
     return '$who${r.lastText}';
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Inbox'),
-        actions: [
-          IconButton(
-            tooltip: 'Channel status',
-            icon: const Icon(Icons.cable_rounded),
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute(builder: (_) => ChannelStatusScreen(businessId: widget.businessId)),
+  void _openChannels() => Navigator.of(context).push(
+    MaterialPageRoute(builder: (_) => ChannelStatusScreen(businessId: widget.businessId)),
+  );
+
+  Future<void> _pickChannel() async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      builder: (c) => SafeArea(
+        child: ListView(shrinkWrap: true, padding: const EdgeInsets.symmetric(vertical: 12), children: [
+          for (final e in {'': 'All channels', ...channelLabels}.entries)
+            ListTile(
+              leading: Icon(e.key.isEmpty ? Icons.all_inbox_rounded : channelIcon(e.key)),
+              title: Text(e.value),
+              trailing: _channel == e.key ? const Icon(Icons.check_rounded, color: LGColors.cyan) : null,
+              onTap: () => Navigator.pop(c, e.key),
+            ),
+        ]),
+      ),
+    );
+    if (picked == null) return;
+    setState(() => _channel = picked);
+    _load();
+  }
+
+  Widget _filters() {
+    String label(String key, String text) => switch (key) {
+      'WAITING' when (_page?.waiting ?? 0) > 0 => '$text ${_page!.waiting}',
+      'MINE' when (_page?.mine ?? 0) > 0 => '$text ${_page!.mine}',
+      _ => text,
+    };
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(children: [
+        for (final v in _views.entries)
+          Padding(
+            padding: const EdgeInsets.only(right: 6),
+            child: ChoiceChip(
+              label: Text(label(v.key, v.value)),
+              selected: _view == v.key,
+              onSelected: (_) {
+                setState(() => _view = v.key);
+                _load();
+              },
             ),
           ),
+        FilterChip(
+          label: const Text('Unread'),
+          selected: _unread,
+          onSelected: (on) {
+            setState(() => _unread = on);
+            _load();
+          },
+        ),
+      ]),
+    );
+  }
+
+  Widget _searchRow() => Row(children: [
+    Expanded(
+      child: TextField(
+        controller: _search,
+        textInputAction: TextInputAction.search,
+        onSubmitted: (_) => _load(),
+        decoration: const InputDecoration(
+          isDense: true,
+          prefixIcon: Icon(Icons.search_rounded),
+          hintText: 'Search people or messages',
+        ),
+      ),
+    ),
+    const SizedBox(width: 8),
+    IconButton.filledTonal(
+      tooltip: _channel.isEmpty ? 'All channels' : channelLabel(_channel),
+      onPressed: _pickChannel,
+      icon: Icon(_channel.isEmpty ? Icons.tune_rounded : channelIcon(_channel),
+          color: _channel.isEmpty ? LGColors.textMuted : LGColors.cyan),
+    ),
+  ]);
+
+  @override
+  Widget build(BuildContext context) {
+    final list = RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: EdgeInsets.fromLTRB(16, widget.embedded ? 20 : 8, 16, 110),
+        physics: const AlwaysScrollableScrollPhysics(),
+        children: [
+          if (widget.embedded) ...[
+            LGTabHeader(
+              icon: Icons.inbox_rounded,
+              title: 'Inbox',
+              subtitle: widget.businessName,
+              actions: [
+                const PageHelpButton('inbox'),
+                IconButton(tooltip: 'Channels', icon: const Icon(Icons.cable_rounded), onPressed: _openChannels),
+              ],
+            ),
+            const SizedBox(height: 14),
+            if (widget.shortcuts != null) ...[
+              widget.shortcuts!,
+              const SizedBox(height: 12),
+            ],
+          ],
+          _searchRow(),
+          const SizedBox(height: 10),
+          _filters(),
+          crmErrorText(_error),
+          const SizedBox(height: 6),
+          if (_loading && _rows.isEmpty)
+            const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator())),
+          if (!_loading && _rows.isEmpty && _error == null)
+            LGEmptyState(
+              icon: Icons.mark_chat_read_rounded,
+              title: _view == 'OPEN' && !_unread ? 'All caught up' : 'Nothing here',
+              subtitle: 'Website chat, email, WhatsApp and SMS land here.',
+            ),
+          for (final r in _rows) _InboxTile(row: r, preview: _preview(r), onTap: () => _open(r)),
+          if (_page?.nextOffset != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Center(
+                child: OutlinedButton(onPressed: _loading ? null : () => _load(more: true), child: const Text('Load more')),
+              ),
+            ),
         ],
       ),
-      body: RefreshIndicator(
-        onRefresh: _load,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-          children: [
-            Wrap(
-              spacing: 8,
-              runSpacing: 6,
-              children: [
-                for (final v in _views.entries)
-                  ChoiceChip(
-                    label: Text(v.key == 'WAITING' && (_page?.waiting ?? 0) > 0
-                        ? '${v.value} (${_page!.waiting})'
-                        : v.key == 'MINE' && (_page?.mine ?? 0) > 0 ? '${v.value} (${_page!.mine})' : v.value),
-                    selected: _view == v.key,
-                    onSelected: (_) {
-                      setState(() => _view = v.key);
-                      _load();
-                    },
-                  ),
-                FilterChip(
-                  label: const Text('Unread'),
-                  selected: _unread,
-                  onSelected: (on) {
-                    setState(() => _unread = on);
-                    _load();
-                  },
+    );
+    if (widget.embedded) return list;
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('Inbox', style: LGText.orbitron(size: 16)),
+        actions: [
+          const PageHelpButton('inbox'),
+          IconButton(tooltip: 'Channels', icon: const Icon(Icons.cable_rounded), onPressed: _openChannels),
+        ],
+      ),
+      body: list,
+    );
+  }
+}
+
+String _initials(String name) {
+  final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
+  if (parts.isEmpty) return '?';
+  return (parts.length == 1 ? parts.first[0] : parts.first[0] + parts.last[0]).toUpperCase();
+}
+
+String _shortWhen(DateTime? d) {
+  if (d == null) return '';
+  final t = d.toLocal(), now = DateTime.now();
+  String two(int n) => n.toString().padLeft(2, '0');
+  if (t.year == now.year && t.month == now.month && t.day == now.day) return '${two(t.hour)}:${two(t.minute)}';
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return '${t.day} ${months[t.month - 1]}';
+}
+
+/// One conversation in the list: avatar with the channel, name, time,
+/// one-line preview, and only the states that need attention.
+class _InboxTile extends StatelessWidget {
+  final InboxRow row;
+  final String preview;
+  final VoidCallback onTap;
+  const _InboxTile({required this.row, required this.preview, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final r = row;
+    final colors = const [LGColors.purple, LGColors.pink, LGColors.cyan, LGColors.green];
+    final tint = colors[r.displayName.hashCode.abs() % colors.length];
+    final pills = <Widget>[
+      if (r.waiting) crmPill('Waiting', LGColors.danger)
+      else if (r.status == 'ESCALATED') crmPill('With ${r.handledBy?.name ?? 'the team'}', LGColors.warning)
+      else if (r.status == 'CLOSED') crmPill('Closed', LGColors.textMuted),
+      if (r.priority == 'URGENT') crmPill('Urgent', LGColors.danger)
+      else if (r.priority == 'HIGH') crmPill('High', LGColors.warning),
+      if (r.assignedTo != null) crmPill(r.assignedTo!.name, LGColors.purple),
+    ];
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Material(
+        color: r.unread ? LGColors.surfaceAlt : LGColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 11, 12, 11),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Stack(clipBehavior: Clip.none, children: [
+                CircleAvatar(
+                  radius: 21,
+                  backgroundColor: tint.withValues(alpha: .85),
+                  child: Text(_initials(r.displayName),
+                      style: LGText.inter(size: 14, weight: FontWeight.w800, color: Colors.white)),
                 ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: TextField(
-                    controller: _search,
-                    textInputAction: TextInputAction.search,
-                    onSubmitted: (_) => _load(),
-                    decoration: const InputDecoration(
-                      isDense: true,
-                      prefixIcon: Icon(Icons.search_rounded),
-                      hintText: 'Name, email, number or subject',
+                Positioned(
+                  right: -3,
+                  bottom: -3,
+                  child: Container(
+                    padding: const EdgeInsets.all(2.5),
+                    decoration: BoxDecoration(
+                      color: LGColors.background,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: LGColors.border),
                     ),
+                    child: Icon(channelIcon(r.channelType), size: 11, color: LGColors.cyan,
+                        semanticLabel: channelLabel(r.channelType)),
                   ),
                 ),
-                const SizedBox(width: 8),
-                DropdownButton<String>(
-                  value: _channel,
-                  underline: const SizedBox.shrink(),
-                  items: [
-                    const DropdownMenuItem(value: '', child: Text('All channels')),
-                    for (final t in channelLabels.entries) DropdownMenuItem(value: t.key, child: Text(t.value)),
-                  ],
-                  onChanged: (v) {
-                    setState(() => _channel = v ?? '');
-                    _load();
-                  },
-                ),
-              ],
-            ),
-            crmErrorText(_error),
-            if (_loading && _rows.isEmpty)
-              const Padding(padding: EdgeInsets.all(24), child: Center(child: CircularProgressIndicator())),
-            if (!_loading && _rows.isEmpty && _error == null)
-              crmNote('No conversations here. New messages from your website chat and connected channels arrive in this inbox.'),
-            for (final r in _rows)
-              Card(
-                margin: const EdgeInsets.only(top: 8),
-                child: ListTile(
-                  onTap: () => _open(r),
-                  leading: Badge(
-                    isLabelVisible: r.unread,
-                    smallSize: 9,
-                    child: Icon(channelIcon(r.channelType), color: LGColors.cyan, semanticLabel: channelLabel(r.channelType)),
-                  ),
-                  title: Row(
-                    children: [
-                      Expanded(
-                        child: Text(r.displayName,
-                            overflow: TextOverflow.ellipsis,
-                            style: LGText.inter(size: 15, weight: r.unread ? FontWeight.w800 : FontWeight.w600)),
+              ]),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Row(children: [
+                    Expanded(
+                      child: Text(r.displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: LGText.inter(size: 14.5, weight: r.unread ? FontWeight.w800 : FontWeight.w600)),
+                    ),
+                    Text(_shortWhen(r.lastAt),
+                        style: LGText.inter(size: 11, color: r.unread ? LGColors.cyan : LGColors.textMuted)),
+                  ]),
+                  const SizedBox(height: 3),
+                  Row(children: [
+                    Expanded(
+                      child: Text(
+                        r.subject.isNotEmpty ? '${r.subject} · $preview' : preview,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: LGText.inter(
+                            size: 12.5, height: 1.35, color: r.unread ? LGColors.textPrimary : LGColors.textMuted),
                       ),
-                      Text(crmWhen(r.lastAt), style: LGText.inter(size: 11, color: LGColors.textMuted)),
-                    ],
-                  ),
-                  subtitle: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (r.subject.isNotEmpty) Text(r.subject, maxLines: 1, overflow: TextOverflow.ellipsis),
-                      Text(_preview(r), maxLines: 2, overflow: TextOverflow.ellipsis),
-                      const SizedBox(height: 4),
-                      Wrap(spacing: 4, runSpacing: 4, children: [
-                        if (r.waiting) crmPill('Waiting', LGColors.danger)
-                        else if (r.status == 'ESCALATED') crmPill('With ${r.handledBy?.name ?? 'the team'}', LGColors.warning)
-                        else if (r.status == 'CLOSED') crmPill('Closed', LGColors.textMuted),
-                        if (r.priority == 'URGENT') crmPill('Urgent', LGColors.danger)
-                        else if (r.priority == 'HIGH') crmPill('High', LGColors.warning),
-                        if (r.assignedTo != null) crmPill(r.assignedTo!.name, LGColors.purple),
-                        if (r.locationName.isNotEmpty) crmPill(r.locationName, LGColors.textMuted),
-                      ]),
-                    ],
-                  ),
-                ),
+                    ),
+                    if (r.unread)
+                      Container(
+                        width: 8,
+                        height: 8,
+                        margin: const EdgeInsets.only(left: 8),
+                        decoration: const BoxDecoration(color: LGColors.cyan, shape: BoxShape.circle),
+                      ),
+                  ]),
+                  if (pills.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 4, runSpacing: 4, children: pills),
+                  ],
+                ]),
               ),
-            if (_page?.nextOffset != null)
-              Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Center(
-                  child: OutlinedButton(onPressed: _loading ? null : () => _load(more: true), child: const Text('Load more')),
-                ),
-              ),
-          ],
+            ]),
+          ),
         ),
       ),
     );
@@ -256,6 +394,7 @@ class InboxConversationScreen extends StatefulWidget {
 class _InboxConversationScreenState extends State<InboxConversationScreen> {
   final _api = DashboardApi.instance;
   final _reply = TextEditingController();
+  final List<(String, List<int>)> _files = [];
   final _note = TextEditingController();
   final _scroll = ScrollController();
   InboxConversation? _c;
@@ -325,11 +464,35 @@ class _InboxConversationScreenState extends State<InboxConversationScreen> {
     final text = _reply.text.trim();
     if (text.isEmpty) return;
     final website = _c?.channelType == 'WEBSITE';
+    final files = List.of(_files);
     await _act(() async {
-      await _api.inboxReply(widget.businessId, widget.conversationId, text, close: close);
+      if (files.isEmpty) {
+        await _api.inboxReply(widget.businessId, widget.conversationId, text, close: close);
+      } else {
+        await _api.uploadMany('${_api.bizPath(widget.businessId)}/inbox/${widget.conversationId}/reply/', 'attachments',
+            files, 'Your reply was not sent.', fields: {'message': text, if (close) 'resolve': 'true'}, ok: const {201});
+      }
       return null;
     }, website ? 'Reply sent.' : 'Reply queued. Its delivery status shows under the message.', 'Your reply was not sent.');
-    if (_error == null) _reply.clear();
+    if (_error == null) {
+      _reply.clear();
+      setState(() => _files.clear());
+    }
+  }
+
+  Future<void> _attach() async {
+    final picked = await FilePicker.pickFiles();
+    if (picked.isEmpty) return;
+    final added = <(String, List<int>)>[];
+    for (final f in picked.take(5 - _files.length)) {
+      final size = f.lengthSync() ?? await f.length() ?? 0;
+      if (size > 10 * 1024 * 1024) {
+        if (mounted) setState(() => _error = '${f.name} is larger than 10 MB.');
+        continue;
+      }
+      added.add((f.name, await f.readAsBytes()));
+    }
+    if (mounted) setState(() => _files.addAll(added));
   }
 
   Future<void> _sendTemplate(String name) async {
@@ -461,7 +624,22 @@ class _InboxConversationScreenState extends State<InboxConversationScreen> {
           decoration: const InputDecoration(hintText: 'Write a reply…'),
         ),
         if (c.status == 'CLOSED') crmNote('Replying reopens this conversation.'),
+        if (_files.isNotEmpty)
+          Wrap(spacing: 6, runSpacing: 4, children: [
+            for (final (i, f) in _files.indexed)
+              InputChip(
+                avatar: const Icon(Icons.attach_file_rounded, size: 16),
+                label: Text(f.$1, overflow: TextOverflow.ellipsis),
+                onDeleted: () => setState(() => _files.removeAt(i)),
+              ),
+          ]),
         Wrap(spacing: 8, children: [
+          if (r.attachments && _files.length < 5)
+            IconButton(
+              tooltip: 'Attach files (up to 5)',
+              onPressed: _busy ? null : _attach,
+              icon: const Icon(Icons.attach_file_rounded),
+            ),
           FilledButton.icon(
             onPressed: _busy ? null : () => _send(),
             icon: const Icon(Icons.send_rounded, size: 18),
@@ -726,6 +904,22 @@ class _ChannelStatusScreenState extends State<ChannelStatusScreen> {
               _tile(data.website),
               for (final c in data.channels) _tile(c),
               if (data.channels.isEmpty) crmNote('No other channels are connected yet.'),
+              if (data.communication.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text('How the AI can offer to follow up', style: Theme.of(context).textTheme.titleSmall),
+                crmNote('The AI only promises a follow-up by a working channel, and only when the customer gave an '
+                    'address for it.'),
+                for (final c in data.communication)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(_levelIcon(c.level), color: _levelColor(c.level), size: 20),
+                    title: Text(c.label.isEmpty ? c.channel : '${c.label[0].toUpperCase()}${c.label.substring(1)}'),
+                    // The server's own wording; the app only picks the colour.
+                    subtitle: Text(c.stateLabel, style: TextStyle(color: _levelColor(c.level))),
+                  ),
+                if (!data.voiceCallsSupported && data.voiceCallsNote.isNotEmpty) crmNote(data.voiceCallsNote),
+              ],
             ],
           );
         },
@@ -733,3 +927,19 @@ class _ChannelStatusScreenState extends State<ChannelStatusScreen> {
     ),
   );
 }
+
+Color _levelColor(String level) => switch (level) {
+  'ok' => LGColors.green,
+  'info' => LGColors.cyan,
+  'warning' => LGColors.warning,
+  'error' => LGColors.danger,
+  _ => LGColors.textMuted,
+};
+
+IconData _levelIcon(String level) => switch (level) {
+  'ok' => Icons.check_circle_outline,
+  'info' => Icons.info_outline,
+  'warning' => Icons.warning_amber_outlined,
+  'error' => Icons.error_outline,
+  _ => Icons.remove_circle_outline,
+};

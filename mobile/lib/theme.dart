@@ -181,11 +181,14 @@ ThemeData buildLeadGeniusTheme() {
       secondary: LGColors.purple,
       tertiary: LGColors.pink,
     ),
-    appBarTheme: const AppBarTheme(
+    appBarTheme: AppBarTheme(
       backgroundColor: LGColors.background,
+      surfaceTintColor: Colors.transparent,
       foregroundColor: LGColors.textPrimary,
       elevation: 0,
+      scrolledUnderElevation: 0,
       centerTitle: false,
+      titleTextStyle: GoogleFonts.orbitron(fontSize: 16, fontWeight: FontWeight.w800, color: LGColors.textPrimary),
     ),
     cardColor: LGColors.surfaceAlt,
     cardTheme: CardThemeData(
@@ -203,6 +206,161 @@ ThemeData buildLeadGeniusTheme() {
       bodyColor: LGColors.textPrimary,
       displayColor: LGColors.textPrimary,
     ),
+    // ── Components: one look for every screen (design-system.css) ──
+    dividerTheme: const DividerThemeData(color: LGColors.border, thickness: 1, space: 1),
+    iconTheme: const IconThemeData(color: LGColors.textPrimary, size: 22),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: LGColors.cyan,
+        foregroundColor: LGColors.background,
+        disabledBackgroundColor: LGColors.surfaceAlt,
+        disabledForegroundColor: LGColors.textMuted,
+        minimumSize: const Size(0, 44),
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700),
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: LGColors.cyan,
+        foregroundColor: LGColors.background,
+        minimumSize: const Size(0, 44),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: GoogleFonts.inter(fontSize: 14, fontWeight: FontWeight.w700),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: LGColors.textPrimary,
+        side: const BorderSide(color: Color(0x553B82F6)),
+        minimumSize: const Size(0, 42),
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w600),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: LGColors.cyan,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        textStyle: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w600),
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(foregroundColor: LGColors.textPrimary),
+    ),
+    chipTheme: ChipThemeData(
+      backgroundColor: LGColors.surface,
+      selectedColor: LGColors.cyan.withValues(alpha: .18),
+      disabledColor: LGColors.surface,
+      side: const BorderSide(color: LGColors.border),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
+      labelStyle: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w600, color: LGColors.textPrimary),
+      secondaryLabelStyle: GoogleFonts.inter(fontSize: 12.5, fontWeight: FontWeight.w700, color: LGColors.cyan),
+      checkmarkColor: LGColors.cyan,
+      showCheckmark: false,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? Colors.white : LGColors.textMuted,
+      ),
+      trackColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? LGColors.cyan : LGColors.surfaceAlt,
+      ),
+      trackOutlineColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? Colors.transparent : LGColors.border,
+      ),
+    ),
+    checkboxTheme: CheckboxThemeData(
+      fillColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? LGColors.cyan : Colors.transparent,
+      ),
+      checkColor: const WidgetStatePropertyAll(LGColors.background),
+      side: const BorderSide(color: LGColors.textMuted, width: 1.5),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(5)),
+    ),
+    radioTheme: const RadioThemeData(fillColor: WidgetStatePropertyAll(LGColors.cyan)),
+    tabBarTheme: TabBarThemeData(
+      labelColor: LGColors.textPrimary,
+      unselectedLabelColor: LGColors.textMuted,
+      indicatorColor: LGColors.cyan,
+      indicatorSize: TabBarIndicatorSize.label,
+      dividerColor: LGColors.border,
+      labelStyle: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w700),
+      unselectedLabelStyle: GoogleFonts.inter(fontSize: 13.5, fontWeight: FontWeight.w500),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: LGColors.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(20),
+        side: const BorderSide(color: LGColors.border),
+      ),
+      titleTextStyle: GoogleFonts.inter(fontSize: 17, fontWeight: FontWeight.w700, color: LGColors.textPrimary),
+      contentTextStyle: GoogleFonts.inter(fontSize: 14, height: 1.45, color: LGColors.textMuted),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      backgroundColor: LGColors.surface,
+      modalBackgroundColor: LGColors.surface,
+      showDragHandle: false,
+      dragHandleColor: LGColors.textMuted,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: LGColors.surfaceAlt,
+      contentTextStyle: GoogleFonts.inter(fontSize: 13.5, color: LGColors.textPrimary),
+      actionTextColor: LGColors.cyan,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: LGColors.border),
+      ),
+    ),
+    popupMenuTheme: PopupMenuThemeData(
+      color: LGColors.surfaceAlt,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      textStyle: GoogleFonts.inter(fontSize: 14, color: LGColors.textPrimary),
+    ),
+    menuTheme: const MenuThemeData(
+      style: MenuStyle(backgroundColor: WidgetStatePropertyAll(LGColors.surfaceAlt)),
+    ),
+    dropdownMenuTheme: const DropdownMenuThemeData(
+      menuStyle: MenuStyle(backgroundColor: WidgetStatePropertyAll(LGColors.surfaceAlt)),
+    ),
+    listTileTheme: ListTileThemeData(
+      iconColor: LGColors.textMuted,
+      textColor: LGColors.textPrimary,
+      titleTextStyle: GoogleFonts.inter(fontSize: 14.5, fontWeight: FontWeight.w600, color: LGColors.textPrimary),
+      subtitleTextStyle: GoogleFonts.inter(fontSize: 12.5, height: 1.35, color: LGColors.textMuted),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    expansionTileTheme: const ExpansionTileThemeData(
+      shape: Border(),
+      collapsedShape: Border(),
+      iconColor: LGColors.cyan,
+      collapsedIconColor: LGColors.textMuted,
+    ),
+    progressIndicatorTheme: const ProgressIndicatorThemeData(
+      color: LGColors.cyan,
+      linearTrackColor: LGColors.surfaceAlt,
+      circularTrackColor: Colors.transparent,
+    ),
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(
+      backgroundColor: LGColors.cyan,
+      foregroundColor: LGColors.background,
+    ),
+    badgeTheme: const BadgeThemeData(backgroundColor: LGColors.pink),
+    tooltipTheme: TooltipThemeData(
+      decoration: BoxDecoration(color: LGColors.surfaceAlt, borderRadius: BorderRadius.circular(8)),
+      textStyle: GoogleFonts.inter(fontSize: 12, color: LGColors.textPrimary),
+    ),
+    datePickerTheme: const DatePickerThemeData(backgroundColor: LGColors.surface),
+    timePickerTheme: const TimePickerThemeData(backgroundColor: LGColors.surface),
+    pageTransitionsTheme: const PageTransitionsTheme(builders: {
+      TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+      TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+    }),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: Colors.white.withValues(alpha: 0.03),
@@ -220,6 +378,22 @@ ThemeData buildLeadGeniusTheme() {
         borderSide: const BorderSide(color: LGColors.cyan, width: 1.5),
       ),
       hintStyle: const TextStyle(color: LGColors.textMuted),
+      labelStyle: const TextStyle(color: LGColors.textMuted),
+      floatingLabelStyle: const TextStyle(color: LGColors.cyan),
+      prefixIconColor: LGColors.textMuted,
+      suffixIconColor: LGColors.textMuted,
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: LGColors.danger),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: const BorderSide(color: LGColors.danger, width: 1.5),
+      ),
+      disabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: LGColors.border.withValues(alpha: .1)),
+      ),
     ),
   );
 }
@@ -438,5 +612,41 @@ class LGStatusPill extends StatelessWidget {
         color: color,
       ),
     ),
+  );
+}
+
+/// The one header every main tab uses (Home, Inbox, Leads, Workspace,
+/// Account): gradient icon, Orbitron title, the business it is showing, and
+/// up to a few actions on the right. Keeps the tabs reading as one app.
+class LGTabHeader extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final List<Widget> actions;
+  const LGTabHeader({super.key, required this.icon, required this.title, this.subtitle, this.actions = const []});
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      LGIconBadge(icon: icon, size: 34),
+      const SizedBox(width: 11),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(title, maxLines: 1, overflow: TextOverflow.ellipsis, style: LGText.orbitron(size: 18)),
+            if (subtitle != null && subtitle!.isNotEmpty)
+              Text(
+                subtitle!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: LGText.inter(size: 11.5, color: LGColors.textMuted),
+              ),
+          ],
+        ),
+      ),
+      ...actions,
+    ],
   );
 }

@@ -16,6 +16,7 @@ Scope rules enforced here as well as in the engine:
   business's tenant;
 * nothing here deletes data, moves money or messages a customer.
 """
+import re
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
@@ -23,6 +24,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from ..messaging import capabilities as caps
 from ..models import URGENCY_RANK, CapturedLead, ChatConversation, LeadNote
 from .registry import ToolSpec, register
 
@@ -41,7 +43,9 @@ CONTACT_FIELDS = {
     'phone': {'type': 'string', 'max_length': 30, 'format': 'phone', 'description': 'Customer phone number they gave.'},
     'interest': {'type': 'string', 'max_length': 200, 'description': 'Short label for what they want.'},
     'location': {'type': 'string', 'max_length': 150, 'description': 'Place they mentioned, if any.'},
-    'preferred_contact_method': {'type': 'string', 'enum': ['EMAIL', 'PHONE', 'EITHER'], 'description': 'How they want to be contacted.'},
+    'preferred_contact_method': {'type': 'string', 'enum': ['EMAIL', 'PHONE', 'EITHER'],
+                                 'description': 'How they want to be contacted (a preference only: it does not mean '
+                                                'the team can call them).'},
     'preferred_time': {'type': 'string', 'max_length': 150, 'description': 'When they want to be contacted.'},
 }
 
@@ -91,6 +95,48 @@ def _lead(context, args, create=False):
     return lead
 
 
+def _only_what_the_customer_gave(context, args):
+    """For the customer-facing AI: an email or phone number is saved only if
+    the customer actually typed it in this conversation. Seen live: the model
+    filled the lead's email with the business's own address from its
+    reference passages. Returns (args, dropped field names)."""
+    if context.role != 'RECEPTIONIST' or context.conversation is None:
+        return args, []
+    wanted = [f for f in ('email', 'phone') if args.get(f)]
+    if not wanted:
+        return args, []
+    said = list(context.conversation.messages.filter(role='VISITOR').values_list('text', flat=True))
+    said.append(getattr(context, 'customer_text', '') or '')
+    said_lower = ' '.join(said).lower()
+    said_digits = [re.sub(r'\D', '', t) for t in said]
+    lead = CapturedLead.objects.filter(conversation=context.conversation).only('email', 'phone').first()
+    dropped = []
+    for f in wanted:
+        value = str(args[f]).strip()
+        saved = (getattr(lead, f, '') or '').strip()
+        if saved and (saved.lower() == value.lower() or
+                      (f == 'phone' and re.sub(r'\D', '', saved)[-9:] == re.sub(r'\D', '', value)[-9:])):
+            continue   # already on the lead: nothing new is being saved
+        if f == 'email':
+            ok = value.lower() in said_lower
+        else:
+            digits = re.sub(r'\D', '', value)
+            tail = digits[-9:]
+            ok = len(digits) >= 7 and any(tail in d for d in said_digits)
+        if not ok:
+            dropped.append(f)
+    if dropped:
+        args = {k: v for k, v in args.items() if k not in dropped}
+    return args, dropped
+
+
+def _dropped_note(dropped):
+    if not dropped:
+        return ''
+    return (f" Not saved: {' and '.join(dropped)} - the customer has not typed that in this chat. Only save details "
+            f"the customer gives you; never the business's own contact details.")
+
+
 def _refresh_next_step(lead, changed):
     from ..chatbot import recommend_next_action
     recommended = recommend_next_action(lead.urgency, bool(lead.phone), bool(lead.email))
@@ -111,6 +157,7 @@ def _lead_data(lead, context):
 # ── Leads ─────────────────────────────────────────────────────────────────
 
 def create_lead(context, args):
+    args, dropped = _only_what_the_customer_gave(context, args)
     lead = _lead(context, args, create=True)
     changed = [f for f in CONTACT_FIELDS if f in args and not getattr(lead, f)]
     for f in changed:
@@ -122,6 +169,7 @@ def create_lead(context, args):
     summary = 'Saved the customer’s details.' if changed else 'The customer’s details were already saved.'
     if skipped:
         summary += ' Some details differ from what was saved earlier; use update_lead to change them.'
+    summary += _dropped_note(dropped)
     return {'summary': summary, 'data': {**_lead_data(lead, context), 'saved_fields': changed}, 'lead': lead}
 
 
@@ -131,17 +179,18 @@ def get_lead(context, args):
 
 
 def update_lead(context, args):
+    args, dropped = _only_what_the_customer_gave(context, args)
     lead = _lead(context, args)
     fields = [f for f in CONTACT_FIELDS if f in args]
     if not fields:
-        raise ToolFailure('nothing_to_update', 'Give at least one detail to change.')
+        raise ToolFailure('nothing_to_update', 'Give at least one detail to change.' + _dropped_note(dropped))
     changed = [f for f in fields if getattr(lead, f) != args[f]]
     for f in changed:
         setattr(lead, f, args[f])
     _refresh_next_step(lead, changed)
     if changed:
         lead.save(update_fields=changed + ['updated_at'])
-    return {'summary': 'Updated the customer’s details.' if changed else 'No change was needed.',
+    return {'summary': ('Updated the customer’s details.' if changed else 'No change was needed.') + _dropped_note(dropped),
             'data': {**_lead_data(lead, context), 'changed_fields': changed}, 'lead': lead}
 
 
@@ -260,6 +309,7 @@ def create_follow_up_task(context, args):
         deal = Deal.objects.filter(context.scope.records_q(), business=context.business, pk=args['deal_id']).first()
         if deal is None or not (deal.lead_id == lead.pk or (lead.customer_id and deal.customer_id == lead.customer_id)):
             raise ToolFailure('not_found', 'That deal does not exist for this lead, or you cannot see it.')
+    channel, channel_note = _follow_up_channel(context, lead, args.get('channel'))
     # Phase 3 (gap G2): asking twice must not create the same task twice.
     title = ' '.join(args['task'].split())[:200]
     existing = (FollowUp.objects.filter(lead=lead, status='OPEN', title__iexact=title).order_by('due_at').first())
@@ -278,14 +328,45 @@ def create_follow_up_task(context, args):
     from ..crm import followups
     follow_up = FollowUp.objects.create(
         business=context.business, lead=lead, customer_id=lead.customer_id, deal=deal or lead.deals.first(),
-        title=lead.recommended_action, kind='TASK', due_at=due, assigned_to_id=lead.assigned_to_id,
+        title=lead.recommended_action, kind=caps.FOLLOW_UP_KIND.get(channel, 'TASK'), due_at=due,
+        assigned_to_id=lead.assigned_to_id,
         business_location_id=lead.business_location_id, department_id=lead.department_id,
         created_by=context.user, source='AI')
     followups.sync_lead_mirror(lead.pk)
     lead.refresh_from_db(fields=['follow_up_at'])
-    return {'summary': f'Follow-up added: {lead.recommended_action}.', 'data': {
+    # A follow-up is a task for a person: nothing has been sent to the customer.
+    return {'summary': f'Follow-up added for the team: {lead.recommended_action}. Nothing has been sent to the '
+                       f'customer.{channel_note}', 'data': {
         'lead_id': lead.pk, 'follow_up_id': follow_up.pk, 'follow_up_at': due.isoformat(),
-        'task': lead.recommended_action, 'assigned_to': _person(lead.assigned_to)}, 'lead': lead}
+        'task': lead.recommended_action, 'assigned_to': _person(lead.assigned_to), 'channel': channel or '',
+        'customer_contacted': False}, 'lead': lead}
+
+
+def _follow_up_channel(context, lead, channel):
+    """(channel, note) for a follow-up task (docs/COMMUNICATION_CAPABILITIES.md).
+
+    Customer-facing AI: the channel must be one the team can really use for
+    this customer, so the reply cannot promise a call, or an email to someone
+    who gave only a phone number. Staff: any channel is a reminder for a
+    person, with a note when LeadGenius itself cannot send it."""
+    if not channel:
+        return '', ''
+    if context.role == 'STAFF':
+        if channel == caps.PHONE_CALL:
+            return channel, ' LeadGenius cannot place calls: someone has to call from their own phone.'
+        if not caps.resolve(context.business, lead=lead, conversation=context.conversation).can_use(channel):
+            return channel, f' {caps.LABELS[channel].capitalize()} is not available for this customer in LeadGenius.'
+        return channel, ''
+    options = caps.resolve(context.business, lead=lead, conversation=context.conversation)
+    if options.can_use(channel):
+        return channel, ''
+    usable = [caps.LABELS[c] for c in options.follow_up_channels]
+    why = caps.PHONE_CALL_NOTE if channel == caps.PHONE_CALL else (
+        f'{caps.LABELS[channel].capitalize()} is not available: '
+        f'{caps.REASONS.get(options.options[channel].reason, "not available")}.')
+    raise ToolFailure('channel_unavailable', why + (f' The team can follow up by: {", ".join(usable)}.' if usable else
+                                                     ' No way to contact this customer is available; do not promise '
+                                                     'a follow-up.'))
 
 
 # ── Notifications ────────────────────────────────────────────────────────
@@ -387,8 +468,12 @@ register(ToolSpec(
      'due_at': {'type': 'string', 'format': 'datetime', 'max_length': 40, 'description': 'When, ISO 8601.'},
      'due_in_hours': {'type': 'integer', 'min': 1, 'max': 720, 'description': 'Or: how many hours from now.'},
      'assign_to': {'type': 'string', 'max_length': 150, 'description': 'Optional team member.'}, 'lead_id': LEAD_ID,
-     'deal_id': {'type': 'integer', 'min': 1, 'max': 2**31, 'description': 'Staff only: the deal it is about.'}},
-    ('task',), 'LOW', create_follow_up_task, 'The follow-up time and task (an identical open one is not repeated).'))
+     'deal_id': {'type': 'integer', 'min': 1, 'max': 2**31, 'description': 'Staff only: the deal it is about.'},
+     'channel': {'type': 'string', 'enum': list(caps.CHANNELS),
+                 'description': 'Optional: how the team should follow up. Must be one the tool results list as '
+                                'available; PHONE_CALL is never available to customers (no voice calling).'}},
+    ('task',), 'LOW', create_follow_up_task, 'The follow-up time and task (an identical open one is not repeated). '
+    'Nothing is sent to the customer.'))
 register(ToolSpec(
     'notify_team_member', 'Notify a team member', 'Send a push notification to one team member.', 'Notifications',
     {'team_member': {'type': 'string', 'max_length': 150, 'description': 'Username, email or full name.'},

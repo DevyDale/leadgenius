@@ -48,6 +48,28 @@ PROVIDERS = {
 
 ANTHROPIC_VERSION = '2023-06-01'
 
+# OpenAI's reasoning families (GPT-5 and later, o-series). Checked against
+# developers.openai.com/api/docs/models (2026-12-07): every GPT-6 model is a
+# reasoning model whose default effort is "medium" - slow and costly for a
+# short customer reply, and on Chat Completions GPT-6 Luna supports function
+# calling only with reasoning_effort "none". The model pages do not document
+# temperature, so LeadGenius does not send it to these models.
+_OPENAI_REASONING_PREFIXES = ('gpt-5', 'gpt-6', 'o1', 'o3', 'o4')
+# Models the API documents as rejecting reasoning_effort "none".
+_OPENAI_EFFORT_FLOOR = {'gpt-6.2-sol': 'low'}
+
+
+def openai_reasoning_model(model):
+    return (model or '').startswith(_OPENAI_REASONING_PREFIXES)
+
+
+def openai_reasoning_effort(model):
+    """The reasoning_effort LeadGenius sends to an OpenAI reasoning model."""
+    effort = (getattr(settings, 'AI_OPENAI_REASONING_EFFORT', 'none') or 'none').strip()
+    if effort == 'none' and model in _OPENAI_EFFORT_FLOOR:
+        return _OPENAI_EFFORT_FLOOR[model]
+    return effort
+
 # What kind of failure each status is, so the router can decide whether to
 # retry the same model, move to another model, or skip the provider.
 ERROR_CLASSES = {
@@ -114,6 +136,14 @@ def _retry_after(response):
         return value if 0 <= value <= 3600 else None
     except (TypeError, ValueError, AttributeError):
         return None
+
+
+def _error_code(response):
+    try:
+        error = (response.json() or {}).get('error', {})
+    except (ValueError, AttributeError, TypeError):
+        return None
+    return (error.get('code') or error.get('type')) if isinstance(error, dict) else None
 
 
 def _anthropic_payload(model, messages, max_tokens, temperature):
@@ -222,6 +252,9 @@ def complete(model, messages, max_tokens=300, provider='groq', fallback_model=No
                 # with tool calling still correct; with thinking on, replies take
                 # several seconds longer for no gain on short customer answers.
                 payload['reasoning_effort'] = 'none'
+            if provider == 'openai' and openai_reasoning_model(selected):
+                payload.pop('temperature', None)
+                payload['reasoning_effort'] = openai_reasoning_effort(selected)
             if json_mode:
                 payload['response_format'] = {'type': 'json_object'}
             if tools is not None:
@@ -240,6 +273,13 @@ def complete(model, messages, max_tokens=300, provider='groq', fallback_model=No
                     cache.set(f'ai-unavailable:{provider}:{identity}:{selected}', True, 300)
                     finish('model_unavailable', selected, http_status=response.status_code)
                     continue
+            if response.status_code == 429 and _error_code(response) == 'insufficient_quota':
+                # OpenAI reports an exhausted balance as 429 insufficient_quota:
+                # an account problem (skip the provider for a while), not a
+                # rate limit worth retrying.
+                finish('payment_required', selected, http_status=429)
+                logger.warning('AI request failed: %s has no remaining quota (%s)', provider, selected)
+                return None
             if response.status_code != 200:
                 failure = {401: 'invalid_credentials', 402: 'payment_required', 403: 'access_denied', 429: 'rate_limited',
                            400: 'bad_request', 422: 'bad_request', 413: 'bad_request'}.get(response.status_code, 'provider_error')

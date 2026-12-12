@@ -7,7 +7,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework import status
 from .models import Campaign
-from accounts.models import Tenant, User
+from accounts.models import Subscription, Tenant, User
 from interaction.models import Interaction
 
 class CampaignModelTest(TestCase):
@@ -103,6 +103,7 @@ class CampaignSequenceBuilderTestCase(TestCase):
 		self.client = APIClient()
 		self.owner = User.objects.create_user(username='seq-owner', password='pw')
 		self.tenant = Tenant.objects.create(name='Sequence Co', is_active=True, owner=self.owner)
+		Subscription.objects.create(tenant=self.tenant, plan='scale', status='active')  # outbound is a Scale feature
 		self.owner.tenants.add(self.tenant)
 		self.client.force_authenticate(self.owner)
 		self.campaign = Campaign.objects.create(tenant=self.tenant, name='Welcome Series', primary_channel='EMAIL')
@@ -166,6 +167,7 @@ class CampaignSendPipelineTestCase(TestCase):
 		self.client = APIClient()
 		self.owner = User.objects.create_user(username='send-owner', password='pw')
 		self.tenant = Tenant.objects.create(name='Send Co', is_active=True, owner=self.owner)
+		Subscription.objects.create(tenant=self.tenant, plan='scale', status='active')  # outbound is a Scale feature
 		self.owner.tenants.add(self.tenant)
 		self.client.force_authenticate(self.owner)
 		self.campaign = Campaign.objects.create(tenant=self.tenant, name='Outreach', primary_channel='EMAIL', daily_limit=100)
@@ -320,6 +322,7 @@ class CampaignTenantIsolationTestCase(TestCase):
 		self.TenantMembership = TenantMembership
 		self.owner = User.objects.create_user(username='campaign-iso-owner', password='pw')
 		self.tenant = Tenant.objects.create(name='Campaign Iso Co', is_active=True, owner=self.owner)
+		Subscription.objects.create(tenant=self.tenant, plan='scale', status='active')  # outbound is a Scale feature
 		self.campaign = Campaign.objects.create(tenant=self.tenant, name='Iso Campaign', primary_channel='EMAIL')
 
 	def _client_for(self, user):

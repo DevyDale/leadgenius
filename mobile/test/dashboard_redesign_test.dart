@@ -106,15 +106,13 @@ void main() {
         width: 320,
         scale: 1.4,
       );
-      final metrics = tester.widget<DashboardMetrics>(
-        find.byType(DashboardMetrics),
-      );
+      // Active = new + contacted + qualified + booked.
       expect(
-        metrics.items
-            .firstWhere((i) => i.label == 'Active opportunities')
-            .value,
+        tester.widget<Text>(find.byKey(const ValueKey('home-active'))).data,
         '5',
       );
+      // Nothing waiting: Home says so instead of showing empty boxes.
+      expect(find.text('All clear'), findsOneWidget);
       await tester.drag(
         find.byKey(const ValueKey('home-scroll')),
         const Offset(0, 500),

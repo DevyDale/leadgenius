@@ -337,6 +337,37 @@ def crm_daily_summaries():
     return {'sent': alerts.daily_summaries()}
 
 
+@shared_task
+def watch_new_installs():
+    """Hourly: read the homepage of businesses waiting for their chat to
+    appear, so the owner is told as soon as it is on their website
+    (install_watch.py)."""
+    from . import install_watch
+    return install_watch.watch()
+
+
+@shared_task(ignore_result=True)
+def send_install_invite(invite_id, url):
+    """Email the install steps to the owner's web person (install_public)."""
+    from django.conf import settings as dj_settings
+    from django.core.mail import EmailMultiAlternatives
+    from . import install_public
+    from .models import InstallInvite
+    invite = InstallInvite.objects.select_related('business', 'created_by').filter(pk=invite_id).first()
+    if invite is None or invite.sent_at:
+        return
+    subject, text, html = install_public.invite_email(invite, url)
+    reply_to = [invite.created_by.email] if invite.created_by and invite.created_by.email else None
+    message = EmailMultiAlternatives(subject, text, dj_settings.DEFAULT_FROM_EMAIL, [invite.email], reply_to=reply_to)
+    message.attach_alternative(html, 'text/html')
+    try:
+        message.send()
+    except Exception:
+        logger.warning('Install invite %s could not be emailed', invite.pk)
+        return
+    InstallInvite.objects.filter(pk=invite.pk).update(sent_at=timezone.now())
+
+
 # ── Phase 4: channels (docs/OMNICHANNEL.md) ──────────────────────────────
 
 @shared_task(ignore_result=True)

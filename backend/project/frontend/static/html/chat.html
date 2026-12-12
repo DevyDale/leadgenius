@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Chat with {{BUSINESS_NAME}}</title>
+  <meta name="description" content="Ask {{BUSINESS_NAME}} a question. Replies straight away, any time." />
+  <meta property="og:title" content="Chat with {{BUSINESS_NAME}}" />
+  <meta property="og:description" content="Ask a question and get an answer straight away, any time." />
+  <meta name="theme-color" content="#0a0e1a" />
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <!-- A business's own chat page (receptionist/install_public.py). Every
+       value above and below is escaped by the server. The chat itself is
+       the website widget in page mode. -->
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; min-height: 100%; background: radial-gradient(1200px 600px at 10% -10%, rgba(6,182,212,.18), transparent 60%),
+      radial-gradient(900px 500px at 110% 0%, rgba(139,92,246,.18), transparent 60%), #0a0e1a; color: #e2e8f0;
+      font: 16px/1.5 Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { min-height: 100dvh; }
+    header { height: 72px; display: flex; align-items: center; gap: 12px; padding: 0 max(16px, calc(50vw - 360px)); }
+    .initial { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; font-weight: 800; color: #fff;
+      background: var(--brand, #06b6d4); box-shadow: 0 6px 20px rgba(6,182,212,.35); flex: none; }
+    h1 { margin: 0; font-size: 17px; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    header small { color: #94a3b8; font-size: 12.5px; display: block; }
+    header a { margin-left: auto; color: #94a3b8; font-size: 13px; text-decoration: none; white-space: nowrap; }
+    header a:hover { color: #e2e8f0; }
+    .card { max-width: 520px; margin: 12vh auto 0; padding: 28px; border-radius: 18px; text-align: center;
+      background: rgba(15,23,42,.9); border: 1px solid rgba(139,92,246,.25); }
+    .card h2 { margin: 0 0 8px; font-size: 20px; }
+    .card p { margin: 0; color: #94a3b8; }
+    .foot { position: fixed; bottom: 4px; left: 0; right: 0; text-align: center; font-size: 11px; color: #475569; pointer-events: none; }
+    @media (max-width: 480px) { header { height: 64px; } .foot { display: none; } }
+  </style>
+</head>
+<body>
+  <header id="top" data-state="{{STATE}}" data-v="{{WIDGET_VERSION}}" data-business="{{BUSINESS_ID}}" data-api="{{API_BASE}}" data-brand="{{BRAND}}">
+    <span class="initial" id="initial" aria-hidden="true"></span>
+    <div style="min-width:0"><h1>{{BUSINESS_NAME}}</h1><small>Replies straight away, any time</small></div>
+    <a id="site" href="{{WEBSITE}}" rel="noopener" hidden>Website ↗</a>
+  </header>
+  <main id="main"></main>
+  <p class="foot">Powered by LeadGenius</p>
+  <script>
+    (function () {
+      var top = document.getElementById('top');
+      var name = document.querySelector('h1').textContent.trim();
+      var brand = top.getAttribute('data-brand');
+      document.documentElement.style.setProperty('--brand', brand);
+      document.getElementById('initial').textContent = (name[0] || '?').toUpperCase();
+      var site = document.getElementById('site');
+      if (/^https?:\/\//.test(site.getAttribute('href') || '')) site.hidden = false;
+      var state = top.getAttribute('data-state');
+      if (state !== 'live') {
+        // Draft, paused or unknown: deliberately the same page for all.
+        document.querySelector('header small').textContent = 'LeadGenius';
+        var card = document.createElement('div');
+        card.className = 'card';
+        var h = document.createElement('h2'), p = document.createElement('p');
+        h.textContent = 'This chat isn’t available right now';
+        p.textContent = 'It may still be getting ready, or it has been paused. Please try again later.';
+        card.appendChild(h); card.appendChild(p);
+        document.getElementById('main').appendChild(card);
+        return;
+      }
+      var s = document.createElement('script');
+      s.src = '/static/js/leadgenius-widget.js?v=' + encodeURIComponent(top.getAttribute('data-v') || '1');
+      s.async = true;
+      s.setAttribute('data-business-id', top.getAttribute('data-business'));
+      s.setAttribute('data-api-base', top.getAttribute('data-api'));
+      s.setAttribute('data-mode', 'page');
+      s.setAttribute('data-brand-color', brand);
+      document.body.appendChild(s);
+    })();
+  </script>
+</body>
+</html>

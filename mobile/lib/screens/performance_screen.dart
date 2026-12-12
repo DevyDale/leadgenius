@@ -5,6 +5,7 @@ import '../services/dashboard_api.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import 'feed_screen.dart';
+import '../services/guide.dart';
 
 class PerformanceScreen extends StatefulWidget {
   const PerformanceScreen({super.key});
@@ -62,10 +63,13 @@ class _PerformanceScreenState extends State<PerformanceScreen> {
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(20),
         children: [
-          const LGPageHeading(
-            title: 'Business pulse',
-            subtitle:
-                'All businesses · all time. Those needing a reply appear first.',
+          GuideTarget(
+            'performance.metrics',
+            child: const LGPageHeading(
+              title: 'Business pulse',
+              subtitle:
+                  'All businesses · all time. Those needing a reply appear first.',
+            ),
           ),
           const SizedBox(height: 24),
           TextField(

@@ -5,7 +5,8 @@ from .views import (
     CreateCheckoutSession, StripeWebhook, TenantRegistrationView, CustomAuthToken, get_api_key, regenerate_api_key, change_password,
     setup_2fa, verify_2fa, disable_2fa, list_sessions, revoke_session, IntegrationConfigViewSet, request_account_deletion, confirm_account_deletion,
     list_team_members, create_team_invite, accept_team_invite, GoogleAuthView, AppleAuthView, SocialAuthConfigView,
-    BillingStatusView, BillingQuoteView, CancelSubscriptionView, ResumeSubscriptionView, get_2fa_status, logout_device,
+    BillingStatusView, BillingQuoteView, CancelSubscriptionView, ResumeSubscriptionView, SubscriptionChangeView,
+    BillingPortalView, get_2fa_status, logout_device,
     request_password_reset, confirm_password_reset, verify_email, email_verification_status, resend_verification_email,
 )
 from rest_framework.routers import DefaultRouter
@@ -27,6 +28,8 @@ urlpatterns = [
     path('billing/quote/', BillingQuoteView.as_view(), name='billing-quote'),
     path('subscription/cancel/', CancelSubscriptionView.as_view(), name='subscription-cancel'),
     path('subscription/resume/', ResumeSubscriptionView.as_view(), name='subscription-resume'),
+    path('subscription/change/', SubscriptionChangeView.as_view(), name='subscription-change'),
+    path('billing/portal/', BillingPortalView.as_view(), name='billing-portal'),
     path('stripe-webhook/', StripeWebhook.as_view(), name='stripe-webhook'),
     path('api-key/', get_api_key, name='get-api-key'),
     path('api-key/regenerate/', regenerate_api_key, name='regenerate-api-key'),

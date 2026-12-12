@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import '../services/api_client.dart';
 import '../services/dashboard_api.dart';
 import '../theme.dart';
+import '../services/guide.dart';
 
 Color knowledgeTrustColor(String trust) => switch (trust) {
   'VERIFIED' => LGColors.green,
@@ -503,12 +504,15 @@ class _KnowledgeCentrePanelState extends State<KnowledgeCentrePanel> {
             ],
           ),
           const SizedBox(height: 10),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: () => _openEntry(),
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Add information'),
+          GuideTarget(
+            'knowledge.add',
+            child: SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => _openEntry(),
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('Add information'),
+              ),
             ),
           ),
           if (_entries.isNotEmpty) ...[

@@ -51,6 +51,8 @@ def normalize_site(value):
         raise ValidationError({'website_url': 'Enter your website address.'})
     try:
         parts = urlsplit(value.strip())
+        # A full stop copied from a sentence ('https://example.com.') is the same site.
+        parts = parts._replace(netloc=re.sub(r'\.+(?=(:\d+)?$)', '', parts.netloc))
         if parts.scheme not in ('http', 'https') or not parts.hostname or parts.username or parts.password or parts.query or parts.fragment:
             raise ValueError()
         if parts.port not in (None, 80, 443):
@@ -62,7 +64,7 @@ def normalize_site(value):
         netloc = hostname + (f':{parts.port}' if parts.port and parts.port != default_port else '')
         return urlunsplit((parts.scheme.lower(), netloc, parts.path.rstrip('/'), '', ''))
     except (ValueError, UnicodeError):
-        raise ValidationError({'website_url': 'Use the full HTTP or HTTPS website address without login details, query parameters, or fragments.'})
+        raise ValidationError({'website_url': 'Enter your public website address, like https://yourbusiness.com - without a port number (such as :5501), a login, or anything after ? or #.'})
 
 
 def origin(url):

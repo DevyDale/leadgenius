@@ -525,11 +525,17 @@ class BillingTestCase(TestCase):
 
 		token = self._register_and_login('quoteuser')
 		self.client.credentials(HTTP_AUTHORIZATION=f'Token {token}')
-		response = self.client.get('/api/auth/billing/quote/', {'location_count': 5})
+		response = self.client.get('/api/auth/billing/quote/', {'plan': 'growth', 'location_count': 5})
 		self.assertEqual(response.status_code, 200, response.data)
 		self.assertEqual(response.data['tier_id'], 'growth')
 		self.assertEqual(response.data['price_cents'], pricing.price_cents_for('growth', 5))
-		self.assertEqual(response.data['price_display'], '$169/mo')
+		self.assertEqual(response.data['price_display'], 'A$229/mo')
+		yearly = self.client.get('/api/auth/billing/quote/', {'plan': 'growth', 'location_count': 5, 'interval': 'year'})
+		self.assertEqual(yearly.data['price_cents'], 10 * pricing.price_cents_for('growth', 5))
+		# Starter is one location: asking for more names the plan that fits.
+		starter = self.client.get('/api/auth/billing/quote/', {'plan': 'starter', 'location_count': 2})
+		self.assertEqual(starter.status_code, 400)
+		self.assertEqual(starter.data['upgrade_plan'], 'growth')
 
 	def test_billing_quote_reports_contact_sales_past_20_locations(self):
 		token = self._register_and_login('quoteuser2')
@@ -566,6 +572,10 @@ class BillingTestCase(TestCase):
 		self.assertEqual(price_data['unit_amount'], pricing.price_cents_for('growth', 5))
 		self.assertEqual(kwargs['metadata']['plan'], 'growth')
 		self.assertEqual(kwargs['metadata']['location_count'], '5')
+		self.assertEqual(kwargs['metadata']['interval'], 'month')
+		self.assertEqual(price_data['currency'], 'aud')
+		self.assertEqual(price_data['recurring'], {'interval': 'month'})
+		self.assertEqual(kwargs['subscription_data']['metadata']['plan'], 'growth')
 		self.assertEqual(TermsAcceptance.objects.count(), acceptances_before + 1)
 
 	@patch('accounts.views.stripe')
@@ -702,6 +712,20 @@ class BillingTestCase(TestCase):
 		response = self.client.post('/api/auth/stripe-webhook/', data=b'{}', content_type='application/json', HTTP_STRIPE_SIGNATURE='ok')
 		self.assertEqual(response.status_code, 200)
 
+	def _owner_with_subscription(self, username, **sub_kwargs):
+		"""An owner signed in without the login endpoint (which is rate limited
+		across the whole test run), with a Starter subscription."""
+		from django.contrib.auth.models import User
+		from .models import Tenant, TenantMembership, Subscription
+		user = User.objects.create_user(username, email=f'{username}@example.com', password='StrongPass123')
+		tenant = Tenant.objects.create(name=f'{username} Co', owner=user, is_active=True)
+		TenantMembership.objects.create(tenant=tenant, user=user, role='OWNER')
+		fields = {'plan': 'starter', 'status': 'active', 'location_count': 1, 'stripe_subscription_id': 'sub_webhook_test'}
+		fields.update(sub_kwargs)
+		sub = Subscription.objects.create(tenant=tenant, **fields) if fields.pop('create', True) else None
+		self.client.force_authenticate(user)
+		return user, tenant, sub
+
 	def _fresh_tenant_and_subscription(self, username, **sub_kwargs):
 		from .models import Tenant, Subscription
 		token = self._register_and_login(username)
@@ -769,6 +793,75 @@ class BillingTestCase(TestCase):
 		self.assertEqual(response.status_code, 200)
 		sub.refresh_from_db()
 		self.assertEqual(sub.status, 'cancelled')
+
+
+	@patch('accounts.billing.stripe')
+	def test_plan_change_quotes_first_then_reprices_stripe(self, mock_stripe):
+		_, tenant, sub = self._owner_with_subscription('upgradeuser', stripe_customer_id='cus_1')
+		mock_stripe.Subscription.retrieve.return_value = {'items': {'data': [{'id': 'si_1'}]}}
+		first = self.client.post('/api/auth/subscription/change/', {'plan': 'growth', 'interval': 'year'}, format='json')
+		self.assertEqual(first.status_code, 409, first.data)
+		self.assertTrue(first.data['confirm_required'])
+		self.assertEqual(first.data['price_display'], 'A$1,490/yr')
+		mock_stripe.Subscription.modify.assert_not_called()
+
+		done = self.client.post('/api/auth/subscription/change/', {'plan': 'growth', 'interval': 'year', 'confirmed': True},
+								format='json')
+		self.assertEqual(done.status_code, 200, done.data)
+		_, kwargs = mock_stripe.Subscription.modify.call_args
+		self.assertEqual(kwargs['items'][0]['price_data']['unit_amount'], 149000)
+		self.assertEqual(kwargs['items'][0]['price_data']['recurring'], {'interval': 'year'})
+		self.assertEqual(kwargs['metadata']['plan'], 'growth')
+		sub.refresh_from_db()
+		self.assertEqual((sub.plan, sub.billing_interval), ('growth', 'year'))
+
+	@patch('accounts.billing.stripe')
+	def test_downgrade_is_refused_while_the_account_does_not_fit(self, mock_stripe):
+		from django.contrib.auth.models import User
+		from .models import TenantMembership
+		_, tenant, sub = self._owner_with_subscription('downgradeuser')
+		sub.plan = 'growth'
+		sub.save()
+		for i in range(3):
+			TenantMembership.objects.create(tenant=tenant, user=User.objects.create_user(f'dg{i}', password='x'),
+											role='MEMBER')
+		response = self.client.post('/api/auth/subscription/change/', {'plan': 'starter', 'confirmed': True},
+									format='json')
+		self.assertEqual(response.status_code, 400)
+		self.assertIn('team seats', response.data['error'])
+		mock_stripe.Subscription.modify.assert_not_called()
+
+	def test_only_an_owner_with_a_subscription_can_change_plan(self):
+		self._owner_with_subscription('noplanuser', create=False)
+		response = self.client.post('/api/auth/subscription/change/', {'plan': 'growth'}, format='json')
+		self.assertEqual(response.status_code, 400)
+
+	@patch('accounts.billing.stripe')
+	def test_billing_portal_opens_stripes_card_and_invoice_page(self, mock_stripe):
+		mock_stripe.billing_portal.Session.create.return_value = type('P', (), {'url': 'https://billing.stripe.test/p'})()
+		self._owner_with_subscription('portaluser', stripe_customer_id='cus_portal')
+		response = self.client.post('/api/auth/billing/portal/')
+		self.assertEqual(response.status_code, 200, response.data)
+		self.assertEqual(response.data['url'], 'https://billing.stripe.test/p')
+		self.assertEqual(mock_stripe.billing_portal.Session.create.call_args.kwargs['customer'], 'cus_portal')
+
+	def test_billing_portal_needs_payment_details(self):
+		self._owner_with_subscription('noportaluser', create=False)
+		self.assertEqual(self.client.post('/api/auth/billing/portal/').status_code, 400)
+
+	@patch('accounts.views.stripe')
+	def test_webhook_mirrors_a_plan_change_from_stripe_metadata(self, mock_stripe):
+		_, tenant, sub = self._owner_with_subscription('mirroruser')
+		mock_stripe.Webhook.construct_event.return_value = {
+			'type': 'customer.subscription.updated', 'created': int(time.time()),
+			'data': {'object': {'id': 'sub_webhook_test', 'status': 'active', 'cancel_at_period_end': False,
+								'metadata': {'plan': 'scale', 'interval': 'year', 'location_count': '4'}}},
+		}
+		response = self.client.post('/api/auth/stripe-webhook/', data=b'{}', content_type='application/json',
+									HTTP_STRIPE_SIGNATURE='ok')
+		self.assertEqual(response.status_code, 200)
+		sub.refresh_from_db()
+		self.assertEqual((sub.plan, sub.billing_interval, sub.location_count), ('scale', 'year', 4))
 
 
 class SettingsPageBackendTestCase(TestCase):

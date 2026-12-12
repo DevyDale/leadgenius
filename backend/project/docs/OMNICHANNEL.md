@@ -361,6 +361,8 @@ The dev stack ran with a stand-in HTTP server that speaks Mailgun's two API call
 5. Send one real message each way before telling customers the channel works.
 
 ## 14. Known limitations
+
+- Which channels the AI may offer for follow-up, per business and per customer, is decided by one resolver (`messaging/capabilities.py`, see COMMUNICATION_CAPABILITIES.md). Voice calling is not supported.
 - No channel has run against its real provider yet. Each needs the owner's account and approval.
 - Instagram and Messenger need Meta app review before they work with the public.
 - No virus scanning unless the optional ClamAV scanner is configured (§11).

@@ -15,6 +15,7 @@ import '../theme.dart';
 import '../widgets/dashboard_widgets.dart';
 import 'conversation_detail_screen.dart';
 import 'feed_screen.dart' show formatTimeAgo;
+import '../services/guide.dart';
 
 class TakeoverScreen extends StatefulWidget {
   const TakeoverScreen({super.key, this.loadItems});
@@ -114,7 +115,7 @@ class _TakeoverScreenState extends State<TakeoverScreen> {
                 'Manage live conversations and step in when customers need you.',
               ),
               const SizedBox(height: 20),
-              DashboardMetrics(
+              GuideTarget('inbox.list', child: DashboardMetrics(
                 items: [
                   (
                     label: 'Needs a person',
@@ -129,7 +130,7 @@ class _TakeoverScreenState extends State<TakeoverScreen> {
                     detail: 'Conversations in progress',
                   ),
                 ],
-              ),
+              )),
               const SizedBox(height: 20),
               TextField(
                 decoration: const InputDecoration(

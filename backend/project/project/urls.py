@@ -8,7 +8,7 @@ import os
 from accounts import views
 from . import health
 from .page_security import apply_page_headers
-from receptionist import experience_views
+from receptionist import experience_views, install_public
 
 urlpatterns = [
     # Admin
@@ -32,6 +32,10 @@ urlpatterns = [
     path('api/public/', include('receptionist.experience_urls')),
     path('b/<slug:slug>/', experience_views.page_shell),
     re_path(r'^b/(?P<slug>[a-z0-9-]+)/(?P<rest>[a-z0-9/-]*)$', experience_views.page_shell),  # Phase 4: provider webhooks  # AI receptionist: Businesses, knowledge base, etc.
+    # A business's own chat page, and the install page for its web person
+    # (receptionist/install_public.py).
+    re_path(r'^chat/(?P<pk>\d+)(?P<rest>-[a-z0-9-]*)?/$', install_public.chat_page),
+    re_path(r'^install/(?P<token>[A-Za-z0-9_-]{16,64})/$', install_public.install_page),
 
     # Root index page (optional if you want / to render index.html via view)
     path('', views.index, name='index'),

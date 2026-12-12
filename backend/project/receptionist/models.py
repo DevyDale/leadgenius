@@ -68,6 +68,14 @@ class Business(models.Model):
     ]
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='DRAFT')
 
+    # Proof the chat is on the business's own website, however it got there
+    # (pasted code, a web person, a connector): the widget reporting itself
+    # from the site, the homepage check, or the background watcher. See
+    # receptionist/install_watch.py.
+    chat_seen_at = models.DateTimeField(null=True, blank=True, help_text='First time the chat was seen on the website.')
+    chat_last_seen_at = models.DateTimeField(null=True, blank=True)
+    chat_seen_url = models.URLField(blank=True, max_length=2048)
+
     PUSH_URGENCY_CHOICES = [
         ('MEDIUM', 'Every question'),
         ('HIGH', 'High priority & above'),
@@ -1587,7 +1595,7 @@ class CrmAlert(models.Model):
     unique constraints make every alert idempotent (never sent twice), and
     the row is the in-app copy (mobile has no push yet)."""
     KIND_CHOICES = [('REMINDER', 'Reminder'), ('OVERDUE', 'Overdue'), ('ESCALATION', 'Escalation'),
-                    ('DIGEST', 'Daily summary')]
+                    ('DIGEST', 'Daily summary'), ('WEBSITE', 'Website chat')]
     business = models.ForeignKey(Business, on_delete=models.CASCADE, related_name='crm_alerts')
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='crm_alerts')
     kind = models.CharField(max_length=10, choices=KIND_CHOICES)
@@ -2079,3 +2087,10 @@ class CustomerExperienceStat(models.Model):
 
 # Phase 6: restaurant operations (docs/RESTAURANT_OPERATIONS.md).
 from .restaurant_models import *  # noqa: E402,F401,F403
+
+# Dale's per-user conversation history (receptionist/dale_models.py).
+from .dale_models import *  # noqa: E402,F401,F403
+
+# Handing the website install to someone else, and watching for it
+# (receptionist/install_models.py, receptionist/install_watch.py).
+from .install_models import *  # noqa: E402,F401,F403

@@ -9,6 +9,8 @@ import '../services/dashboard_api.dart';
 import '../theme.dart';
 import 'crm_common.dart';
 import 'sales_screen.dart';
+import '../widgets/page_help.dart';
+import '../services/guide.dart';
 
 class FollowUpsScreen extends StatefulWidget {
   final int businessId;
@@ -210,6 +212,7 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
       appBar: AppBar(
         title: Text(widget.title),
         actions: [
+          const PageHelpButton('follow_ups'),
           IconButton(
             tooltip: _unreadAlerts > 0 ? 'Alerts ($_unreadAlerts unread)' : 'Alerts',
             icon: Badge(
@@ -236,7 +239,7 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
           children: [
-            Wrap(
+            GuideTarget('follow_ups.list', child: Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
@@ -258,7 +261,7 @@ class _FollowUpsScreenState extends State<FollowUpsScreen> {
                   },
                 ),
               ],
-            ),
+            )),
             const SizedBox(height: 8),
             if (_message != null)
               Semantics(liveRegion: true, child: crmNote(_message!, color: LGColors.green)),

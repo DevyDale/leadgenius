@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Add the chat to the website · LeadGenius</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <!-- The install page emailed to a business's web person
+       (receptionist/install_public.py). Data comes from
+       /api/public/install/<token>/; all of it is shown as text. -->
+  <style>
+    :root { --ink: #0f172a; --muted: #475569; --faint: #94a3b8; --line: #e2e8f0; --bg: #f8fafc; --brand: #06b6d4; --ok: #15803d; }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 Inter, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .wrap { max-width: 720px; margin: 0 auto; padding: 24px 20px 64px; }
+    .logo { font-weight: 800; letter-spacing: .02em; color: var(--ink); text-decoration: none; display: inline-flex; gap: 8px; align-items: center; }
+    .logo i { width: 26px; height: 26px; border-radius: 8px; background: linear-gradient(135deg, #06b6d4, #8b5cf6); display: inline-block; }
+    h1 { font-size: 28px; line-height: 1.2; margin: 28px 0 8px; }
+    .lead { color: var(--muted); margin: 0 0 6px; }
+    .note { margin: 12px 0 0; padding: 12px 14px; border-left: 3px solid var(--brand); background: #ecfeff; border-radius: 6px; color: var(--muted); }
+    .status { display: flex; gap: 12px; align-items: center; margin: 22px 0; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); background: #fff; }
+    .status b { display: block; }
+    .status small { color: var(--muted); }
+    .dot { width: 12px; height: 12px; border-radius: 50%; background: #f59e0b; flex: none; box-shadow: 0 0 0 4px #fef3c7; animation: pulse 1.6s infinite; }
+    .status.done { border-color: #bbf7d0; background: #f0fdf4; }
+    .status.done .dot { background: var(--ok); box-shadow: 0 0 0 4px #dcfce7; animation: none; }
+    @keyframes pulse { 50% { opacity: .45; } }
+    @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+    section { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 20px; margin: 16px 0; }
+    h2 { font-size: 17px; margin: 0 0 12px; display: flex; gap: 10px; align-items: center; }
+    h2 span { width: 26px; height: 26px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 13px; display: grid; place-items: center; flex: none; }
+    pre { margin: 0; padding: 14px; background: #0f172a; color: #e2e8f0; border-radius: 10px; white-space: pre-wrap; word-break: break-all; font: 13px/1.5 ui-monospace, Menlo, monospace; }
+    button { font: inherit; font-weight: 700; border-radius: 10px; padding: 10px 16px; cursor: pointer; border: 1px solid var(--line); background: #fff; color: var(--ink); }
+    button.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+    button:disabled { opacity: .6; cursor: default; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+    label { font-weight: 600; font-size: 14px; }
+    select { font: inherit; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: #fff; }
+    ol { margin: 12px 0 0; padding-left: 22px; } ol li { margin: 6px 0; }
+    .muted { color: var(--muted); font-size: 14px; }
+    .center { text-align: center; padding: 48px 20px; }
+    .big { width: 64px; height: 64px; border-radius: 50%; background: #dcfce7; color: var(--ok); display: grid; place-items: center; font-size: 34px; margin: 0 auto 16px; }
+    :focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <a class="logo" href="/" aria-label="LeadGenius"><i aria-hidden="true"></i>LeadGenius</a>
+    <div id="app" aria-live="polite"><p class="muted" style="margin-top:32px">Loading…</p></div>
+  </div>
+  <script>
+  (function () {
+    var token = (location.pathname.match(/^\/install\/([A-Za-z0-9_-]+)\/?$/) || [])[1];
+    var app = document.getElementById('app');
+    var data = null, timer = null, started = Date.now();
+
+    function el(tag, attrs, children) {
+      var node = document.createElement(tag);
+      Object.keys(attrs || {}).forEach(function (k) {
+        if (k === 'text') node.textContent = attrs[k]; else if (k === 'class') node.className = attrs[k]; else node.setAttribute(k, attrs[k]);
+      });
+      (children || []).forEach(function (c) { if (c) node.appendChild(c); });
+      return node;
+    }
+    function host(url) { try { return new URL(url).host.replace(/^www\./, ''); } catch (e) { return url || 'the website'; } }
+
+    function done() {
+      if (timer) clearInterval(timer);
+      app.replaceChildren(el('div', {class: 'center'}, [
+        el('div', {class: 'big', 'aria-hidden': 'true', text: '✓'}),
+        el('h1', {text: 'It’s working. Thank you!'}),
+        el('p', {class: 'lead', text: 'The chat is on ' + host(data.website) + '. ' + data.business + ' has been told, so there is nothing else to do.'}),
+      ]));
+    }
+
+    function steps(list, guide) {
+      list.replaceChildren.apply(list, guide.steps.map(function (s) { return el('li', {text: s}); }));
+    }
+
+    function render() {
+      if (data.done) return done();
+      var who = data.from_name || ('The team at ' + data.business);
+      var children = [
+        el('h1', {text: 'Add ' + data.business + '’s chat to their website'}),
+        el('p', {class: 'lead', text: (data.name ? 'Hi ' + data.name + '. ' : '') + who + ' asked you to add their LeadGenius chat to ' + host(data.website) + '. It is one line of code and takes about two minutes.'}),
+      ];
+      if (data.note) children.push(el('p', {class: 'note', text: '“' + data.note + '”'}));
+      var statusText = el('small', {text: 'This page checks ' + host(data.website) + ' by itself and turns green when the chat appears.'});
+      children.push(el('div', {class: 'status', id: 'status'}, [el('span', {class: 'dot', 'aria-hidden': 'true'}), el('div', {}, [el('b', {text: 'Waiting for the chat to appear'}), statusText])]));
+
+      var copy = el('button', {class: 'primary', type: 'button', text: 'Copy code'});
+      copy.addEventListener('click', function () {
+        navigator.clipboard.writeText(data.snippet).then(function () { copy.textContent = 'Copied'; setTimeout(function () { copy.textContent = 'Copy code'; }, 2000); });
+      });
+      children.push(el('section', {}, [el('h2', {}, [el('span', {text: '1'}), document.createTextNode('Copy the code')]), el('pre', {text: data.snippet}), el('div', {class: 'row'}, [copy])]));
+
+      var select = el('select', {id: 'platform'});
+      data.platforms.forEach(function (p) {
+        var o = el('option', {value: p.id, text: p.id === 'unknown' ? 'Something else / custom' : p.label});
+        if (p.id === data.guide.platform) o.selected = true;
+        select.appendChild(o);
+      });
+      var list = el('ol');
+      steps(list, data.guide);
+      select.addEventListener('change', function () { steps(list, data.guides[select.value]); });
+      children.push(el('section', {}, [
+        el('h2', {}, [el('span', {text: '2'}), document.createTextNode('Paste it on every page')]),
+        el('div', {class: 'row', style: 'margin-top:0'}, [el('label', {for: 'platform', text: 'The website is built with'}), select]),
+        list,
+        el('p', {class: 'muted', text: data.guide.fallback}),
+      ]));
+
+      var check = el('button', {type: 'button', id: 'check', text: 'Check now'});
+      var result = el('p', {class: 'muted', id: 'result'});
+      check.addEventListener('click', function () { runCheck(true); });
+      children.push(el('section', {}, [
+        el('h2', {}, [el('span', {text: '3'}), document.createTextNode('Publish, and you’re done')]),
+        el('p', {class: 'muted', style: 'margin:0', text: 'Once the site is saved and published, this page notices by itself, and ' + data.business + ' is told.'}),
+        el('div', {class: 'row'}, [check]), result,
+      ]));
+      app.replaceChildren.apply(app, children);
+      // Coming back from the website tab after publishing: look straight away.
+      document.addEventListener('visibilitychange', function () {
+        if (!document.hidden && !data.done && Date.now() - started < 30 * 60 * 1000) runCheck(false);
+      });
+      timer = setInterval(function () {
+        if (Date.now() - started > 30 * 60 * 1000) { clearInterval(timer); return; }
+        if (!document.hidden) runCheck(false);
+      }, 20000);
+    }
+
+    function runCheck(byHand) {
+      var button = document.getElementById('check'), result = document.getElementById('result');
+      if (button) { button.disabled = true; button.textContent = 'Checking…'; }
+      fetch('/api/public/install/' + token + '/check/', {method: 'POST', credentials: 'omit'})
+        .then(function (r) { return r.ok ? r.json() : {found: false, reason: r.status === 429 ? 'busy' : 'error'}; })
+        .then(function (r) {
+          if (r.found) { data.done = true; return done(); }
+          if (!byHand || !result) return;
+          result.textContent = r.reason === 'unreachable' ? 'We could not open ' + host(data.website) + ' just now. Is it published and online?'
+            : r.reason === 'busy' ? 'Checking a lot - give it a minute.'
+            : r.reason === 'error' ? 'Something went wrong. Try again in a moment.'
+            : 'Not on the home page yet. Saved and published? Some sites take a minute to update.';
+        })
+        .catch(function () {})
+        .finally(function () { if (button) { button.disabled = false; button.textContent = 'Check now'; } });
+    }
+
+    if (!token) { app.replaceChildren(el('p', {class: 'lead', text: 'This link is not complete. Open it again from the email.'})); return; }
+    fetch('/api/public/install/' + token + '/', {credentials: 'omit'})
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(function (d) { data = d; render(); })
+      .catch(function () {
+        app.replaceChildren(el('div', {class: 'center'}, [el('h1', {text: 'This link no longer works'}), el('p', {class: 'lead', text: 'It may have expired or been cancelled. Ask the business to send a new one.'})]));
+      });
+  })();
+  </script>
+</body>
+</html>

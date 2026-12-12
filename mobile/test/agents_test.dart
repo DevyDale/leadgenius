@@ -108,6 +108,12 @@ void tall(WidgetTester tester, {double width = 800}) {
 
 Widget host(Widget child) => MaterialApp(theme: buildLeadGeniusTheme(), home: child);
 
+/// Opens one of the AI agents page's tabs (Team, Ask, Activity).
+Future<void> openTab(WidgetTester tester, String name) async {
+  await tester.tap(find.descendant(of: find.byType(TabBar), matching: find.text(name)));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   setUp(() {
     GoogleFonts.config.allowRuntimeFetching = false;
@@ -140,14 +146,25 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('AI Receptionist'), findsOneWidget);
       expect(find.text('AI Business Assistant'), findsWidgets);
-      expect(find.text('Always on · pause it from Chat bots'), findsOneWidget);
-      expect(find.text('resolved by AI'), findsOneWidget);
-      expect(find.text('AI Receptionist → Your team · customer asked for a person'), findsOneWidget);
+      expect(find.text('TALK TO YOUR CUSTOMERS'), findsOneWidget);
+      expect(find.text('WORK FOR YOUR TEAM'), findsOneWidget);
       // The receptionist has no switch; Sales is off.
+      expect(find.descendant(of: find.byKey(const ValueKey('agent-receptionist')), matching: find.text('Always on')),
+          findsOneWidget);
       final salesSwitch = find.descendant(of: find.byKey(const ValueKey('agent-sales')), matching: find.byType(Switch));
       expect(tester.widget<Switch>(salesSwitch).value, isFalse);
       await tester.tap(salesSwitch);
       await tester.pumpAndSettle();
+      expect(find.text('AI Sales Agent is now on.'), findsOneWidget);
+      // Tapping an agent opens its own page with results and settings.
+      await tester.tap(find.byKey(const ValueKey('agent-receptionist')));
+      await tester.pumpAndSettle();
+      expect(find.text('Always on · pause it from Chat bots'), findsOneWidget);
+      expect(find.text('resolved by AI'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await openTab(tester, 'Activity');
+      expect(find.text('AI Receptionist → Your team · customer asked for a person'), findsWidgets);
     }, () => MockClient((req) async {
       requests.add(req);
       final path = req.url.path;
@@ -161,7 +178,6 @@ void main() {
     }));
     final patch = requests.singleWhere((r) => r.method == 'PATCH');
     expect(jsonDecode(patch.body), {'enabled': true});
-    expect(find.text('AI Sales Agent is now on.'), findsOneWidget);
     for (final r in requests) {
       expect(r.headers['Authorization'], 'Token test-token');
     }
@@ -173,14 +189,16 @@ void main() {
     await http.runWithClient(() async {
       await tester.pumpWidget(host(const AgentsScreen(businessId: 5, businessName: 'Bistro')));
       await tester.pumpAndSettle();
-      final card = find.byKey(const ValueKey('agent-receptionist'));
-      await tester.tap(find.descendant(of: card, matching: find.text('Responsibilities and permissions')));
+      await tester.tap(find.byKey(const ValueKey('agent-receptionist')));
       await tester.pumpAndSettle();
-      await tester.enterText(find.descendant(of: card, matching: find.byType(TextField)), 'Mention the lunch special.');
-      await tester.tap(find.descendant(of: card, matching: find.text('Request a table')));
+      await tester.enterText(find.byType(TextField), 'Mention the lunch special.');
+      await tester.ensureVisible(find.text('Request a table'));
+      await tester.tap(find.text('Request a table'));
       await tester.pumpAndSettle();
-      await tester.tap(find.descendant(of: card, matching: find.text('Save AI Receptionist')));
+      await tester.tap(find.text('Save AI Receptionist'));
       await tester.pumpAndSettle();
+      // Saved: back on the team list.
+      expect(find.text('TALK TO YOUR CUSTOMERS'), findsOneWidget);
     }, () => MockClient((req) async {
       requests.add(req);
       final path = req.url.path;
@@ -208,6 +226,8 @@ void main() {
       expect(tester.widgetList<Switch>(find.byType(Switch)).every((s) => s.onChanged == null), isTrue);
       expect(find.text('Agent activity'), findsNothing);
       expect(find.text('AI requests'), findsNothing);                // members are not shown AI usage
+      expect(find.descendant(of: find.byType(TabBar), matching: find.text('Activity')), findsNothing);
+      await openTab(tester, 'Ask');
       await tester.enterText(find.widgetWithText(TextField, 'e.g. Which leads need attention today?'), 'How many leads?');
       await tester.tap(find.byTooltip('Ask'));
       await tester.pumpAndSettle();
@@ -298,10 +318,16 @@ void main() {
     await http.runWithClient(() async {
       await tester.pumpWidget(host(const AgentsScreen(businessId: 5, businessName: 'Bistro')));
       await tester.pumpAndSettle();
-      final card = find.byKey(const ValueKey('agent-receptionist'));
-      await tester.tap(find.descendant(of: card, matching: find.text('Responsibilities and permissions')));
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.byKey(const ValueKey('agent-receptionist')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      for (final tab in ['Ask', 'Activity']) {
+        await openTab(tester, tab);
+        expect(tester.takeException(), isNull);
+      }
       await tester.pumpWidget(host(const BusinessSetupScreen(businessId: 5, businessName: 'A restaurant with a long name')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

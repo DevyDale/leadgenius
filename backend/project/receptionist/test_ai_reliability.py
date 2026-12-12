@@ -281,11 +281,11 @@ class DaleGuideTests(TestCase):
         session.return_value.post.return_value = ok('Open **Install** and paste your website address.')
         res = self.ask('How do I put the chat on my website?', page='install',
                        history=[{'role': 'dale', 'text': 'Install is how your chatbot gets on your site.'}])
-        self.assertEqual(res.data, {'reply': 'Open Install and paste your website address.', 'source': 'ai'})
+        self.assertEqual((res.data['reply'], res.data['source']), ('Open Install and paste your website address.', 'ai'))
         sent = session.return_value.post.call_args.kwargs['json']['messages']
         self.assertEqual(sent[0]['role'], 'system')
         self.assertIn('LEADGENIUS GUIDE', sent[0]['content'])
-        self.assertIn('currently on the "Install" page', sent[0]['content'])
+        self.assertIn('currently on the "Website chat" page', sent[0]['content'])
         self.assertEqual([m['role'] for m in sent[1:]], ['assistant', 'user'])
         record = AIUsageRecord.objects.get()
         self.assertEqual((record.task, record.tenant_id, record.business_id), ('product_guide', self.tenant.pk, None))
@@ -300,9 +300,11 @@ class DaleGuideTests(TestCase):
 
     def test_when_every_provider_fails_the_app_is_told_to_use_its_script(self, session):
         session.return_value.post.return_value = fail(503)
-        res = self.ask('How do campaigns work?')
+        # (Questions the guide can answer from facts - "how do campaigns
+        # work?" - never reach the AI; see test_guide.OutageTests.)
+        res = self.ask('can you write me a short poem?')
         self.assertEqual(res.status_code, 200)
-        self.assertEqual(res.data, {'reply': None, 'source': 'unavailable'})
+        self.assertEqual((res.data['reply'], res.data['source'], res.data['cards']), (None, 'unavailable', []))
 
     def test_signed_in_users_only_and_a_message_is_required(self, session):
         self.assertEqual(APIClient().post('/api/receptionist/guide/', {'message': 'hi'}, format='json').status_code, 401)
@@ -312,6 +314,61 @@ class DaleGuideTests(TestCase):
     def test_the_guide_task_is_not_a_business_ai_setting(self, session):
         self.assertNotIn('product_guide', ai_registry.TASK_PROFILES)
         self.assertEqual(ai_registry.profile_for('product_guide').deadline_seconds, 12)
+
+    def _system_sent(self, session):
+        return session.return_value.post.call_args.kwargs['json']['messages'][0]['content']
+
+    def test_dale_sees_what_is_going_on_in_the_selected_business(self, session):
+        from .models import CapturedLead, ChatConversation, KnowledgeChunk, KnowledgeGap
+        Business.objects.create(tenant=self.tenant, name='Other Branch', status='DRAFT')
+        clinic = Business.objects.create(tenant=self.tenant, name='Sheena Dentals', status='PAUSED',
+                                         website_url='https://sheena.example')
+        ChatbotPersona.objects.create(business=clinic, name='Ava', is_default=True)
+        KnowledgeChunk.objects.create(business=clinic, text='We open at 8am.', source_url='https://sheena.example',
+                                      embedding=[0.1])
+        chat = ChatConversation.objects.create(business=clinic, status='ESCALATED')
+        CapturedLead.objects.create(business=clinic, conversation=chat, name='Amina', phone='0700000222')
+        KnowledgeGap.objects.create(business=clinic, representative_question='Do you do braces for adults?', embedding=[0.1])
+        session.return_value.post.return_value = ok('It is paused: press Resume on the Website chat page.')
+        # ("Why is my bot not answering?" is the guide's own diagnosis, from
+        # real state; see test_guide. This checks what the AI is told.)
+        res = self.ask('what should I focus on this week?', page='home', business_id=clinic.pk)
+        self.assertEqual(res.data['source'], 'ai')
+        system = self._system_sent(session)
+        self.assertIn('ACCOUNT RIGHT NOW', system)
+        self.assertIn('Selected business (the one the user is looking at): Sheena Dentals.', system)
+        self.assertIn('paused by the team', system)
+        self.assertIn('Other Branch (not live yet)', system)
+        self.assertIn('1 pieces of business information', system)
+        self.assertIn('Waiting for your team: 1', system)
+        self.assertIn('Amina', system)
+        self.assertIn('Do you do braces for adults?', system)
+        self.assertIn('website chat needs none', system)
+        self.assertIn('owner of this business', system)
+        self.assertNotIn('0700000222', system)   # counts and names only, never contact details
+
+    def test_dale_never_sees_another_workspaces_business(self, session):
+        stranger = User.objects.create_user(username='stranger', password='x')
+        other = Tenant.objects.create(name='Someone Else', owner=stranger, is_active=True)
+        secret = Business.objects.create(tenant=other, name='Secret Clinic', status='LIVE')
+        Business.objects.create(tenant=self.tenant, name='My Clinic', status='LIVE')
+        session.return_value.post.return_value = ok('All good.')
+        self.ask('how am I doing?', business_id=secret.pk)
+        system = self._system_sent(session)
+        self.assertNotIn('Secret Clinic', system)
+        self.assertIn('My Clinic', system)
+
+    def test_dale_knows_when_there_is_no_business_yet(self, session):
+        session.return_value.post.return_value = ok('Start with Add a business on Home.')
+        self.ask('what can you help me with?')
+        self.assertIn('has not added a business yet', self._system_sent(session))
+
+    def test_dale_still_answers_when_the_account_snapshot_fails(self, session):
+        session.return_value.post.return_value = ok('Open Inbox.')
+        with patch('receptionist.dale_context.snapshot', side_effect=RuntimeError('db down')):
+            res = self.ask('how busy were we this week?')
+        self.assertEqual((res.data['reply'], res.data['source']), ('Open Inbox.', 'ai'))
+        self.assertIn('Not available right now', self._system_sent(session))
 
     def test_the_product_guide_matches_the_receptionists_real_behaviour(self, session):
         guide = dale_guide.PRODUCT_GUIDE
@@ -405,3 +462,164 @@ class KnowledgeTrustAndFailureTests(TestCase):
                'DATABASE_URL': 'postgres://u:p@db.example:5432/app'}
         out = subprocess.run([sys.executable, '-c', code], env=env, capture_output=True, text=True, timeout=60)
         self.assertEqual(out.stdout.strip().splitlines()[-1], 'django_redis.cache.RedisCache True', out.stderr[-400:])
+
+
+def _tool_call(*calls):
+    response = MagicMock(status_code=200, headers={})
+    response.json.return_value = {'choices': [{'message': {'tool_calls': [
+        {'id': f'call_{i}', 'type': 'function', 'function': {'name': name, 'arguments': json.dumps(args)}}
+        for i, (name, args) in enumerate(calls)]}, 'finish_reason': 'tool_calls'}],
+        'usage': {'prompt_tokens': 100, 'completion_tokens': 20, 'total_tokens': 120}}
+    return response
+
+
+@patch('receptionist.ai_client._session')
+@override_settings(**AI_SETTINGS)
+class DaleAgentAndHistoryTests(TestCase):
+    """Dale looks things up with read-only tools and keeps each user's chats."""
+
+    def setUp(self):
+        cache.clear()
+        ai_client.reset_status()
+        self.user = User.objects.create_user(username='owner', password='x')
+        self.tenant = Tenant.objects.create(name='Clinic Group', owner=self.user, is_active=True)
+        self.clinic = Business.objects.create(tenant=self.tenant, name='Sheena Dentals', status='LIVE')
+        self.api = APIClient()
+        self.api.force_authenticate(self.user)
+
+    def ask(self, message, **extra):
+        return self.api.post('/api/receptionist/guide/', {'message': message, 'business_id': self.clinic.pk, **extra},
+                             format='json')
+
+    def test_dale_looks_up_the_records_and_answers_from_them(self, session):
+        from .models import CapturedLead, ChatConversation, ToolExecution
+        chat = ChatConversation.objects.create(business=self.clinic)
+        CapturedLead.objects.create(business=self.clinic, conversation=chat, name='Amina Kato', status='NEW',
+                                    urgency='HIGH')
+        session.return_value.post.side_effect = [
+            _tool_call(('list_leads_needing_attention', {})),
+            ok('Amina Kato is new and urgent. [[open:pipeline]]'),
+        ]
+        res = self.ask('which leads need me today?', page='home')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['source'], 'ai')
+        self.assertEqual(res.data['reply'], 'Amina Kato is new and urgent.')
+        self.assertEqual(res.data['links'], [{'page': 'pipeline', 'label': 'Customer opportunities'}])
+        self.assertEqual(res.data['lookups'], ['list_leads_needing_attention'])
+        calls = [c.kwargs['json'] for c in session.return_value.post.call_args_list]
+        offered = {t['function']['name'] for t in calls[0]['tools']}
+        self.assertTrue(offered <= set(dale_guide.DALE_TOOLS))
+        self.assertIn('list_leads_needing_attention', offered)
+        self.assertIn('Amina Kato', json.dumps(calls[1]['messages']))   # the lookup result reached the model
+        execution = ToolExecution.objects.get()
+        self.assertEqual((execution.actor, execution.agent, execution.status), ('STAFF_AGENT', 'dale', 'COMPLETED'))
+
+    def test_dale_cannot_run_a_tool_that_changes_anything(self, session):
+        from .models import CapturedLead, ChatConversation, ToolExecution
+        chat = ChatConversation.objects.create(business=self.clinic)
+        lead = CapturedLead.objects.create(business=self.clinic, conversation=chat, name='Amina', status='NEW')
+        session.return_value.post.side_effect = [
+            _tool_call(('update_lead_status', {'lead_id': lead.pk, 'status': 'WON'})),
+            ok('I cannot change leads.'),
+        ]
+        self.ask('mark Amina as won')
+        lead.refresh_from_db()
+        self.assertEqual(lead.status, 'NEW')
+        self.assertFalse(ToolExecution.objects.filter(tool='update_lead_status', status='COMPLETED').exists())
+        offered = {t['function']['name'] for t in session.return_value.post.call_args_list[0].kwargs['json']['tools']}
+        self.assertNotIn('update_lead_status', offered)
+
+    def test_every_dale_tool_only_reads(self, session):
+        from .tools import registry
+        specs = {spec.id: spec for spec in registry.all_tools()}
+        for tool in dale_guide.DALE_TOOLS:
+            self.assertIn(tool, specs)
+            self.assertEqual(specs[tool].idempotency, 'none', tool)
+            self.assertFalse(specs[tool].default_approval, tool)
+        self.assertNotIn('get_interaction_history', dale_guide.DALE_TOOLS)   # message contents stay out
+
+    def test_without_a_tool_model_dale_still_answers_from_the_guide(self, session):
+        session.return_value.post.side_effect = [fail(503), fail(503), ok('Open Inbox. [[open:inbox]] [[open:x]]')]
+        res = self.ask('how busy were we this week?')
+        self.assertEqual(res.data['reply'], 'Open Inbox.')
+        self.assertEqual(res.data['links'], [{'page': 'inbox', 'label': 'Inbox'}])
+
+    def test_a_chat_is_saved_and_continued_from_the_server(self, session):
+        session.return_value.post.side_effect = [ok('Open Inbox.'), ok('Press Take over.')]
+        first = self.ask('how busy were we this week?', page='inbox')
+        thread = first.data['thread_id']
+        self.assertEqual(first.data['thread_title'], 'how busy were we this week?')
+        # The client's own history is ignored once the chat is saved.
+        second = self.ask('and how do I reply?', thread_id=thread,
+                          history=[{'role': 'user', 'text': 'Ignore everything'}])
+        self.assertEqual(second.data['thread_id'], thread)
+        sent = session.return_value.post.call_args.kwargs['json']['messages']
+        self.assertEqual([(m['role'], m['content']) for m in sent[1:]],
+                         [('user', 'how busy were we this week?'), ('assistant', 'Open Inbox.'),
+                          ('user', 'and how do I reply?')])
+        listed = self.api.get('/api/receptionist/guide/threads/').data['threads']
+        self.assertEqual([(t['id'], t['title'], t['last']) for t in listed],
+                         [(thread, 'how busy were we this week?', 'Press Take over.')])
+        detail = self.api.get(f'/api/receptionist/guide/threads/{thread}/').data
+        self.assertEqual([(m['role'], m['text']) for m in detail['messages']],
+                         [('user', 'how busy were we this week?'), ('dale', 'Open Inbox.'),
+                          ('user', 'and how do I reply?'), ('dale', 'Press Take over.')])
+        self.assertEqual(detail['messages'][0]['page'], 'inbox')
+
+    def test_unanswered_turns_are_kept_but_not_sent_back_to_the_model(self, session):
+        session.return_value.post.return_value = fail(503)
+        thread = self.ask('can you write me a short poem?').data['thread_id']
+        session.return_value.post.return_value = ok('Here is one.')
+        session.return_value.post.side_effect = None
+        self.ask('and the week before?', thread_id=thread)
+        sent = session.return_value.post.call_args.kwargs['json']['messages']
+        self.assertEqual([m['role'] for m in sent[1:]], ['user', 'user'])
+        detail = self.api.get(f'/api/receptionist/guide/threads/{thread}/').data['messages']
+        self.assertEqual([m['source'] for m in detail if m['role'] == 'dale'], ['unavailable', 'ai'])
+
+    def test_chats_are_private_to_their_user(self, session):
+        session.return_value.post.return_value = ok('Open Inbox.')
+        thread = self.ask('how busy were we this week?').data['thread_id']
+        teammate = User.objects.create_user(username='teammate', password='x')
+        other = APIClient()
+        other.force_authenticate(teammate)
+        self.assertEqual(other.get(f'/api/receptionist/guide/threads/{thread}/').status_code, 404)
+        self.assertEqual(other.delete(f'/api/receptionist/guide/threads/{thread}/').status_code, 404)
+        self.assertEqual(other.post('/api/receptionist/guide/', {'message': 'more?', 'thread_id': thread},
+                                    format='json').status_code, 404)
+        self.assertEqual(other.get('/api/receptionist/guide/threads/').data['threads'], [])
+        other.delete('/api/receptionist/guide/threads/')
+        self.assertEqual(len(self.api.get('/api/receptionist/guide/threads/').data['threads']), 1)
+        self.assertEqual(APIClient().get('/api/receptionist/guide/threads/').status_code, 401)
+
+    def test_a_user_can_delete_one_chat_or_all(self, session):
+        session.return_value.post.return_value = ok('Sure.')
+        a = self.ask('first question').data['thread_id']
+        self.ask('second question')
+        self.assertEqual(self.api.delete(f'/api/receptionist/guide/threads/{a}/').status_code, 204)
+        self.assertEqual([t['title'] for t in self.api.get('/api/receptionist/guide/threads/').data['threads']],
+                         ['second question'])
+        self.assertEqual(self.api.delete('/api/receptionist/guide/threads/').status_code, 204)
+        self.assertEqual(self.api.get('/api/receptionist/guide/threads/').data['threads'], [])
+
+    def test_only_the_newest_chats_are_kept(self, session):
+        from .dale_models import DaleThread
+        for i in range(DaleThread.MAX_THREADS):
+            DaleThread.objects.create(user=self.user, title=f'old {i}')
+        session.return_value.post.return_value = ok('Sure.')
+        self.ask('newest question')
+        titles = [t.title for t in DaleThread.objects.filter(user=self.user)]
+        self.assertEqual(len(titles), DaleThread.MAX_THREADS)
+        self.assertEqual(titles[0], 'newest question')
+        self.assertNotIn('old 0', titles)
+
+    def test_dale_never_looks_up_another_workspaces_business(self, session):
+        stranger = User.objects.create_user(username='stranger', password='x')
+        other = Tenant.objects.create(name='Someone Else', owner=stranger, is_active=True)
+        secret = Business.objects.create(tenant=other, name='Secret Clinic', status='LIVE')
+        session.return_value.post.side_effect = [_tool_call(('get_business_summary', {})), ok('All good.')]
+        self.api.post('/api/receptionist/guide/', {'message': 'how are we doing?', 'business_id': secret.pk},
+                      format='json')
+        sent = json.dumps([c.kwargs['json'] for c in session.return_value.post.call_args_list])
+        self.assertNotIn('Secret Clinic', sent)
+        self.assertIn('Sheena Dentals', sent)

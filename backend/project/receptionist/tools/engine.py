@@ -65,6 +65,18 @@ class Outcome:
             payload['repeated_request'] = True
         if spec and spec.customer_message_hint:
             payload['how_to_tell_the_customer'] = spec.customer_message_hint
+        # Communication capabilities (docs/COMMUNICATION_CAPABILITIES.md): the
+        # only ways the team can follow up with this customer, from real
+        # channel, address and consent records - so the reply cannot promise
+        # a call when only an email address is known.
+        from ..messaging import capabilities
+        options = capabilities.for_execution(e)
+        if options is not None:
+            payload['contact_options'] = options
+        data = (e.result or {}).get('data') if e.status == 'COMPLETED' else None
+        delivery = data.get('delivery') if isinstance(data, dict) else None
+        if delivery and delivery != 'delivered':
+            payload['delivery_note'] = f'Delivery status is "{delivery}": it has not reached anyone yet.'
         return payload
 
 

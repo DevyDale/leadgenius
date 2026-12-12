@@ -9,6 +9,7 @@ import '../services/dashboard_api.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import 'knowledge_centre.dart';
+import '../services/guide.dart';
 
 class KnowledgeScreen extends StatefulWidget {
   const KnowledgeScreen({super.key});
@@ -147,14 +148,14 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                     ],
                   ),
                   const SizedBox(height: 14),
-                  SizedBox(
+                  GuideTarget('knowledge.website', child: SizedBox(
                     width: double.infinity,
                     child: GradientButton(
                       label: _crawling ? 'Learning…' : 'Refresh website',
                       loading: _crawling,
                       onPressed: () => _crawl(businessId),
                     ),
-                  ),
+                  )),
                   if (_crawlMessage != null) ...[
                     const SizedBox(height: 8),
                     Text(
@@ -163,26 +164,32 @@ class _KnowledgeScreenState extends State<KnowledgeScreen> {
                     ),
                   ],
                   const SizedBox(height: 14),
-                  _KnowledgeStatusCard(
-                    key: ValueKey('status-$businessId-$_revision'),
-                    businessId: businessId,
-                    onSettled: _knowledgeChanged,
+                  GuideTarget(
+                    'knowledge.stats',
+                    child: _KnowledgeStatusCard(
+                      key: ValueKey('status-$businessId-$_revision'),
+                      businessId: businessId,
+                      onSettled: _knowledgeChanged,
+                    ),
                   ),
                 ],
               ),
             ),
           ),
           const SizedBox(height: 20),
-          _KnowledgeSourcesSection(
+          GuideTarget('knowledge.trust', child: _KnowledgeSourcesSection(
             key: ValueKey('sources-$businessId-$_revision'),
             businessId: businessId,
             onChanged: _knowledgeChanged,
-          ),
+          )),
           const SizedBox(height: 12),
-          KnowledgeCentrePanel(
-            key: ValueKey('centre-$businessId-$_revision'),
-            businessId: businessId,
-            onChanged: _knowledgeChanged,
+          GuideTarget(
+            'knowledge.tabs',
+            child: KnowledgeCentrePanel(
+              key: ValueKey('centre-$businessId-$_revision'),
+              businessId: businessId,
+              onChanged: _knowledgeChanged,
+            ),
           ),
           const SizedBox(height: 12),
           _KnowledgeChunksSection(

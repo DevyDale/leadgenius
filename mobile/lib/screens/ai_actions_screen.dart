@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../services/api_client.dart';
 import '../services/dashboard_api.dart';
 import '../theme.dart';
+import '../widgets/page_help.dart';
 
 String _errorText(Object e, String fallback) => e is ApiException ? e.message : fallback;
 
@@ -186,7 +187,7 @@ class _AiActionsScreenState extends State<AiActionsScreen> {
   Widget build(BuildContext context) {
     final settings = _settings;
     return Scaffold(
-      appBar: AppBar(title: const Text('AI actions')),
+      appBar: AppBar(title: const Text('AI actions'), actions: const [PageHelpButton('ai_actions')]),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(

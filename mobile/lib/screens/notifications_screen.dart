@@ -14,6 +14,7 @@ import '../theme.dart';
 import '../services/session.dart';
 import 'conversation_detail_screen.dart';
 import 'feed_screen.dart' show EscalatedCard, NewLeadCard, OverdueCard;
+import '../widgets/page_help.dart';
 
 class NotificationsScreen extends StatefulWidget {
   const NotificationsScreen({super.key, this.loadActions, this.initialTab = 0});
@@ -255,6 +256,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                                     ],
                                   ),
                                 ),
+                                const PageHelpButton('notifications'),
                                 if (Navigator.of(context).canPop())
                                   IconButton(
                                     tooltip: 'Close notifications',

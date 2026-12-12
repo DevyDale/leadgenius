@@ -134,6 +134,9 @@ class Subscription(models.Model):
     # adding a business past this number requires the owner to confirm the
     # resulting price change first (see BusinessViewSet.perform_create).
     location_count = models.PositiveIntegerField(default=1)
+    # 'month' or 'year' (yearly = ten months' price, accounts/pricing.py).
+    billing_interval = models.CharField(max_length=5, default='month',
+                                        choices=[('month', 'Monthly'), ('year', 'Yearly')])
     stripe_customer_id = models.CharField(max_length=100, blank=True)
     stripe_subscription_id = models.CharField(max_length=100, blank=True)
     current_period_end = models.DateTimeField(null=True, blank=True)

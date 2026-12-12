@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../services/customer_api.dart';
+import '../../theme.dart';
 import 'restaurant_customer.dart';
 
 Color brandColor(Object? hex, [Color fallback = const Color(0xFF0E7490)]) {
@@ -100,41 +101,57 @@ class _CustomerEntryScreenState extends State<CustomerEntryScreen> {
         .then((_) => _api.store.recent().then((r) => mounted ? setState(() => _recent = r) : null));
   }
 
+  // LeadGenius's own entry page: the app's dark brand. Each business's page
+  // (below) then uses that business's colours, like the public web page.
   @override
-  Widget build(BuildContext context) => Theme(
-    data: customerTheme(const Color(0xFF0E7490)),
-    child: Scaffold(
-      appBar: AppBar(title: const Text('Find a business')),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            const Text('Open the page of a business you are a customer of. You do not need a LeadGenius account.'),
-            const SizedBox(height: 16),
-            TextField(
-              key: const Key('cx-address'),
-              controller: _address,
-              decoration: InputDecoration(labelText: 'Page address or link', errorText: _error, errorMaxLines: 3),
-              autocorrect: false,
-              textInputAction: TextInputAction.go,
-              onSubmitted: (_) => _open(),
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Find a business')),
+    body: SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+        children: [
+          const LGEmptyState(
+            icon: Icons.storefront_rounded,
+            title: 'Open a business page',
+            subtitle: 'Browse, ask and book. No account needed.',
+          ),
+          TextField(
+            key: const Key('cx-address'),
+            controller: _address,
+            decoration: InputDecoration(
+              labelText: 'Page address or link',
+              hintText: 'my-bakery',
+              prefixIcon: const Icon(Icons.link_rounded),
+              errorText: _error,
+              errorMaxLines: 3,
             ),
-            const SizedBox(height: 12),
-            FilledButton(onPressed: () => _open(), child: const Text('Open page')),
-            if (_recent.isNotEmpty) ...[
-              const SizedBox(height: 24),
-              Text('Recently opened', style: Theme.of(context).textTheme.titleSmall),
-              for (final r in _recent)
-                ListTile(
-                  contentPadding: EdgeInsets.zero,
-                  leading: const Icon(Icons.storefront_outlined),
-                  title: Text(r['name']!.isEmpty ? r['slug']! : r['name']!),
-                  subtitle: Text('/b/${r['slug']}/'),
-                  onTap: () => _open(r['slug']),
+            autocorrect: false,
+            textInputAction: TextInputAction.go,
+            onSubmitted: (_) => _open(),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(width: double.infinity, child: GradientButton(label: 'OPEN PAGE', onPressed: () => _open())),
+          if (_recent.isNotEmpty) ...[
+            const SizedBox(height: 28),
+            const LGSectionLabel('RECENTLY OPENED'),
+            const SizedBox(height: 8),
+            for (final r in _recent)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Material(
+                  color: LGColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  child: ListTile(
+                    leading: const Icon(Icons.storefront_outlined, color: LGColors.cyan),
+                    title: Text(r['name']!.isEmpty ? r['slug']! : r['name']!),
+                    subtitle: Text('/b/${r['slug']}/'),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => _open(r['slug']),
+                  ),
                 ),
-            ],
+              ),
           ],
-        ),
+        ],
       ),
     ),
   );

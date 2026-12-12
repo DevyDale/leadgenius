@@ -108,7 +108,10 @@ class SandboxTests(TestCase):
     # makes a REAL live network call using whatever real keys happen to
     # be in the local environment's .env, instead of testing the "no AI
     # configured at all" path this test is actually meant to cover.
-    @override_settings(GROQ_API_KEY='', CEREBRAS_API_KEY='', SAMBANOVA_API_KEY='', GEMINI_API_KEY='')
+    # OpenAI and Anthropic too: a real key in the local .env would otherwise
+    # make this "nothing configured" test depend on the developer's machine.
+    @override_settings(GROQ_API_KEY='', CEREBRAS_API_KEY='', SAMBANOVA_API_KEY='', GEMINI_API_KEY='', OPENAI_API_KEY='',
+                       ANTHROPIC_API_KEY='')
     def test_configuration_failure_is_visible_and_never_empty(self):
         KnowledgeChunk.objects.create(business=self.business, text='Our services include tap repairs.', source_url='https://example.com', embedding=[])
         result = self.send('What services do you offer?')
@@ -203,7 +206,7 @@ class SandboxTests(TestCase):
         # leave your info" line right back, as if the bot never read it.
         response = self.send('matthew 0466843052')
         self.assertEqual(response.status_code, 200, response.data)
-        self.assertTrue(response.data['handoff'])
+        self.assertFalse(response.data['handoff'])   # details never silence the assistant
         self.assertEqual(response.data['reason'], 'contact_info_received')
         self.assertNotIn('leave your name', response.data['reply'].lower())
         kb.assert_not_called()

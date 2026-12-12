@@ -10,6 +10,7 @@ import '../services/dashboard_api.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import 'sandbox_screen.dart';
+import '../services/guide.dart';
 
 class ChatbotScreen extends StatefulWidget {
   const ChatbotScreen({super.key});
@@ -36,7 +37,10 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
 
   bool _statusBusy = false;
 
-  Future<void> _changeStatus(int businessId, Future<Business> Function() action) async {
+  Future<void> _changeStatus(
+    int businessId,
+    Future<Business> Function() action,
+  ) async {
     setState(() => _statusBusy = true);
     try {
       await action();
@@ -59,6 +63,8 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
     if (businessId == null) return const SizedBox.shrink();
     _loadIfNeeded(businessId);
     final status = app.selectedBusiness?.status ?? 'DRAFT';
+    // Members can try bots but not change them or the business's status.
+    final canManage = app.canManageSelected;
 
     return AppRefreshIndicator(
       color: LGColors.cyan,
@@ -76,25 +82,29 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
               ),
               IconButton(
                 tooltip: 'Test a bot',
-                icon: const Icon(Icons.science_outlined, color: LGColors.purple),
+                icon: const Icon(
+                  Icons.science_outlined,
+                  color: LGColors.purple,
+                ),
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute(
                     builder: (_) => SandboxScreen(businessId: businessId),
                   ),
                 ),
               ),
-              IconButton(
-                tooltip: 'Add chatbot',
-                icon: const Icon(
-                  Icons.add_circle_rounded,
-                  color: LGColors.cyan,
+              if (canManage)
+                IconButton(
+                  tooltip: 'Add chatbot',
+                  icon: const Icon(
+                    Icons.add_circle_rounded,
+                    color: LGColors.cyan,
+                  ),
+                  onPressed: () => _showAddBotSheet(
+                    context,
+                    businessId,
+                    () => _refresh(businessId),
+                  ),
                 ),
-                onPressed: () => _showAddBotSheet(
-                  context,
-                  businessId,
-                  () => _refresh(businessId),
-                ),
-              ),
             ],
           ),
           const SizedBox(height: 8),
@@ -107,7 +117,12 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
             ),
           ),
           const SizedBox(height: 14),
-          if (status == 'READY')
+          if (!canManage)
+            Text(
+              'Only the owner or an admin can change bots or pause replies.',
+              style: LGText.inter(size: 12, color: LGColors.textMuted),
+            )
+          else if (status == 'READY')
             SizedBox(
               width: double.infinity,
               child: GradientButton(
@@ -175,13 +190,17 @@ class _ChatbotScreenState extends State<ChatbotScreen> {
               }
               return Column(
                 children: [
-                  for (final bot in bots)
+                  for (final (i, bot) in bots.indexed)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 10),
-                      child: _BotCard(
-                        bot: bot,
-                        businessId: businessId,
-                        onChanged: () => _refresh(businessId),
+                      child: GuideTarget(
+                        i == 0 ? 'chatbot.personality' : 'chatbot.bot$i',
+                        child: _BotCard(
+                          bot: bot,
+                          businessId: businessId,
+                          canManage: canManage,
+                          onChanged: () => _refresh(businessId),
+                        ),
                       ),
                     ),
                 ],
@@ -290,10 +309,12 @@ class _BotCard extends StatelessWidget {
   final ChatbotPersona bot;
   final int businessId;
   final VoidCallback onChanged;
+  final bool canManage;
   const _BotCard({
     required this.bot,
     required this.businessId,
     required this.onChanged,
+    this.canManage = true,
   });
 
   @override
@@ -304,19 +325,27 @@ class _BotCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        onTap: () => showModalBottomSheet(
-          context: context,
-          isScrollControlled: true,
-          backgroundColor: LGColors.surface,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-          ),
-          builder: (_) => BotEditSheet(
-            bot: bot,
-            businessId: businessId,
-            onSaved: onChanged,
-          ),
-        ),
+        onTap: !canManage
+            ? () => ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text(
+                    'Only the owner or an admin can change bots. Use the test button to try one.',
+                  ),
+                ),
+              )
+            : () => showModalBottomSheet(
+                context: context,
+                isScrollControlled: true,
+                backgroundColor: LGColors.surface,
+                shape: const RoundedRectangleBorder(
+                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                ),
+                builder: (_) => BotEditSheet(
+                  bot: bot,
+                  businessId: businessId,
+                  onSaved: onChanged,
+                ),
+              ),
         child: Padding(
           padding: const EdgeInsets.all(14),
           child: Row(
@@ -470,7 +499,9 @@ class _BotEditSheetState extends State<BotEditSheet> {
       builder: (dialogContext) => AlertDialog(
         backgroundColor: LGColors.surface,
         title: Text('Delete ${widget.bot.name}?'),
-        content: const Text('This bot will stop answering visitors immediately.'),
+        content: const Text(
+          'This bot will stop answering visitors immediately.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -515,7 +546,9 @@ class _BotEditSheetState extends State<BotEditSheet> {
         children: [
           Row(
             children: [
-              Expanded(child: Text('Edit Bot', style: LGText.orbitron(size: 18))),
+              Expanded(
+                child: Text('Edit Bot', style: LGText.orbitron(size: 18)),
+              ),
               if (!widget.bot.isDefault)
                 TextButton(
                   onPressed: _saving ? null : () => _save(setDefault: true),
@@ -547,7 +580,11 @@ class _BotEditSheetState extends State<BotEditSheet> {
           const SizedBox(height: 12),
           Row(
             children: [
-              const Icon(Icons.translate_rounded, color: LGColors.textMuted, size: 20),
+              const Icon(
+                Icons.translate_rounded,
+                color: LGColors.textMuted,
+                size: 20,
+              ),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(

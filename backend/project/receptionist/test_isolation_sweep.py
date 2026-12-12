@@ -49,6 +49,10 @@ METHODS = ('get', 'post', 'put', 'patch', 'delete')
 # languages and greeting for any visitor (ChatbotPersonaSerializer exposes
 # nothing else). Any other public route must be added here deliberately.
 PUBLIC_READS = (re.compile(r'/businesses/\d+/(bots/|bots/\d+/|persona/)$'),)
+# The widget saying "I loaded on this site" (install_watch.py): anyone may
+# send it, it always answers 204 with no body, and only the business's own
+# website Origin is recorded.
+PUBLIC_WRITES = (re.compile(r'/businesses/\d+/widget-seen/$'),)
 _GROUP = re.compile(r'\(\?P<(?P<name>[a-z_]+)>')
 
 
@@ -154,8 +158,10 @@ class TenantIsolationSweep(PlatformTestCase):
         line = OrderLine.objects.create(business=b, order=order, name='Burger', unit_price='25000', quantity=1,
                                         line_total='25000')
 
+        from .models import InstallInvite
+        invite = InstallInvite.objects.create(business=b, created_by=self.owner, email='web@example.com')
         self.values = {
-            'pk': b.pk, 'agent_id': 'receptionist', 'tool_id': 'create_follow_up', 'provider': 'groq',
+            'invite_id': invite.pk, 'pk': b.pk, 'agent_id': 'receptionist', 'tool_id': 'create_follow_up', 'provider': 'groq',
             'task': 'chat', 'capability_id': 'restaurant_operations', 'op': 'cancel',
             'customer_id': customer.pk, 'contact_id': contact.pk, 'memory_id': memory.pk, 'merge_id': merge.pk,
             'verification_id': verification.pk, 'pipeline_id': pipeline.pk, 'deal_id': deal.pk,
@@ -217,7 +223,8 @@ class TenantIsolationSweep(PlatformTestCase):
         leaks, errors = [], []
         for path in paths:
             for method, status in self.call(client, path).items():
-                public = method == 'get' and any(p.search(path) for p in PUBLIC_READS)
+                public = (method == 'get' and any(p.search(path) for p in PUBLIC_READS)) or (
+                    method == 'post' and any(p.search(path) for p in PUBLIC_WRITES))
                 if 200 <= status < 300 and not public:
                     leaks.append(f'{method.upper()} {path} -> {status}')
                 elif status >= 500:

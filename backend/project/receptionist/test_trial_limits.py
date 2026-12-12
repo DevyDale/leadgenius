@@ -71,13 +71,13 @@ class TrialLimitsTestCase(TestCase):
             self.assertEqual(response.status_code, 201, response.data)
 
     def test_exceeding_the_paid_location_count_requires_confirmation(self):
-        Subscription.objects.create(tenant=self.tenant, plan='starter', status='active', location_count=1)
+        Subscription.objects.create(tenant=self.tenant, plan='growth', status='active', location_count=1)
         Business.objects.create(tenant=self.tenant, name='Existing Location')
 
         response = self.client.post('/api/receptionist/businesses/', {'name': 'Second Location'})
         self.assertEqual(response.status_code, 409, response.data)
         self.assertTrue(response.data['price_change_required'])
-        self.assertEqual(response.data['tier_id'], 'starter')
+        self.assertEqual(response.data['tier_id'], 'growth')
         self.assertEqual(int(response.data['location_count']), 2)
 
         # Confirming applies the change (Stripe call itself is exercised in
@@ -91,14 +91,14 @@ class TrialLimitsTestCase(TestCase):
         self.assertEqual(confirmed.status_code, 201, confirmed.data)
         mock_update.assert_called_once()
         tier_id, location_count = mock_update.call_args[0][1], mock_update.call_args[0][2]
-        self.assertEqual(tier_id, 'starter')
+        self.assertEqual(tier_id, 'growth')
         self.assertEqual(location_count, 2)
 
     def test_stripe_failure_during_confirmed_price_change_is_a_clean_error_not_a_500(self):
         # Regression: update_subscription_price calling a Stripe subscription
         # id that Stripe rejects (bad state, network blip, anything) used to
         # propagate as an unhandled 500 straight out of business creation.
-        Subscription.objects.create(tenant=self.tenant, plan='starter', status='active', location_count=1, stripe_subscription_id='sub_does_not_exist')
+        Subscription.objects.create(tenant=self.tenant, plan='growth', status='active', location_count=1, stripe_subscription_id='sub_does_not_exist')
         Business.objects.create(tenant=self.tenant, name='Existing Location')
 
         with patch('receptionist.views.account_billing.update_subscription_price', side_effect=RuntimeError('Stripe is unhappy')):

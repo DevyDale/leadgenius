@@ -36,4 +36,7 @@ def apply_page_headers(response):
     response['Content-Security-Policy'] = PAGE_CSP
     response['X-Frame-Options'] = 'DENY'
     response.setdefault('Referrer-Policy', 'same-origin')
+    # Pages change with every release: the browser must ask again each time
+    # (a cheap 304 when nothing changed) instead of showing an old copy.
+    response.setdefault('Cache-Control', 'no-cache')
     return response

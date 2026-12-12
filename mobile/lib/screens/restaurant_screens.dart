@@ -15,6 +15,7 @@ import 'package:flutter/material.dart';
 import '../services/api_client.dart';
 import '../services/dashboard_api.dart';
 import '../theme.dart';
+import '../widgets/page_help.dart';
 
 String _money(Object? amount, Object? currency) {
   final text = '${amount ?? ''}';
@@ -147,6 +148,7 @@ class _RestaurantOpsScreenState extends State<RestaurantOpsScreen> with _Runs {
       child: Scaffold(
         appBar: AppBar(
           title: Text(widget.title),
+          actions: const [PageHelpButton('restaurant')],
           bottom: TabBar(tabs: [for (final t in tabs) Tab(text: t.$1)]),
         ),
         body: TabBarView(children: [for (final t in tabs) t.$2]),
@@ -624,7 +626,7 @@ class _OrdersKitchenScreenState extends State<OrdersKitchenScreen> with _Runs {
     return DefaultTabController(
       length: tabs.length,
       child: Scaffold(
-        appBar: AppBar(title: Text(widget.title), bottom: TabBar(tabs: [for (final t in tabs) Tab(text: t.$1)])),
+        appBar: AppBar(title: Text(widget.title), actions: const [PageHelpButton('orders')], bottom: TabBar(tabs: [for (final t in tabs) Tab(text: t.$1)])),
         body: TabBarView(children: [for (final t in tabs) t.$2]),
       ),
     );

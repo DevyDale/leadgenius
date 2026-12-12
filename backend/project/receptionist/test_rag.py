@@ -266,7 +266,7 @@ class IngestionTests(RagTestCase):
         self.assertEqual(job.status, 'SUCCEEDED')
         self.assertEqual(self.business.knowledge_status, 'INDEXED')
         self.assertIsNotNone(self.business.knowledge_indexed_at)
-        self.assertEqual(self.business.status, 'READY')
+        self.assertEqual(self.business.status, 'LIVE')  # learning takes the assistant live on its own
         urls = set(self.business.knowledge_sources.values_list('url', flat=True))
         self.assertEqual(urls, {SITE, SITE + '/hours', SITE + '/menu', SITE + '/services', SITE + '/policies'})
         self.assertEqual(job.stats['duplicate_pages_skipped'], 1)  # /index.html == /

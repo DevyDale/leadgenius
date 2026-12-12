@@ -76,12 +76,10 @@ class ScenarioAOnboardingTests(PlatformTestCase):
         self.assertEqual(r.json()['entry']['trust'], 'AWAITING_VERIFICATION')
 
         business = Business.objects.get(tenant=tenant)
-        # Not live yet: the public widget refuses, the owner's preview works.
-        self.assertEqual(APIClient().post(business_url + 'chat/', {'message': 'Hi'}, format='json').status_code, 403)
-        r = client.post(business_url + 'go-live/')
-        self.assertEqual(r.status_code, 200, r.content)
-        business.refresh_from_db()
+        # Learning anything takes the assistant live: no separate Go live step.
         self.assertEqual(business.status, 'LIVE')
+        r = client.post(business_url + 'go-live/')                       # still harmless if pressed
+        self.assertEqual(r.status_code, 200, r.content)
 
         session.return_value.post.return_value = ok('We are open 8am to 6pm, Monday to Saturday.')
         with self.captureOnCommitCallbacks(execute=True):

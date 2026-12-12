@@ -1054,11 +1054,12 @@ class WidgetOnCustomerPageTests(CustomerExperienceTestCase):
             return self.public.post(f'/api/receptionist/businesses/{self.business.pk}/chat/', {'message': 'hi'},
                                     format='json', HTTP_ORIGIN=origin)
 
-    def test_own_page_allowed_only_when_published_with_chat_on(self):
-        self.assertEqual(self.chat('http://testserver').status_code, 403)      # page not published
+    def test_own_pages_allowed_other_sites_refused(self):
+        # LeadGenius's own origin hosts the business's chat link page
+        # (/chat/<id>-<name>/) as well as its customer page, so it is always
+        # the business's own; any other site still is not.
+        self.assertEqual(self.chat('http://testserver').status_code, 200)
         self.publish()
         self.assertEqual(self.chat('http://testserver').status_code, 200)
         self.assertEqual(self.chat('https://evil.example.com').status_code, 403)
-        self.publish(chat_enabled=False)
-        self.assertEqual(self.chat('http://testserver').status_code, 403)
         self.assertEqual(self.chat('https://bakery.example.com').status_code, 200)

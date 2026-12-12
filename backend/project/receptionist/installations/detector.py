@@ -20,7 +20,29 @@ def detect_site(site_url):
     elif 'webflow' in generator or 'website-files.com' in sources or 'webflow.io' in sources or has_wf_attr:
         platform = 'webflow'
     else:
-        platform = 'unknown'
+        platform = _other_platform(generator, sources)
     theme = soup.select_one('meta[name="theme-color"]')
     color = theme.get('content', '').strip() if theme else ''
     return {'platform': platform, 'brand_color': color if COLOR_RE.fullmatch(color) else '#06b6d4'}
+
+
+# Platforms with no connector yet: knowing which one it is lets the install
+# guide show that platform's own steps (installations/guides.py). Checked in
+# order; the first match wins.
+_SIGNS = [
+    ('squarespace', ('squarespace',), ('squarespace.com', 'squarespace-cdn.com')),
+    ('godaddy', ('go daddy', 'godaddy', 'starfield'), ('img1.wsimg.com', 'websites.godaddy.com')),
+    ('framer', ('framer',), ('framerusercontent.com', 'framer.com/', 'framer.website')),
+    ('weebly', ('weebly', 'square online'), ('editmysite.com', 'weebly.com')),
+    ('hubspot', ('hubspot',), ('hs-scripts.com', 'hubspot.net', 'hs-sites.com')),
+    ('ghost', ('ghost',), ('/ghost/',)),
+    ('joomla', ('joomla',), ('/media/jui/', '/media/system/js/')),
+    ('drupal', ('drupal',), ('/sites/default/files/', '/core/misc/drupal')),
+]
+
+
+def _other_platform(generator, sources):
+    for name, generator_signs, source_signs in _SIGNS:
+        if any(sign in generator for sign in generator_signs) or any(sign in sources for sign in source_signs):
+            return name
+    return 'unknown'

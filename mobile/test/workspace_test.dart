@@ -51,13 +51,22 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('3 bots'), findsOneWidget);
-        await tester.scrollUntilVisible(find.text('Business performance'), 150, scrollable: find.byType(Scrollable).first);
-        expect(find.text('Business performance'), findsOneWidget);
+        final list = find.byType(Scrollable).first;
+        // The Business tab holds the AI and setup tools only; customers,
+        // deals and performance live on the Leads and Home tabs.
+        expect(find.text('AI ASSISTANT'), findsOneWidget);
+        expect(find.text('Performance'), findsNothing);
+        expect(find.text('Customers'), findsNothing);
+        await tester.scrollUntilVisible(find.text('3 receptionists'), 150, scrollable: list);
+        expect(find.text('AI team'), findsOneWidget);
         expect(tester.takeException(), isNull);
-        await tester.scrollUntilVisible(find.text('Knowledge base'), -150, scrollable: find.byType(Scrollable).first);
-        await tester.ensureVisible(find.text('Knowledge base'));
-        await tester.tap(find.text('Knowledge base'));
+        await tester.scrollUntilVisible(find.text('Business information'), 150, scrollable: list);
+        expect(find.text('Website chat'), findsOneWidget);
+        await tester.scrollUntilVisible(find.text('Business profile'), 150, scrollable: list);
+        expect(find.text('SETUP'), findsOneWidget);
+        await tester.ensureVisible(find.text('Business information'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Business information'));
         await tester.pumpAndSettle();
         expect(find.byType(KnowledgeScreen), findsOneWidget);
         expect(find.text('https://example.com'), findsOneWidget);

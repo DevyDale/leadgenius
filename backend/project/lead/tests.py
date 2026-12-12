@@ -4,7 +4,7 @@ from django.urls import reverse
 from rest_framework.test import APIClient
 from rest_framework import status
 from .models import Lead
-from accounts.models import Tenant, User
+from accounts.models import Subscription, Tenant, User
 
 class LeadModelTest(TestCase):
 	def setUp(self):
@@ -36,6 +36,7 @@ class LeadAPITest(TestCase):
 		self.client = APIClient()
 		self.owner = User.objects.create_user(username="owner2", password="pass")
 		self.tenant = Tenant.objects.create(name="TestTenant", is_active=True, owner=self.owner)
+		Subscription.objects.create(tenant=self.tenant, plan='scale', status='active')  # email verification is outbound, is a Scale feature
 		self.user = User.objects.create_user(username="testuser", password="testpass")
 		self.user.tenants.add(self.tenant)
 		self.user.save()

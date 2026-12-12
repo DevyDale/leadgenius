@@ -1,24 +1,23 @@
-import 'inbox_screen.dart';
 import 'package:leadgenius_mobile/widgets/app_loader.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../services/dashboard_api.dart';
+import '../services/guide.dart';
 import '../services/session.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/dashboard_widgets.dart';
-import 'campaigns_screen.dart';
+import 'channels_screen.dart';
+import 'customer_page_screen.dart';
+import 'agents_screen.dart';
+import 'ai_actions_screen.dart';
+import 'ai_settings_screen.dart';
+import 'business_setup_screen.dart';
 import 'chatbot_screen.dart';
-import 'customers_screen.dart';
-import 'follow_ups_screen.dart';
-import 'sales_screen.dart';
 import 'install_screen.dart';
 import 'knowledge_screen.dart';
-import 'meetings_screen.dart';
-import 'outbound_leads_screen.dart';
-import 'performance_screen.dart';
 import 'platform_screens.dart';
-import 'restaurant_screens.dart';
+import '../widgets/page_help.dart';
 
 class WorkspaceScreen extends StatefulWidget {
   const WorkspaceScreen({super.key});
@@ -33,32 +32,54 @@ class WorkspaceScreen extends StatefulWidget {
 /// checked on the server.
 class _WorkspaceScreenState extends State<WorkspaceScreen> {
   Workspace? _ws;
-  List<DashboardWidgetData> _widgets = const [];
   int? _loadedFor;
 
   Future<void> _loadPlatform(int businessId) async {
     _loadedFor = businessId;
     try {
-      final results = await Future.wait([
-        DashboardApi.instance.workspace(businessId),
-        DashboardApi.instance.dashboardWidgets(businessId),
-      ]);
+      final ws = await DashboardApi.instance.workspace(businessId);
       if (!mounted || _loadedFor != businessId) return;
-      setState(() {
-        _ws = results[0] as Workspace;
-        _widgets = results[1] as List<DashboardWidgetData>;
-      });
+      setState(() => _ws = ws);
     } catch (_) {
       if (mounted && _loadedFor == businessId) {
-        setState(() {
-          _ws = null;
-          _widgets = const [];
-        });
+        setState(() => _ws = null);
       }
     }
   }
 
   bool _shows(String id) => _ws == null || _ws!.shows(id);
+
+  // The guide's "Show me" opens these screens the same way the tiles do.
+  late final Map<String, void Function(String)> _guideOpeners = {
+    'knowledge': (_) => _guideOpen((c, b) => _open(c, b.name, const KnowledgeScreen(), help: 'knowledge')),
+    'chatbot': (_) => _guideOpen((c, b) => _open(c, b.name, const ChatbotScreen(), help: 'ai_team')),
+    'agents': (_) => _guideOpen((c, b) => _push(c, AgentsScreen(businessId: b.id, businessName: b.name))),
+    'install': (_) => _guideOpen((c, b) => _push(c, InstallScreen(businessId: b.id))),
+    'setup': (_) => _guideOpen((c, b) => _push(c, BusinessSetupScreen(businessId: b.id, businessName: b.name))),
+    'channels': (_) => _guideOpen((c, b) => _push(c, CommunicationChannelsScreen(businessId: b.id))),
+    'customer_page': (_) =>
+        _guideOpen((c, b) => _push(c, CustomerPageScreen(businessId: b.id, businessName: b.name))),
+    'settings:approvals': (_) =>
+        _guideOpen((c, b) => _push(c, AiActionsScreen(businessId: b.id, businessName: b.name))),
+  };
+
+  void _guideOpen(void Function(BuildContext context, Business business) open) {
+    if (!mounted) return;
+    final business = context.read<AppState>().selectedBusiness;
+    if (business != null) open(context, business);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _guideOpeners.forEach(GuideRouter.instance.register);
+  }
+
+  @override
+  void dispose() {
+    _guideOpeners.forEach(GuideRouter.instance.unregister);
+    super.dispose();
+  }
 
   Future<List<TeamPerson>> _team() async {
     final tenantId = await Session.instance.currentTenantId();
@@ -69,222 +90,111 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
 
   void _push(BuildContext context, Widget screen) {
     final businessId = _loadedFor;
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => screen)).then((
+    // AppState is provided inside the shell, not above the Navigator: pass it
+    // on so pushed screens (Website chat reads it) can find it.
+    final app = context.read<AppState>();
+    Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => ChangeNotifierProvider.value(value: app, child: screen)))
+        .then((
       _,
     ) {
       if (mounted && businessId != null) _loadPlatform(businessId);
     });
   }
 
-  List<Widget> _platformTiles(
-    BuildContext context,
-    int businessId,
-    String businessName,
-  ) {
+  /// The tools, grouped and named as on the web (Customers, Operations,
+  /// Growth, AI Assistant, Administration). The server decides which appear.
+  List<Widget> _sections(BuildContext context, Business business, bool learning) {
     final ws = _ws;
-    if (ws == null) return const [];
-    final tiles = <Widget>[];
-    void add(Widget w) {
-      tiles
-        ..add(w)
-        ..add(const SizedBox(height: 8));
+    final businessId = business.id;
+    final out = <Widget>[];
+    void group(String name, List<Widget?> tiles) {
+      final shown = tiles.whereType<Widget>().toList();
+      if (shown.isEmpty) return;
+      out
+        ..add(const SizedBox(height: 20))
+        ..add(LGSectionLabel(name.toUpperCase()))
+        ..add(const SizedBox(height: 10))
+        ..add(LayoutBuilder(
+          builder: (context, c) {
+            final columns = c.maxWidth >= 560 ? 3 : 2;
+            final width = (c.maxWidth - 8 * (columns - 1)) / columns;
+            return Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [for (final t in shown) SizedBox(width: width, child: t)],
+            );
+          },
+        ));
     }
 
-    if (ws.shows('requests')) {
-      final title = ws.label('requests', 'Requests');
-      add(
-        _WorkspaceTile(
-          icon: Icons.event_note_rounded,
-          title: title,
-          description:
-              'Requests from customers. You confirm each one with them.',
-          detail: 'Requests only — not confirmed bookings',
-          color: LGColors.warning,
-          onTap: () => _push(
-            context,
-            RequestsScreen(
-              businessId: businessId,
-              title: title,
-              locations: ws.locations,
-            ),
-          ),
-        ),
-      );
-    }
-    if (ws.shows('restaurant')) {
-      final title = ws.label('restaurant', 'Restaurant');
-      add(
-        _WorkspaceTile(
-          icon: Icons.restaurant_rounded,
-          title: title,
-          description: 'Today\'s bookings, the waitlist and walk-ins, the floor and dish availability.',
-          detail: 'Tables are allocated by LeadGenius',
-          color: LGColors.green,
-          onTap: () => _push(context, RestaurantOpsScreen(businessId: businessId, title: title)),
-        ),
-      );
-    }
-    if (ws.shows('orders')) {
-      final title = ws.label('orders', 'Orders & kitchen');
-      add(
-        _WorkspaceTile(
-          icon: Icons.receipt_long_rounded,
-          title: title,
-          description: 'Orders, the kitchen display and payments taken at the restaurant.',
-          detail: 'No online payment',
-          color: LGColors.pink,
-          onTap: () => _push(context, OrdersKitchenScreen(businessId: businessId, title: title)),
-        ),
-      );
-    }
-    if (ws.shows('inbox')) {
-      add(
-        _WorkspaceTile(
-          icon: Icons.inbox_rounded,
-          title: ws.label('inbox', 'Inbox'),
-          description:
-              'Website chat, email, WhatsApp, Instagram, Messenger and SMS conversations in one place.',
-          detail: 'Reply, take over from the AI, assign',
-          color: LGColors.cyan,
-          onTap: () => _push(
-            context,
-            InboxScreen(businessId: businessId, userId: ws.userId, canManage: ws.canManage),
-          ),
-        ),
-      );
-    }
-    if (ws.shows('customers')) {
-      add(
-        _WorkspaceTile(
-          icon: Icons.people_alt_outlined,
-          title: ws.label('customers', 'Customers'),
-          description:
-              'One profile per person: contact details, what they told you, consent and notes.',
-          detail: 'Only verified details count as confirmed',
-          color: LGColors.purple,
-          onTap: () => _push(context, CustomersScreen(businessId: businessId)),
-        ),
-      );
-    }
-    if (ws.shows('sales')) {
-      final title = ws.label('sales', 'Sales');
-      add(
-        _WorkspaceTile(
-          icon: Icons.handshake_outlined,
-          title: title,
-          description: 'Deals by stage: move them on, mark them won or lost, and see the sales report.',
-          detail: 'Values are estimates until a deal is won',
-          color: LGColors.cyan,
-          onTap: () => _push(context, SalesScreen(businessId: businessId, title: title)),
-        ),
-      );
-    }
-    if (ws.shows('follow_ups')) {
-      final title = ws.label('follow_ups', 'Follow-ups');
-      add(
-        _WorkspaceTile(
-          icon: Icons.alarm_on_rounded,
-          title: title,
-          description: 'Calls, emails and check-ins that are due, with reminders when they slip.',
-          detail: 'Overdue, today and upcoming',
-          color: LGColors.pink,
-          onTap: () => _push(context, FollowUpsScreen(businessId: businessId, title: title)),
-        ),
-      );
-    }
-    if (ws.canManage && ws.shows('business_setup')) {
-      add(
-        _WorkspaceTile(
-          icon: Icons.route_rounded,
-          title: 'Set up your workspace',
-          description:
-              'Tell us how you work so only what you need is switched on.',
-          detail: '${ws.onboardingDone} of ${ws.onboardingTotal} answered',
-          color: LGColors.cyan,
-          onTap: () => _push(context, OnboardingScreen(businessId: businessId)),
-        ),
-      );
-    }
-    if (ws.shows('locations')) {
-      add(
-        _WorkspaceTile(
-          icon: Icons.location_on_outlined,
-          title: 'Locations',
-          description:
-              'Branches, offices or stores your receptionist tells customers about.',
-          detail:
-              '${ws.locations.length} location${ws.locations.length == 1 ? '' : 's'}',
-          color: LGColors.pink,
-          onTap: () => _push(
-            context,
-            LocationsScreen(businessId: businessId, businessName: businessName),
-          ),
-        ),
-      );
-    }
-    if (ws.shows('departments')) {
-      add(
-        _WorkspaceTile(
-          icon: Icons.account_tree_outlined,
-          title: 'Departments',
-          description: 'Teams that leads and conversations can be assigned to.',
-          detail:
-              '${ws.departments.length} department${ws.departments.length == 1 ? '' : 's'}',
-          color: LGColors.purple,
-          onTap: () => _push(
-            context,
-            DepartmentsScreen(
-              businessId: businessId,
-              businessName: businessName,
-              loadTeam: _team,
-            ),
-          ),
-        ),
-      );
-    }
-    if (ws.shows('team_access')) {
-      add(
-        _WorkspaceTile(
-          icon: Icons.lock_person_outlined,
-          title: 'Team access',
-          description:
-              'Limit a team member to their own locations or departments.',
-          detail: 'Owners and admins see everything',
-          color: LGColors.green,
-          onTap: () => _push(
-            context,
-            TeamAccessScreen(businessId: businessId, locations: ws.locations),
-          ),
-        ),
-      );
-    }
-    if (ws.shows('plan')) {
-      add(
-        _WorkspaceTile(
-          icon: Icons.workspace_premium_outlined,
-          title: 'Your plan',
-          description:
-              'What this business can use, and what needs a different plan.',
-          detail: ws.planLabel,
-          color: LGColors.warning,
-          onTap: () => _push(context, PlanScreen(workspace: ws)),
-        ),
-      );
-    }
-    if (tiles.isEmpty) return const [];
-    return [
-      const SizedBox(height: 10),
-      Text(
-        'YOUR BUSINESS',
-        style: LGText.inter(
-          size: 9.5,
-          weight: FontWeight.w700,
-          color: LGColors.textMuted,
-        ).copyWith(letterSpacing: 1.8),
-      ),
-      const SizedBox(height: 10),
-      ...tiles,
-    ];
+    Widget? tile(bool show, IconData icon, String title, String description, String detail, Color color,
+            VoidCallback onTap, {bool featured = false, bool loading = false}) =>
+        !show
+            ? null
+            : _WorkspaceTile(
+                icon: icon,
+                title: title,
+                description: description,
+                detail: detail,
+                color: color,
+                featured: featured,
+                loading: loading,
+                onTap: onTap,
+              );
+
+    final hasWs = ws != null;
+    final name = business.name;
+    group('AI Assistant', [
+      tile(_shows('chatbots'), Icons.auto_awesome_rounded, 'AI team', 'How your receptionists sound and respond.',
+          business.botCount == 1 ? '1 receptionist' : '${business.botCount} receptionists', LGColors.cyan, featured: true,
+          () => _open(context, name, const ChatbotScreen(), help: 'ai_team')),
+      tile(true, Icons.support_agent_rounded, 'AI agents',
+          'Who answers for $name, what each may do, and how they are doing.', 'Sales, support & more', LGColors.purple,
+          () => _push(context, AgentsScreen(businessId: businessId, businessName: name))),
+      tile(_shows('knowledge'), Icons.layers_outlined, 'Business information',
+          learning ? 'Learning your website…' : 'What your AI knows about the business.',
+          learning ? 'Learning…' : '${business.knowledgeChunkCount} facts', LGColors.purple, loading: learning,
+          () => _open(context, name, const KnowledgeScreen(), help: 'knowledge')),
+      tile(_shows('install'), Icons.language_rounded, 'Website chat',
+          business.status == 'LIVE' ? 'Live and answering on your website.' : 'Put the chat on your website.',
+          business.status == 'LIVE' ? 'Live' : 'Not live yet', LGColors.pink,
+          () => _push(context, InstallScreen(businessId: businessId))),
+      tile(true, Icons.auto_fix_high_rounded, 'AI actions',
+          'What the receptionist may do for $name, and what waits for you.', 'Approvals', LGColors.warning,
+          () => _push(context, AiActionsScreen(businessId: businessId, businessName: name))),
+      tile(true, Icons.memory_rounded, 'AI services',
+          'Which services answer for $name, and what they cost.', 'Providers & usage', LGColors.green,
+          () => _push(context, AiSettingsScreen(businessId: businessId, businessName: name))),
+    ]);
+    group('Setup', [
+      tile(hasWs && ws.canManage && ws.shows('business_setup'), Icons.route_rounded, 'Setup guide',
+          'Tell us how you work so only what you need is switched on.',
+          hasWs ? '${ws.onboardingDone} of ${ws.onboardingTotal} answered' : '', LGColors.cyan,
+          () => _push(context, OnboardingScreen(businessId: businessId))),
+      tile(true, Icons.storefront_rounded, 'Business profile',
+          'Type of business, profile, opening hours and location.', 'Type, hours, location', LGColors.purple,
+          () => _push(context, BusinessSetupScreen(businessId: businessId, businessName: name))),
+      tile(hasWs && ws.shows('channels'), Icons.hub_outlined, 'Channels',
+          'Email, WhatsApp, Instagram, Messenger and SMS, opening hours and stats.', 'Email, WhatsApp, SMS', LGColors.purple,
+          () => _push(context, CommunicationChannelsScreen(businessId: businessId))),
+      tile(hasWs && ws.shows('customer_page'), Icons.public_rounded, 'Customer page',
+          'Your public page: details, branding, catalogue with photos, and what customers can do.',
+          'Your public page', LGColors.pink,
+          () => _push(context, CustomerPageScreen(businessId: businessId, businessName: name))),
+      if (hasWs)
+        tile(ws.shows('locations'), Icons.location_on_outlined, 'Locations',
+            'Branches, offices or stores your receptionist tells customers about.',
+            '${ws.locations.length} location${ws.locations.length == 1 ? '' : 's'}', LGColors.pink,
+            () => _push(context, LocationsScreen(businessId: businessId, businessName: name))),
+      if (hasWs)
+        tile(ws.shows('departments'), Icons.account_tree_outlined, 'Departments',
+            'Teams that leads and conversations can be assigned to.',
+            '${ws.departments.length} department${ws.departments.length == 1 ? '' : 's'}', LGColors.green,
+            () => _push(context, DepartmentsScreen(
+                businessId: businessId, businessName: name, loadTeam: _team))),
+    ]);
+    return out;
   }
 
   void _open(
@@ -292,6 +202,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
     String title,
     Widget child, {
     bool showTitle = true,
+    String? help,
   }) {
     final app = context.read<AppState>();
     Navigator.of(context).push(
@@ -303,6 +214,7 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
               title: showTitle
                   ? Text(title, style: LGText.orbitron(size: 16))
                   : null,
+              actions: [if (help != null) PageHelpButton(help)],
             ),
             body: SafeArea(child: child),
           ),
@@ -331,279 +243,78 @@ class _WorkspaceScreenState extends State<WorkspaceScreen> {
         if (business != null) await _loadPlatform(business.id);
       },
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 110),
         children: [
-          Row(
-            children: [
-              const LGIconBadge(icon: Icons.dashboard_rounded, size: 28),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Workspace', style: LGText.orbitron(size: 17)),
-                    Text(
-                      'Make it yours.',
-                      style: LGText.inter(size: 11, color: LGColors.textMuted),
-                    ),
-                  ],
-                ),
-              ),
+          LGTabHeader(
+            icon: Icons.business_center_rounded,
+            title: 'Business',
+            subtitle: business?.name,
+            actions: [
+              const PageHelpButton('business'),
               if (app.businesses.length > 1)
                 PopupMenuButton<int>(
                   tooltip: 'Switch business',
-                  icon: const Icon(
-                    Icons.swap_horiz_rounded,
-                    color: LGColors.cyan,
-                  ),
+                  icon: const Icon(Icons.swap_horiz_rounded, color: LGColors.cyan),
                   onSelected: app.selectBusiness,
                   itemBuilder: (_) => [
-                    for (final item in app.businesses)
-                      PopupMenuItem(value: item.id, child: Text(item.name)),
+                    for (final item in app.businesses) PopupMenuItem(value: item.id, child: Text(item.name)),
                   ],
                 ),
             ],
           ),
-          const SizedBox(height: 16),
-          DashboardPanel(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 40,
-                      height: 40,
-                      decoration: BoxDecoration(
-                        color: LGColors.cyan.withValues(alpha: .12),
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                      child: Center(
-                        child: Text(
-                          business?.name.isNotEmpty == true
-                              ? business!.name.characters.first.toUpperCase()
-                              : 'W',
-                          style: LGText.orbitron(
-                            size: 18,
-                            color: LGColors.cyan,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const Spacer(),
-                    LGStatusPill(
-                      label: status,
-                      color: status == 'LIVE' ? LGColors.green : LGColors.cyan,
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                Text(
-                  business?.name ?? 'Choose a business',
-                  style: LGText.inter(
-                    size: 18,
-                    weight: FontWeight.w700,
-                    height: 1.15,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  host?.isNotEmpty == true ? host! : business?.websiteUrl ?? '',
-                  style: LGText.inter(size: 11, color: LGColors.textMuted),
-                ),
-                const SizedBox(height: 14),
-                const Divider(color: LGColors.border, height: 1),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 20,
-                  runSpacing: 10,
-                  children: [
-                    _WorkspaceCount(
-                      '${business?.botCount ?? 0}',
-                      'receptionists',
-                    ),
-                    _WorkspaceCount(
-                      '${business?.knowledgePageCount ?? 0}',
-                      'source pages',
-                    ),
-                    _WorkspaceCount(
-                      '${business?.knowledgeChunkCount ?? 0}',
-                      'passages',
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          if (_widgets.isNotEmpty && business != null) ...[
-            const SizedBox(height: 14),
-            Text(
-              '${business.name} today',
-              style: LGText.inter(size: 14, weight: FontWeight.w700),
-            ),
-            const SizedBox(height: 8),
-            WorkspaceWidgets(
-              widgets: _widgets,
-              onOpen: (w) {
-                if (w.link == 'requests' && _ws != null) {
-                  _push(
-                    context,
-                    RequestsScreen(
-                      businessId: business.id,
-                      title: _ws!.label('requests', 'Requests'),
-                      locations: _ws!.locations,
-                    ),
-                  );
-                }
-              },
-            ),
-          ],
           const SizedBox(height: 14),
-          if (_shows('chatbots'))
-            _WorkspaceTile(
-              icon: Icons.auto_awesome_rounded,
-              title: 'Your AI team',
-              description: 'Shape how your receptionists sound and respond.',
-              detail: '${business?.botCount ?? 0} bots',
-              color: LGColors.cyan,
-              featured: true,
-              onTap: () => _open(
-                context,
-                business?.name ?? 'Chatbots',
-                const ChatbotScreen(),
-              ),
-            ),
-          const SizedBox(height: 18),
-          Text(
-            'WORKSPACE TOOLS',
-            style: LGText.inter(
-              size: 9.5,
-              weight: FontWeight.w700,
-              color: LGColors.textMuted,
-            ).copyWith(letterSpacing: 1.8),
-          ),
-          const SizedBox(height: 10),
-          if (_shows('knowledge'))
-            _WorkspaceTile(
-              icon: Icons.layers_outlined,
-              title: 'Knowledge base',
-              description: learning
-                  ? 'Learning your website…'
-                  : 'Give your AI the right answers.',
-              detail: '${business?.knowledgePageCount ?? 0} website sources',
-              color: LGColors.purple,
-              loading: learning,
-              onTap: () => _open(
-                context,
-                business?.name ?? 'Knowledge base',
-                const KnowledgeScreen(),
-              ),
-            ),
-          const SizedBox(height: 8),
-          if (business != null && _shows('install'))
-            _WorkspaceTile(
-              icon: Icons.integration_instructions_outlined,
-              title: 'Install on your website',
-              description: business.status == 'LIVE'
-                  ? 'Live on your website.'
-                  : 'Connect your site so visitors can chat with it.',
-              detail: business.status == 'LIVE' ? 'Connected' : 'Not connected',
-              color: LGColors.pink,
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => InstallScreen(businessId: business.id),
-                ),
-              ),
-            ),
-          const SizedBox(height: 8),
-          if (_shows('reports'))
-            _WorkspaceTile(
-              icon: Icons.insights_rounded,
-              title: 'Business performance',
-              description: 'See what’s working across your businesses.',
-              detail: 'All businesses · All time',
-              color: LGColors.green,
-              onTap: () => _open(
-                context,
-                'Business performance',
-                const PerformanceScreen(),
-              ),
-            ),
           if (business != null)
-            ..._platformTiles(context, business.id, business.name),
-          if (_shows('outbound_leads')) ...[
-            const SizedBox(height: 24),
-            Text(
-              'OUTBOUND',
-              style: LGText.inter(
-                size: 9.5,
-                weight: FontWeight.w700,
-                color: LGColors.textMuted,
-              ).copyWith(letterSpacing: 1.8),
-            ),
-            const SizedBox(height: 10),
-            _WorkspaceTile(
-              icon: Icons.contacts_rounded,
-              title: 'Leads',
-              description: 'Manually-added contacts for outbound outreach.',
-              detail: 'Separate from your chatbot Lead Pipeline',
-              color: LGColors.cyan,
-              onTap: () => _open(
-                context,
-                'Leads',
-                const OutboundLeadsScreen(),
-                showTitle: false,
+            DashboardPanel(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  Container(
+                    width: 42,
+                    height: 42,
+                    decoration: BoxDecoration(
+                      gradient: LGColors.accentGradient,
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      business.name.isNotEmpty ? business.name.characters.first.toUpperCase() : 'W',
+                      style: LGText.orbitron(size: 18, color: Colors.white),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(business.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: LGText.inter(size: 15, weight: FontWeight.w700)),
+                        const SizedBox(height: 2),
+                        Text(
+                          [
+                            if (host?.isNotEmpty == true) host!,
+                            '${business.botCount} AI · ${business.knowledgeChunkCount} facts',
+                          ].join(' · '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: LGText.inter(size: 11, color: LGColors.textMuted),
+                        ),
+                      ],
+                    ),
+                  ),
+                  LGStatusPill(
+                    label: switch (status) { 'LIVE' => 'Live', 'PAUSED' => 'Paused', 'READY' => 'Ready', _ => 'Setting up' },
+                    color: switch (status) { 'LIVE' => LGColors.green, 'PAUSED' => LGColors.warning, _ => LGColors.cyan },
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 8),
-            _WorkspaceTile(
-              icon: Icons.campaign_rounded,
-              title: 'Campaigns',
-              description: 'Run outbound sequences to your leads.',
-              detail: 'Email connected',
-              color: LGColors.purple,
-              onTap: () => _open(
-                context,
-                'Campaigns',
-                const CampaignsScreen(),
-                showTitle: false,
-              ),
-            ),
-            const SizedBox(height: 8),
-            _WorkspaceTile(
-              icon: Icons.event_available_rounded,
-              title: 'Meetings',
-              description: 'Track meetings booked through campaigns.',
-              detail: 'Internal scheduling only',
-              color: LGColors.warning,
-              onTap: () => _open(
-                context,
-                'Meetings',
-                const MeetingsScreen(),
-                showTitle: false,
-              ),
-            ),
-          ],
+          if (business != null) ..._sections(context, business, learning),
         ],
       ),
     );
   }
-}
-
-class _WorkspaceCount extends StatelessWidget {
-  const _WorkspaceCount(this.value, this.label);
-  final String value, label;
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(value, style: LGText.inter(size: 16, weight: FontWeight.w700)),
-      const SizedBox(height: 3),
-      Text(label, style: LGText.inter(size: 9.5, color: LGColors.textMuted)),
-    ],
-  );
 }
 
 class _WorkspaceTile extends StatelessWidget {
@@ -622,82 +333,67 @@ class _WorkspaceTile extends StatelessWidget {
   final Color color;
   final VoidCallback onTap;
   final bool featured, loading;
+
+  /// A compact tool tile: tinted icon, name, one short hint. The longer
+  /// description is read out by screen readers and shown on long-press.
   @override
-  Widget build(BuildContext context) => Material(
-    color: featured ? const Color(0xFF10313D) : LGColors.surface,
-    borderRadius: BorderRadius.circular(20),
-    child: InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    label: '$title. $description',
+    excludeSemantics: true,
+    child: Tooltip(
+      message: description,
+      triggerMode: TooltipTriggerMode.longPress,
+      child: Material(
+        color: featured ? const Color(0xFF10313D) : LGColors.surface,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 92),
+            padding: const EdgeInsets.fromLTRB(12, 12, 10, 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(color: featured ? LGColors.cyan.withValues(alpha: .45) : LGColors.border),
+            ),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, size: 20, color: color),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: LGText.inter(
-                          size: featured ? 16 : 14,
-                          weight: FontWeight.w700,
-                        ),
+                Row(
+                  children: [
+                    Container(
+                      width: 30,
+                      height: 30,
+                      decoration: BoxDecoration(
+                        color: color.withValues(alpha: .14),
+                        borderRadius: BorderRadius.circular(9),
                       ),
-                      const SizedBox(height: 5),
-                      Text(
-                        description,
-                        style: LGText.inter(
-                          size: 11,
-                          height: 1.4,
-                          color: LGColors.textMuted,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        detail,
-                        style: LGText.inter(size: 10.5, color: color),
-                      ),
-                    ],
-                  ),
+                      child: loading
+                          ? const Padding(padding: EdgeInsets.all(7), child: AppLoader(compact: true))
+                          : Icon(icon, size: 17, color: color),
+                    ),
+                    const Spacer(),
+                    Icon(Icons.chevron_right_rounded, size: 18, color: LGColors.textMuted.withValues(alpha: .7)),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                if (loading)
-                  const AppLoader(compact: true)
-                else
-                  Icon(Icons.arrow_forward_rounded, size: 16, color: color),
+                const SizedBox(height: 12),
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: LGText.inter(size: 13.5, weight: FontWeight.w700),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  detail,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: LGText.inter(size: 10.5, color: color),
+                ),
               ],
             ),
-            if (featured) ...[
-              const SizedBox(height: 14),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 10,
-                ),
-                decoration: BoxDecoration(
-                  color: LGColors.cyan,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  'Manage receptionists',
-                  textAlign: TextAlign.center,
-                  style: LGText.inter(
-                    size: 12,
-                    weight: FontWeight.w700,
-                    color: LGColors.background,
-                  ),
-                ),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     ),

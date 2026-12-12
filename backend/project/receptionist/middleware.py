@@ -8,7 +8,7 @@ settings.py; this middleware only opens up the specific widget-facing paths.
 import re
 
 PUBLIC_WIDGET_PATH_RE = re.compile(
-    r'^/api/receptionist/businesses/\d+/(chat|bots|persona|conversations/\d+)/?$'
+    r'^/api/receptionist/businesses/\d+/(chat|bots|persona|widget-seen|conversations/\d+)/?$'
 )
 
 

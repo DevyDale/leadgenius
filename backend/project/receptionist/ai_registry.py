@@ -76,14 +76,18 @@ PROVIDERS = {
     'sambanova': ProviderInfo('sambanova', 'SambaNova', False, description='Independent inference, used as chat and background backup.'),
     'gemini': ProviderInfo('gemini', 'Google Gemini', False, description='Used for background work such as lead details.'),
     'openai': ProviderInfo('openai', 'OpenAI', True, model_setting='AI_OPENAI_MODEL',
-                           description='Only used after a business approves it.'),
+                           description='Only used after a business approves it. Backup for customer replies '
+                                       'and actions, after Groq and Gemini.'),
     'anthropic': ProviderInfo('anthropic', 'Anthropic', True, model_setting='AI_ANTHROPIC_MODEL',
                               description='Only used after a business approves it.'),
 }
 
 _GROQ_PRICES = 'groq-docs-2026-12-03'
 _SAMBANOVA_PRICES = 'sambanova-pricing-2026-12-03'
+_OPENAI_PRICES = 'openai-docs-2026-12-07'
 PRICING_SOURCES = {
+    _OPENAI_PRICES: 'https://developers.openai.com/api/docs/models/gpt-6-luna, /gpt-6.1-terra and /gpt-6.2-sol '
+                    '(standard tier, prompts under 272K tokens; checked 2026-12-07)',
     _GROQ_PRICES: 'https://console.groq.com/docs/model/openai/gpt-oss-20b and /gpt-oss-120b (checked 2026-12-03)',
     _SAMBANOVA_PRICES: 'https://cloud.sambanova.ai/plans/pricing (checked 2026-12-03)',
 }
@@ -113,13 +117,42 @@ _BUILTIN_MODELS = [
 ]
 
 
-def _configured_models():
-    """Models whose id comes from settings (OpenAI/Anthropic: no default is
-    assumed for OpenAI; Anthropic defaults to a current Claude model id)."""
+def _openai_models():
+    """OpenAI models checked against developers.openai.com (2026-12-07).
+
+    LeadGenius calls OpenAI through Chat Completions (the shared adapter in
+    ai_client). There, GPT-6 Luna supports function calling only with
+    reasoning_effort "none" - so its tool calling is claimed only while
+    AI_OPENAI_REASONING_EFFORT is "none". GPT-6.1 Terra documents that "tool
+    calling requires the Responses API" and GPT-6.2 Sol does not document
+    Chat Completions tool calling, so neither is offered tools.
+    Structured outputs are documented; plain JSON mode is not, so json_mode
+    stays unclaimed (replies are parsed and validated either way)."""
+    luna_tools = True if (getattr(settings, 'AI_OPENAI_REASONING_EFFORT', 'none') or 'none') == 'none' else None
+    note = '1,050,000-token context; prompts over 272K tokens are billed at higher rates (not modelled).'
+    return [
+        ModelInfo('openai', 'gpt-6-luna', 'GPT-6 Luna', tier='fast', context_window=1050000, max_output_tokens=128000,
+                  streaming=True, json_schema=True, tool_calling=luna_tools, note=note,
+                  pricing=_price('0.10', '0.50', _OPENAI_PRICES)),
+        ModelInfo('openai', 'gpt-6.1-terra', 'GPT-6.1 Terra', tier='standard', context_window=1050000,
+                  max_output_tokens=128000, streaming=True, json_schema=True, tool_calling=False,
+                  note='Tool calling needs the Responses API, which LeadGenius does not use. ' + note,
+                  pricing=_price('1', '5', _OPENAI_PRICES)),
+        ModelInfo('openai', 'gpt-6.2-sol', 'GPT-6.2 Sol', tier='strong', context_window=1050000,
+                  max_output_tokens=128000, streaming=True, json_schema=True,
+                  note='Rejects reasoning effort "none" (LeadGenius sends "low"). ' + note,
+                  pricing=_price('2', '10', _OPENAI_PRICES)),
+    ]
+
+
+def _configured_models(known):
+    """Models whose id comes from settings and is not described above (no
+    capabilities or pricing assumed). A configured id that matches a
+    described model keeps that description."""
     models = []
     for provider in ('openai', 'anthropic'):
         model_id = (getattr(settings, PROVIDERS[provider].model_setting, '') or '').strip()
-        if model_id:
+        if model_id and f'{provider}:{model_id}' not in known:
             models.append(ModelInfo(provider, model_id, model_id, tier='standard'))
     return models
 
@@ -165,8 +198,8 @@ def _pricing_overrides():
 
 def models():
     """All registered models, keyed 'provider:model'."""
-    result = {}
-    for info in _BUILTIN_MODELS + _configured_models() + _extra_models():
+    result = {info.key: info for info in _BUILTIN_MODELS + _openai_models()}
+    for info in _configured_models(result) + _extra_models():
         result[info.key] = info
     for key, pricing in _pricing_overrides().items():
         if key in result:
@@ -282,6 +315,14 @@ PLATFORM_TASK_PROFILES = {
         'product_guide', 'LeadGenius guide (Dale)',
         'Answering your team\'s questions about how to use LeadGenius.',
         'receptionist_chat', 'RECEPTIONIST_FAST_MODEL', realtime=True, deadline_seconds=12, max_retries_same_model=0),
+    # Dale looking things up in the user's own records with read-only tools
+    # (dale_guide.DALE_TOOLS). Needs tool calling; when no such model
+    # answers, Dale falls back to 'product_guide' above.
+    'product_guide_agent': TaskProfile(
+        'product_guide_agent', 'LeadGenius guide (Dale) with lookups',
+        'Answering your team\'s questions about your account from your own records.',
+        'receptionist_chat', 'RECEPTIONIST_FAST_MODEL', realtime=True, deadline_seconds=20, max_retries_same_model=0,
+        requires=('tool_calling',)),
 }
 
 # The original workload names map to a task, so existing callers keep working.

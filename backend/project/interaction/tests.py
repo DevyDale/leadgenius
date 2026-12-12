@@ -5,7 +5,7 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import Tenant, TenantMembership, User
+from accounts.models import Subscription, Tenant, TenantMembership, User
 from lead.models import Lead
 from .models import Interaction, MeetingBooking
 from .outbound_webhook_models import OutboundWebhook
@@ -152,6 +152,7 @@ class InteractionSendEmailTestCase(TestCase):
         self.client = APIClient()
         self.owner = User.objects.create_user(username='interaction-owner', password='pw')
         self.tenant = Tenant.objects.create(name='Interaction Co', is_active=True, owner=self.owner)
+        Subscription.objects.create(tenant=self.tenant, plan='scale', status='active')  # outbound is a Scale feature
         self.owner.tenants.add(self.tenant)
         self.client.force_authenticate(self.owner)
         self.lead = Lead.objects.create(tenant=self.tenant, first_name='Sam', email='sam@example.com')

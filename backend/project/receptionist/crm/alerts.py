@@ -63,7 +63,7 @@ def deliver(alert):
     record = alert.follow_up
     if record is not None and not access.allowed_recipients(alert.business, [alert.user_id], record):
         return 0
-    page = 'follow_ups'
+    page = 'install' if alert.kind == 'WEBSITE' else 'follow_ups'
     payload = {'title': alert.title, 'body': alert.body, 'urgency': 'MEDIUM',
                'url': f'/receptionist.html?business={alert.business_id}&page={page}'}
     delivered = 0

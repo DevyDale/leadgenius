@@ -21,7 +21,7 @@ from .models import (
     ChatMessage, KnowledgeEntry, ToolExecution,
 )
 from .test_ai_intelligence import ok
-from .test_tools import CONFIDENT_KB, ToolTestCase, payloads, tool_call
+from .test_tools import CONFIDENT_KB, ToolTestCase, give_plan, payloads, tool_call
 from .tools import engine
 from .tools.context import ExecutionContext
 
@@ -35,6 +35,12 @@ def next_weekday(weekday):
 
 
 class AgentTestCase(ToolTestCase):
+    def setUp(self):
+        super().setUp()
+        # The whole AI team is a Growth feature; Scale covers every agent tested here.
+        give_plan(self.tenant)
+        give_plan(self.other_tenant)
+
     def enable(self, agent_id, business=None, **fields):
         AgentSetting.objects.update_or_create(business=business or self.business, agent=agent_id,
                                               defaults={'enabled': True, **fields})
@@ -139,6 +145,24 @@ class OrchestratorTests(AgentTestCase):
         self.assertIn('do not greet the customer again', selection.handover_instruction())
         selection = orchestrator.select(self.business, self.conversation, 'My order arrived late and cold food')
         self.assertEqual(selection.handover, ('receptionist', 'support', 'problem_reported'))
+
+    def test_the_reply_without_tools_is_not_told_to_call_tools(self):
+        # The plain reply path sends no tools; telling the model to "record
+        # ... with record_qualification" made it call one anyway, and Groq
+        # rejected the request (HTTP 400 tool_use_failed).
+        from .chatbot import NO_TOOLS_INSTRUCTION, _agent_instructions
+        from .agents import qualification
+        self.enable('sales')
+        selection = orchestrator.select(self.business, self.conversation, 'Could you send a quote for 40 cakes?')
+        selection.agent_context = qualification.instructions(self.business)
+        with_tools = _agent_instructions(selection)
+        plain = _agent_instructions(selection, plain=True)
+        self.assertIn('record_qualification', with_tools)
+        for tool in selection.agent.spec.tools:
+            self.assertNotIn(tool, plain)
+        self.assertIn(NO_TOOLS_INSTRUCTION, plain)
+        self.assertIn('Details this business needs from a buyer', plain)
+        self.assertIn('do not greet the customer again', plain)
 
     def test_handover_limit_and_no_ping_pong(self):
         self.enable('sales')
@@ -307,6 +331,7 @@ class RestaurantTests(AgentTestCase):
         args.update(overrides)
         context = ExecutionContext.for_agent(self.conversation, 'receptionist',
                                              agent_config.effective(self.business, 'receptionist').tools)
+        context.customer_text = f"Table please. {args.get('name', '')}, {args.get('phone', '')}"   # what they typed
         with self.captureOnCommitCallbacks(execute=True):
             return engine.request(context, 'create_reservation_request', args).execution
 
@@ -320,6 +345,15 @@ class RestaurantTests(AgentTestCase):
         self.assertEqual(lead.details['reservation']['status'], 'REQUESTED')
         self.assertIn('not confirmed', lead.internal_notes.get().text)
         self.assertEqual(len(self.queued('send_priority_push_notification')), 1)
+
+    def test_a_phone_number_the_customer_never_typed_is_refused(self):
+        context = ExecutionContext.for_agent(self.conversation, 'receptionist',
+                                             agent_config.effective(self.business, 'receptionist').tools)
+        context.customer_text = 'Table for 6 on Saturday please, I am Grace'
+        e = engine.request(context, 'create_reservation_request', {
+            'name': 'Grace', 'phone': '+256 700 000000', 'date': next_weekday(5).isoformat(), 'time': '19:30',
+            'party_size': 6}).execution
+        self.assertEqual(e.error_code, 'phone_not_given')
 
     def test_requests_are_checked_against_the_restaurants_own_rules(self):
         cases = [({'date': next_weekday(0).isoformat()}, 'closed'),
@@ -410,7 +444,10 @@ class RestaurantTests(AgentTestCase):
         self.assertEqual(result['reply'], 'The restaurant is closed on Mondays. Would another day or time work for you?')
         self.assertFalse(result['handoff'])  # the customer can simply pick another day
         self.assertNotIn('passed', result['reply'])
-        # If the model then retries with a day that works, its own reply is used.
+        # If the model then retries with a day that works, its own reply is used. (The chat view saves each
+        # customer message, so the number from the first turn is on record.)
+        ChatMessage.objects.create(conversation=self.conversation, role='VISITOR',
+                                   text=f'Book me a table for 2 on {monday} at 1pm. Grace, 0772 555111')
         session.return_value.post.side_effect = [
             tool_call(('create_reservation_request', {'name': 'Grace', 'phone': '0772 555111', 'date': monday,
                                                       'time': '13:00', 'party_size': 2}),

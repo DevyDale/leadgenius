@@ -10,6 +10,8 @@ import '../services/dashboard_api.dart';
 import '../theme.dart';
 import 'ai_actions_screen.dart';
 import 'knowledge_centre.dart' show KnowledgeEntryFormScreen;
+import '../widgets/page_help.dart';
+import '../services/guide.dart';
 
 String _errorText(Object e, String fallback) => e is ApiException ? e.message : fallback;
 
@@ -216,10 +218,10 @@ class _BusinessSetupScreenState extends State<BusinessSetupScreen> {
   Widget build(BuildContext context) {
     final setup = _setup;
     return Scaffold(
-      appBar: AppBar(title: const Text('Business setup')),
+      appBar: AppBar(title: const Text('Business profile'), actions: const [PageHelpButton('business_profile')]),
       body: RefreshIndicator(
         onRefresh: _load,
-        child: ListView(
+        child: GuideTarget('setup.overview', child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
           children: [
             if (_error != null && setup == null)
@@ -244,7 +246,7 @@ class _BusinessSetupScreenState extends State<BusinessSetupScreen> {
               _modulesCard(setup),
             ],
           ],
-        ),
+        )),
       ),
     );
   }

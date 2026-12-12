@@ -142,9 +142,15 @@ def plan(task, business=None, tenant=None, primary_model=None, include_runtime=T
     for provider, model in getattr(settings, 'AI_WORKLOADS', {}).get(profile.workload, []):
         steps.append((provider, model or primary, 'chain'))
     for provider in sorted(explicitly_approved(business)):
-        if ai_registry.PROVIDERS.get(provider) and ai_registry.PROVIDERS[provider].requires_explicit_approval:
-            for info in ai_registry.provider_models(provider):
-                steps.append((provider, info.model, 'approved_provider'))
+        info = ai_registry.PROVIDERS.get(provider)
+        if info and info.requires_explicit_approval:
+            # Only the operator's configured model (AI_OPENAI_MODEL,
+            # AI_ANTHROPIC_MODEL): approving a provider must not make every
+            # model it offers - including far more expensive ones - a
+            # fallback. A business picks another model per task instead.
+            model = (getattr(settings, info.model_setting, '') or '').strip() if info.model_setting else ''
+            if model:
+                steps.append((provider, model, 'approved_provider'))
 
     candidates, excluded, seen = [], [], set()
     for provider, model, source in steps:
@@ -154,10 +160,12 @@ def plan(task, business=None, tenant=None, primary_model=None, include_runtime=T
         info = ai_registry.model_info(provider, model)
         if provider not in ai_client.PROVIDERS:
             reason = 'unknown_provider'
+        elif not provider_configured(provider):
+            # Checked before approval: a provider with no credentials is
+            # "not configured" whatever a business decided about it.
+            reason = 'not_configured'
         elif provider not in allowed:
             reason = 'not_approved'
-        elif not provider_configured(provider):
-            reason = 'not_configured'
         elif not info.available:
             reason = 'model_unavailable'
         elif any(info.capabilities().get(cap) is not True for cap in tuple(profile.requires) + tuple(requires)):

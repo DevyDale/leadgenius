@@ -16,12 +16,17 @@ from .platform import access
 from .test_agents import AgentTestCase
 from .test_ai_intelligence import ok
 from .test_customers import CustomerTestCase
-from .test_tools import CONFIDENT_KB, payloads, tool_call
+from .test_tools import CONFIDENT_KB, give_plan, payloads, tool_call
 from .tools import engine
 from .tools.context import ExecutionContext
 
 
 class IntelTestCase(CustomerTestCase):
+
+    def setUp(self):
+        super().setUp()
+        give_plan(self.tenant)
+        give_plan(self.other_tenant)
 
     def returning_customer(self, location=None):
         """A customer whose first chat (browser v-1) left stated memories."""

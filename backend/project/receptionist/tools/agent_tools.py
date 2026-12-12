@@ -22,7 +22,7 @@ from django.utils.dateparse import parse_date, parse_time
 from .. import roles
 from ..knowledge.entries import DAY_NAMES, DAYS
 from ..models import URGENCY_RANK, CapturedLead, KnowledgeEntry, LeadNote, ToolExecution
-from .handlers import LEAD_ID, ToolFailure, _lead, _lead_data, _person
+from .handlers import LEAD_ID, ToolFailure, _lead, _lead_data, _only_what_the_customer_gave, _person
 from .registry import ToolSpec, register
 
 MAX_LIST = 25
@@ -208,6 +208,10 @@ def create_reservation_request(context, args):
         if not any(p['open'] <= hhmm < p['close'] for p in periods):
             opening = ', '.join(f"{p['open']}-{p['close']}" for p in periods)
             raise ToolFailure('outside_hours', f'That time is outside opening hours on {DAY_NAMES[day_key]} ({opening}).')
+    _, dropped = _only_what_the_customer_gave(context, args)
+    if 'phone' in dropped:
+        raise ToolFailure('phone_not_given', 'Ask the customer for their phone number first; only use a number they '
+                                             'typed in this chat.')
     lead = _lead(context, args, create=True)
     fields = []
     for key in ('name', 'phone'):

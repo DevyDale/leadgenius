@@ -44,6 +44,10 @@ class WebsiteConnectionTests(TestCase):
         self.client.force_authenticate(self.owner)
         self.public = APIClient()
         self.base = f'/api/receptionist/businesses/{self.business.pk}'
+        # Connecting also queues a first crawl: never hand it to a real broker.
+        enqueue = patch('receptionist.tasks.enqueue', return_value=True)
+        self.enqueue = enqueue.start()
+        self.addCleanup(enqueue.stop)
 
     def start(self, **payload):
         """Step 1 of the new pairing flow: mint a bootstrap for this business."""
@@ -133,12 +137,14 @@ class WebsiteConnectionTests(TestCase):
         self.assertTrue(result.data['next_action']['url'].startswith('https://webflow.com/oauth/authorize'))
 
     def test_connect_website_unsupported_platform_returns_manual_snippet_next_action(self):
-        for html in ('<script src="https://cdn.shopify.com/app.js"></script>', '<script src="https://static.wixstatic.com/app.js"></script>', '<h1>Custom site</h1>'):
+        for html, platform in (('<script src="https://cdn.shopify.com/app.js"></script>', 'shopify'),
+                               ('<script src="https://static.wixstatic.com/app.js"></script>', 'wix'),
+                               ('<h1>Custom site</h1>', 'unknown')):
             with patch('receptionist.installations.detector.fetch_html', return_value=html):
                 result = self.client.post(self.base + '/connect-website/', {'website_url': 'https://example.com/'}, format='json')
                 self.assertEqual(result.status_code, 200, result.data)
                 self.assertIsNone(result.data['connection_id'])
-                self.assertEqual(result.data['next_action'], {'type': 'manual_snippet'})
+                self.assertEqual(result.data['next_action'], {'type': 'manual_snippet', 'platform': platform})
 
     @patch('receptionist.installations.detector.fetch_html', side_effect=requests.RequestException())
     def test_connect_website_detection_error_is_actionable(self, fetch):
@@ -343,3 +349,116 @@ class WebsiteConnectionTests(TestCase):
         self.connect()
         response = self.client.post(self.base + '/chat/', {'message': 'hi'}, format='json', HTTP_ORIGIN='https://attacker.example.com')
         self.assertEqual(response.status_code, 200, response.data)
+
+
+class TrailingDotWebsiteAddressTests(TestCase):
+    """A full stop copied from a sentence ('https://example.com.') is the same
+    site; left in, the HTTPS certificate check fails and the site can't be read."""
+
+    def test_connect_step_drops_trailing_dot(self):
+        from .installations.security import normalize_site
+        self.assertEqual(normalize_site('https://example.com.'), 'https://example.com')
+        self.assertEqual(normalize_site('https://Example.com./about/'), 'https://example.com/about')
+
+    def test_business_website_drops_trailing_dot(self):
+        from .serializers import _strip_host_trailing_dot
+        self.assertEqual(_strip_host_trailing_dot('https://example.com.'), 'https://example.com')
+        self.assertEqual(_strip_host_trailing_dot('https://example.com.:8443/a'), 'https://example.com:8443/a')
+        self.assertEqual(_strip_host_trailing_dot('https://example.com/menu.'), 'https://example.com/menu.')
+
+
+class InstantGoLiveTests(TestCase):
+    """Connecting a website starts learning it, and learning anything takes
+    the assistant live - no separate steps for the owner."""
+
+    def setUp(self):
+        cache.clear()
+        self.owner = get_user_model().objects.create_user(username='instant-owner')
+        self.tenant = Tenant.objects.create(owner=self.owner, name='Instant', is_active=True)
+        self.business = Business.objects.create(tenant=self.tenant, name='Instant Dental', website_url='https://example.com')
+        self.client = APIClient()
+        self.client.force_authenticate(self.owner)
+        self.base = f'/api/receptionist/businesses/{self.business.pk}'
+
+    def connect(self):
+        with patch('receptionist.installations.detector.fetch_html', return_value='<h1>Custom site</h1>'), \
+                patch('receptionist.tasks.enqueue', return_value=True) as enqueue, \
+                self.captureOnCommitCallbacks(execute=True):
+            result = self.client.post(self.base + '/connect-website/', {'website_url': 'https://example.com/'}, format='json')
+        self.assertEqual(result.status_code, 200, result.data)
+        return result, enqueue
+
+    def add_chunk(self):
+        from .models import KnowledgeChunk, KnowledgeSource
+        source = KnowledgeSource.objects.create(business=self.business, kind='TEXT', title='About', status='INDEXED')
+        KnowledgeChunk.objects.create(business=self.business, source=source, source_url='https://example.com', text='We are open 9 to 5.', embedding=[0.0])
+
+    def test_connecting_a_new_website_starts_learning_it(self):
+        result, enqueue = self.connect()
+        self.assertTrue(result.data['learning'])
+        enqueue.assert_called_once()
+        self.business.refresh_from_db()
+        self.assertEqual(self.business.knowledge_status, 'PENDING')
+        self.assertTrue(self.business.crawl_in_progress)
+
+    def test_connecting_does_not_relearn_existing_knowledge(self):
+        self.add_chunk()
+        result, enqueue = self.connect()
+        self.assertFalse(result.data['learning'])
+        enqueue.assert_not_called()
+
+    def test_learning_takes_a_draft_or_ready_business_live(self):
+        from .knowledge.indexing import refresh_business_status
+        for start in ('DRAFT', 'READY'):
+            Business.objects.filter(pk=self.business.pk).update(status=start)
+            self.add_chunk()
+            refresh_business_status(self.business.pk, job_status='SUCCEEDED')
+            self.business.refresh_from_db()
+            self.assertEqual(self.business.status, 'LIVE', start)
+
+    def test_learning_never_unpauses_a_paused_business(self):
+        from .knowledge.indexing import refresh_business_status
+        Business.objects.filter(pk=self.business.pk).update(status='PAUSED')
+        self.add_chunk()
+        refresh_business_status(self.business.pk, job_status='SUCCEEDED')
+        self.business.refresh_from_db()
+        self.assertEqual(self.business.status, 'PAUSED')
+
+    def test_no_knowledge_stays_off(self):
+        from .knowledge.indexing import refresh_business_status
+        refresh_business_status(self.business.pk, job_status='FAILED')
+        self.business.refresh_from_db()
+        self.assertEqual(self.business.status, 'DRAFT')
+
+    @patch('receptionist.views.BusinessViewSet._enforce_location_allowance')  # plan limits are tested elsewhere
+    def test_adding_a_business_with_a_website_starts_learning_it(self, _allowance):
+        with patch('receptionist.tasks.enqueue', return_value=True) as enqueue, \
+                self.captureOnCommitCallbacks(execute=True):
+            result = self.client.post('/api/receptionist/businesses/', {'name': 'New Clinic', 'website_url': 'https://clinic.example.com'},
+                                      format='json')
+        self.assertEqual(result.status_code, 201, result.data)
+        self.assertTrue(result.data['crawl_in_progress'])
+        enqueue.assert_called_once()
+
+    @patch('receptionist.views.BusinessViewSet._enforce_location_allowance')  # plan limits are tested elsewhere
+    def test_adding_a_business_without_a_website_queues_nothing(self, _allowance):
+        with patch('receptionist.tasks.enqueue', return_value=True) as enqueue, \
+                self.captureOnCommitCallbacks(execute=True):
+            result = self.client.post('/api/receptionist/businesses/', {'name': 'No Site'}, format='json')
+        self.assertEqual(result.status_code, 201, result.data)
+        enqueue.assert_not_called()
+
+    def test_check_website_chat_finds_this_business_code(self):
+        site = (f'<html><body><script src="https://lg.example/static/js/leadgenius-widget.js" '
+                f'data-business-id="{self.business.pk}" async></script></body></html>')
+        with patch('receptionist.safe_fetch.fetch_html', return_value=site):
+            found = self.client.post(self.base + '/check-website-chat/')
+        self.assertEqual(found.status_code, 200)
+        self.assertTrue(found.data['found'])
+        with patch('receptionist.safe_fetch.fetch_html', return_value=site.replace(str(self.business.pk), '999999')):
+            other = self.client.post(self.base + '/check-website-chat/')
+        self.assertFalse(other.data['found'])
+        self.assertEqual(other.data['reason'], 'not_seen')
+        with patch('receptionist.safe_fetch.fetch_html', side_effect=requests.RequestException()):
+            down = self.client.post(self.base + '/check-website-chat/')
+        self.assertEqual(down.data['reason'], 'unreachable')

@@ -37,7 +37,7 @@ The capabilities column shows what the code supports. Only the "Live-checked" co
 | Google Gemini | OpenAI-compatible | default | ✅ chat + JSON mode | Google says `gemini-2.5-flash` is deprecated and now routes to `gemini-3.5-flash-lite`. Price unknown. |
 | Cerebras | OpenAI-compatible | default | ❌ **HTTP 402 Payment required** (account billing) | The fallback was broken before M3: it sent the Groq-only `include_reasoning` parameter. Fixed. |
 | SambaNova | OpenAI-compatible | default | ❌ **HTTP 401**: the configured key is rejected | Replace `SAMBANOVA_API_KEY` |
-| OpenAI | OpenAI-compatible | **explicit** | not tested: no key | Needs `OPENAI_API_KEY` and `AI_OPENAI_MODEL` |
+| OpenAI | OpenAI-compatible (Chat Completions) | **explicit** | not live-tested in the app yet (2026-12-07; see "OpenAI" below) | `OPENAI_API_KEY`; model `AI_OPENAI_MODEL`, default `gpt-6-luna`. Tool calling, fallback and every agent are covered by mocked tests |
 | Anthropic | Messages API | **explicit** | not tested: no key | Needs `ANTHROPIC_API_KEY` (model `AI_ANTHROPIC_MODEL`, default `claude-haiku-5-5`) |
 
 Capability flags take three values:
@@ -56,6 +56,9 @@ JSON mode (`response_format: json_object`) is only sent to models flagged `True`
 | sambanova `gpt-oss-120b` | strong | – | – | $0.22 / $0.59 | `sambanova-pricing-2026-12-03` |
 | cerebras `gpt-oss-120b` | strong | – | – | unknown | – |
 | gemini `gemini-2.5-flash` | standard | – | – | unknown | – |
+| openai `gpt-6-luna` | fast | 1,050,000 | 128,000 | $0.10 / $0.50 | `openai-docs-2026-12-07` |
+| openai `gpt-6.1-terra` | standard | 1,050,000 | 128,000 | $1 / $5 | `openai-docs-2026-12-07` |
+| openai `gpt-6.2-sol` | strong | 1,050,000 | 128,000 | $2 / $10 | `openai-docs-2026-12-07` |
 
 Sources are in `ai_registry.PRICING_SOURCES`. Prices change, so they can be overridden without a deploy:
 - `AI_MODEL_PRICING_JSON`, e.g. `{"cerebras:gpt-oss-120b": {"input": "0.25", "output": "0.69", "currency": "USD", "version": "contract-2027-01"}}`
@@ -171,10 +174,122 @@ Each `tasks[]` entry has `id`, `label`, `description`, `realtime`, `active`, `fa
 
 ## Limitations
 
-- **Not live-tested:** OpenAI and Anthropic, because no credentials are supplied.
+- **Not live-tested:** Anthropic (no credentials). OpenAI: see "OpenAI" below.
 - **Not working with the current accounts:** Cerebras and SambaNova (see above).
 - **Customer-supplied API keys (BYOK):** not implemented. Credentials are platform-level server settings only.
 - **Streaming:** not implemented, because no client streams yet.
 - **Cost:** shown in USD only where the provider publishes a price that was checked. Gemini and Cerebras show as unpriced.
 - **Retention:** usage records have no retention policy or daily roll-up yet (a Milestone 14 candidate). Reports aggregate raw rows over at most 365 days.
 - **Question complexity:** detected by keyword and length rules. It can misclassify, and the only cost of that is the choice of model.
+
+## OpenAI
+
+Added as a working provider on 2026-12-07. OpenAI uses the same pieces as every other provider:
+- the request adapter (`ai_client.complete`);
+- the router, with its circuit breakers and fallback (`ai_providers.run`);
+- the approval policy (`ai_policy`);
+- usage and cost records (`ai_usage`);
+- the tool execution engine (`tools/engine.py` through `tools/agent.py`).
+
+There is no second OpenAI client and no OpenAI-specific tool engine. The agent loop already speaks OpenAI's native function-calling format:
+- an assistant message with `tool_calls`;
+- then one `tool` message per call, carrying its `tool_call_id`.
+
+### Configuration (server only)
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OPENAI_API_KEY` | – | The key. **Server environment only**: never in Flutter, browser code, Git, logs or test output. Responses only ever say `configured: true/false` |
+| `AI_OPENAI_MODEL` | `gpt-6-luna` | The model LeadGenius uses. An empty value switches OpenAI off entirely |
+| `AI_OPENAI_REASONING_EFFORT` | `none` | Sent only to OpenAI reasoning models (GPT-5, GPT-6, o-series). Must stay `none` for GPT-6 Luna to call tools (see below) |
+| `AI_WORKLOADS_JSON` | – | Optional. Reorders or replaces provider chains without a code change |
+
+### Models (checked against developers.openai.com on 2026-12-07)
+
+Playground display names are not API ids. The ids below come from each model page.
+
+| API id | Display name | Chat Completions tool calling | LeadGenius use |
+|---|---|---|---|
+| `gpt-6-luna` | GPT-6 Luna | Yes, **only with `reasoning_effort: none`** (quoted from the model page) | Default. Cheap ($0.10 / $0.50 per 1M tokens), fast, tool-capable |
+| `gpt-6.1-terra` | GPT-6.1 Terra | No: "Tool calling requires the Responses API" | Text-only tasks, if a business picks it |
+| `gpt-6.2-sol` | GPT-6.2 Sol | Not documented for Chat Completions | Text-only tasks. It rejects effort `none`, so LeadGenius sends `low` |
+
+How LeadGenius calls OpenAI reasoning models:
+- it sends `reasoning_effort` and `max_completion_tokens`;
+- it does not send `temperature`, because the model pages don't document it;
+- other OpenAI models (e.g. `gpt-4.1-*`) still get `temperature`.
+
+Streaming is not used, as for every provider. The 1,050,000-token context and the higher price for prompts over 272K tokens are not modelled: LeadGenius prompts are a few thousand tokens.
+
+### Routing
+
+- **Approval:** OpenAI stays an **explicit opt-in**. A business approves it under AI settings → Providers (`POST businesses/{id}/ai/providers/openai/ {"approved": true}`). Until then, no data from that business reaches OpenAI, including through fallback.
+- **Default order:** once approved, OpenAI is in every chain **after Groq and Gemini**. It is not made primary:
+  - customer chat: Groq 20B → Groq 120B → Gemini → **OpenAI** → Cerebras → SambaNova;
+  - background extraction and generation: Gemini → **OpenAI** → SambaNova.
+
+  The router tries at most 4 models per request.
+- **To make OpenAI first for a task:** a business sets a per-task preference (`PUT businesses/{id}/ai/tasks/{task}/ {"provider": "openai", "model": "gpt-6-luna"}`). This is the existing per-task model choice.
+- **Platform-wide order:** set `AI_WORKLOADS_JSON`.
+- **Only one OpenAI model as a fallback:** approving OpenAI adds only `AI_OPENAI_MODEL` as a fallback. The more expensive models never become fallbacks; a business can still choose one per task.
+- **Agents:** the Receptionist, Sales, Support and Business Assistant agents all reach OpenAI through these rules. Their tasks need tool calling, which `gpt-6-luna` documents.
+- **Dale:** Dale (`product_guide`) has no business, so it uses OpenAI only when every business in the account has approved it.
+
+### Failures
+
+| What OpenAI returns | Classified as | What happens |
+|---|---|---|
+| 401 / 403 | authentication | Provider skipped. Its circuit opens for 5 minutes; the next provider answers |
+| 429 `insufficient_quota` (no credit left) | account (`payment_required`) | As above. It is **not** treated as a rate limit, so it is not retried |
+| 429 rate limit | rate_limit | That model's circuit opens for the `Retry-After` time (5–120 s); the next provider answers |
+| 5xx, connection error, timeout | outage / timeout | Next provider. Three in 60 s open the circuit for 30 s |
+| 404 `model_not_found` | model_unavailable | The model is marked unavailable for 5 minutes |
+| Empty, cut off (`finish_reason: length`) or malformed reply | invalid_response | Next provider |
+
+**If OpenAI fails after a tool has already run,** the router sends the same tool-enabled conversation to the next tool-capable provider. The tool call and its real result are still in that conversation, so the action is neither lost nor repeated. If no tool-capable provider is left, the results are written into a text-only request (unchanged behaviour).
+
+### Cost monitoring
+
+Every attempt writes an `AIUsageRecord` with:
+- provider, model and task;
+- agent and business;
+- input, output and total tokens, as OpenAI reports them;
+- the duration;
+- the status and error class;
+- whether it was a fallback;
+- the estimated cost, from the prices above.
+
+These records appear under Workspace → AI usage. Prompts and replies are not stored in usage records, and logs carry only the provider, model and HTTP status.
+
+### Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| OpenAI never used | Is the business's approval on? Are `OPENAI_API_KEY` and `AI_OPENAI_MODEL` set (AI settings shows "configured")? OpenAI comes after Groq and Gemini unless a task preference puts it first |
+| `payment_required` attempts | The OpenAI balance is empty. Add credit; the circuit closes within 5 minutes |
+| `invalid_credentials` | The key was revoked or mistyped. Replace it and redeploy |
+| `bad_request` from OpenAI | Usually an unsupported parameter for the chosen model. Keep `AI_OPENAI_REASONING_EFFORT=none` for `gpt-6-luna`; do not configure a model whose page you have not checked |
+| Agents never use OpenAI | The chosen model must document Chat Completions tool calling. Only `gpt-6-luna` with effort `none` does |
+
+### Setting the key
+
+- **Locally:** add `OPENAI_API_KEY=<your key>` to `backend/project/.env` (git-ignored), then restart the web and worker containers. Do not put it in `.env.example`.
+- **DigitalOcean App Platform:**
+  1. Go to App → Settings → the web component (and the worker) → Environment Variables.
+  2. Add `OPENAI_API_KEY`, tick **Encrypt**, and save.
+  3. The app redeploys.
+
+  Set it at app level if every component should see it.
+
+### Test status (2026-12-07)
+
+**Automated, mocked:** `receptionist/test_openai_provider.py`, 38 tests:
+- authentication: valid, missing and invalid key; no credit;
+- requests: request shape; the key never in a payload or response;
+- responses: empty, cut off, malformed, timeout, unknown model;
+- usage and cost;
+- tool calling: one call, several calls, invalid and mistyped arguments, a failing tool, a provider failure after a tool ran;
+- fallback to Groq and to Gemini, and the circuit breaker;
+- each agent: the website receptionist, the Flutter sandbox, Sales, Support, the Business Assistant, Dale and human takeover.
+
+**Live:** see the release notes for the session. A live check needs a key that was never pasted into a chat, and a non-zero OpenAI balance.

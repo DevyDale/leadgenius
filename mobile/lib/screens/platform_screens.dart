@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../services/api_client.dart';
 import '../services/dashboard_api.dart';
 import '../theme.dart';
+import '../widgets/page_help.dart';
 
 String platformErrorText(Object e, String fallback) =>
     e is ApiException ? e.message : fallback;
@@ -73,71 +74,63 @@ class WorkspaceWidgets extends StatelessWidget {
   const WorkspaceWidgets({super.key, required this.widgets, this.onOpen});
 
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 10,
-    runSpacing: 10,
-    children: [
-      for (final w in widgets)
-        LayoutBuilder(
-          builder: (context, c) {
-            final width = c.maxWidth >= 520
-                ? (c.maxWidth - 10) / 2
-                : c.maxWidth;
-            return SizedBox(
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, c) {
+      final columns = c.maxWidth >= 560 ? 3 : 2;
+      final width = (c.maxWidth - 8 * (columns - 1)) / columns;
+      return Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final w in widgets)
+            SizedBox(
               width: width,
-              child: Material(
-                color: LGColors.surface,
-                borderRadius: BorderRadius.circular(16),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(16),
-                  onTap: onOpen == null ? null : () => onOpen!(w),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          w.title,
-                          style: LGText.inter(
-                            size: 12,
-                            color: LGColors.textMuted,
-                          ),
+              child: Semantics(
+                label: '${w.title}: ${w.value}. ${w.detail}',
+                child: Material(
+                  color: LGColors.surface,
+                  borderRadius: BorderRadius.circular(14),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: onOpen == null ? null : () => onOpen!(w),
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 11),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: w.value > 0 ? LGColors.cyan.withValues(alpha: .35) : LGColors.border,
                         ),
-                        const SizedBox(height: 4),
-                        Text(
-                          '${w.value}',
-                          style: LGText.orbitron(
-                            size: 22,
-                            color: LGColors.cyan,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          w.detail,
-                          style: LGText.inter(
-                            size: 11,
-                            color: LGColors.textMuted,
-                            height: 1.35,
-                          ),
-                        ),
-                        for (final item in w.items)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 3),
-                            child: Text(
-                              '${item['label']}${item['sub']!.isEmpty ? '' : ' · ${item['sub']}'}',
-                              style: LGText.inter(size: 11),
-                              overflow: TextOverflow.ellipsis,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${w.value}',
+                            // Inter: Orbitron's slashed zero reads as an icon.
+                            style: LGText.inter(
+                              size: 22,
+                              weight: FontWeight.w800,
+                              color: w.value > 0 ? LGColors.cyan : LGColors.textMuted,
                             ),
                           ),
-                      ],
+                          const SizedBox(height: 3),
+                          Text(
+                            w.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: LGText.inter(size: 11.5, height: 1.25, weight: FontWeight.w600,
+                                color: w.value > 0 ? LGColors.textPrimary : LGColors.textMuted),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
               ),
-            );
-          },
-        ),
-    ],
+            ),
+        ],
+      );
+    },
   );
 }
 
@@ -213,7 +206,7 @@ class _RequestsScreenState extends State<RequestsScreen> {
   Widget build(BuildContext context) {
     final data = _data;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.title)),
+      appBar: AppBar(title: Text(widget.title), actions: const [PageHelpButton('requests')]),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
@@ -502,7 +495,7 @@ class _LocationsScreenState extends State<LocationsScreen> {
   Widget build(BuildContext context) {
     final data = _data;
     return Scaffold(
-      appBar: AppBar(title: const Text('Locations')),
+      appBar: AppBar(title: const Text('Locations'), actions: const [PageHelpButton('locations')]),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
@@ -691,7 +684,7 @@ class _DepartmentsScreenState extends State<DepartmentsScreen> {
   Widget build(BuildContext context) {
     final data = _data;
     return Scaffold(
-      appBar: AppBar(title: const Text('Departments')),
+      appBar: AppBar(title: const Text('Departments'), actions: const [PageHelpButton('departments')]),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(
@@ -865,7 +858,7 @@ class _TeamAccessScreenState extends State<TeamAccessScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Team access')),
+    appBar: AppBar(title: const Text('Team access'), actions: const [PageHelpButton('team_access')]),
     body: ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
       children: [
@@ -1103,7 +1096,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Widget build(BuildContext context) {
     final d = _data;
     return Scaffold(
-      appBar: AppBar(title: const Text('Set up your workspace')),
+      appBar: AppBar(title: const Text('Setup guide'), actions: const [PageHelpButton('setup_guide')]),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [

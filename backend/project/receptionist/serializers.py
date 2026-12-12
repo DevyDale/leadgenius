@@ -1,4 +1,5 @@
-from urllib.parse import urlsplit, parse_qs
+import re
+from urllib.parse import urlsplit, urlunsplit, parse_qs
 
 from rest_framework import serializers
 
@@ -53,6 +54,17 @@ _SEARCH_ENGINE_HOSTNAMES = (
 )
 
 
+def _strip_host_trailing_dot(url):
+    """'https://example.com.' (a full stop copied from a sentence) is the same
+    site, but the trailing dot makes the HTTPS certificate check fail, so
+    reading the website would error. Drop it."""
+    if not isinstance(url, str):
+        return url
+    parts = urlsplit(url.strip())
+    netloc = re.sub(r'\.+(?=(:\d+)?$)', '', parts.netloc)
+    return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
+
+
 def _is_search_engine_url(url):
     try:
         hostname = (urlsplit(url).hostname or '').lower()
@@ -75,12 +87,12 @@ class BusinessSerializer(serializers.ModelSerializer):
             'knowledge_chunk_count', 'knowledge_page_count', 'bot_count',
             'crawl_in_progress', 'crawl_started_at', 'crawl_finished_at', 'crawl_error',
             'knowledge_status', 'knowledge_indexed_at', 'knowledge_review_days', 'prefer_verified_knowledge',
-            'industry',
+            'industry', 'chat_seen_at', 'chat_seen_url',
         ]
         read_only_fields = [
             'id', 'tenant', 'status', 'created_at', 'updated_at',
             'crawl_in_progress', 'crawl_started_at', 'crawl_finished_at', 'crawl_error',
-            'knowledge_status', 'knowledge_indexed_at',
+            'knowledge_status', 'knowledge_indexed_at', 'chat_seen_at', 'chat_seen_url',
         ]
 
     def validate_industry(self, value):
@@ -111,7 +123,7 @@ class BusinessSerializer(serializers.ModelSerializer):
         return attrs
 
     def validate_website_url(self, value):
-        value = _unwrap_google_ads_click_url(value)
+        value = _strip_host_trailing_dot(_unwrap_google_ads_click_url(value))
         if _is_search_engine_url(value):
             raise serializers.ValidationError(
                 "That looks like a search engine results page, not your business's website. "

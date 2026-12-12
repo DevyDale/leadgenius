@@ -453,13 +453,63 @@ class NextAction {
   final String? url;
   final String? downloadUrl;
   final String? adminUrl;
-  NextAction({required this.type, this.url, this.downloadUrl, this.adminUrl});
+  /// manual_snippet only: the platform the site is built on (picks the steps).
+  final String? platform;
+  NextAction({required this.type, this.url, this.downloadUrl, this.adminUrl, this.platform});
   factory NextAction.fromJson(Map<String, dynamic> j) => NextAction(
     type: j['type'] as String,
     url: j['url'] as String?,
     downloadUrl: j['download_url'] as String?,
     adminUrl: j['admin_url'] as String?,
+    platform: j['platform'] as String?,
   );
+}
+
+/// Everything the Website chat page needs to put the chat in front of
+/// customers without the owner doing technical work: the business's own chat
+/// link, the code and the steps for its platform, and when (if ever) the chat
+/// was seen on the website.
+class InstallInfo {
+  final String snippet;
+  final String chatUrl;
+  final String platform;
+  final String platformLabel;
+  final List<String> steps;
+  final DateTime? chatSeenAt;
+  final String chatSeenUrl;
+  const InstallInfo({this.snippet = '', this.chatUrl = '', this.platform = 'unknown', this.platformLabel = 'Your website',
+      this.steps = const [], this.chatSeenAt, this.chatSeenUrl = ''});
+  factory InstallInfo.fromJson(Map<String, dynamic> j) {
+    final guide = (j['guide'] as Map?)?.cast<String, dynamic>() ?? const {};
+    return InstallInfo(
+      snippet: j['snippet'] as String? ?? '',
+      chatUrl: j['chat_url'] as String? ?? '',
+      platform: guide['platform'] as String? ?? 'unknown',
+      platformLabel: guide['label'] as String? ?? 'Your website',
+      steps: [for (final s in (guide['steps'] as List? ?? const [])) s.toString()],
+      chatSeenAt: DateTime.tryParse(j['chat_seen_at'] as String? ?? ''),
+      chatSeenUrl: j['chat_seen_url'] as String? ?? '',
+    );
+  }
+}
+
+/// The steps emailed to the person who runs the website.
+class InstallInvite {
+  final int id;
+  final String email;
+  final String name;
+  final String state; // not_sent | sent | opened | done
+  final String url;
+  const InstallInvite({required this.id, required this.email, this.name = '', this.state = 'not_sent', this.url = ''});
+  factory InstallInvite.fromJson(Map<String, dynamic> j) => InstallInvite(
+        id: j['id'] as int,
+        email: j['email'] as String? ?? '',
+        name: j['name'] as String? ?? '',
+        state: j['state'] as String? ?? 'not_sent',
+        url: j['url'] as String? ?? '',
+      );
+  String get who => name.isNotEmpty ? name : email;
+  String get stateLabel => const {'done': 'Done', 'opened': 'Opened', 'sent': 'Emailed'}[state] ?? 'Not emailed';
 }
 
 class WebsiteConnection {
@@ -654,11 +704,70 @@ class BillingPlan {
   final String id;
   final String label;
   final String price;
-  BillingPlan({required this.id, required this.label, required this.price});
+  /// Font Awesome name from the server (e.g. "fas fa-bolt").
+  final String icon;
+  final bool popular, contactSales;
+  final String pricePrefix, priceAmount;
+  final int minLocations;
+  final int? maxLocations, aiConversationsMax, teamSeatsMax;
+  /// This plan's own feature lines; it also has every line of the plans before it.
+  final List<String> features;
+  /// "Everything in Starter, plus" - null for the first plan.
+  final String? includesLabel;
+  final String tagline;
+  /// "A$149/mo", "A$1,490/yr" and the yearly price per month ("A$124.17/mo").
+  final String priceMonthDisplay, priceYearDisplay, priceYearMonthlyDisplay;
+  /// "A$20/mo" per location after the first; null when the plan is one location.
+  final String? extraLocationDisplay;
+  BillingPlan({
+    required this.id,
+    required this.label,
+    required this.price,
+    this.icon = '',
+    this.popular = false,
+    this.contactSales = false,
+    this.pricePrefix = '',
+    this.priceAmount = '',
+    this.minLocations = 1,
+    this.maxLocations,
+    this.aiConversationsMax,
+    this.teamSeatsMax,
+    this.features = const [],
+    this.includesLabel,
+    this.tagline = '',
+    this.priceMonthDisplay = '',
+    this.priceYearDisplay = '',
+    this.priceYearMonthlyDisplay = '',
+    this.extraLocationDisplay,
+  });
+
+  /// The headline price for a billing period ('month' or 'year').
+  String priceFor(String interval) {
+    if (contactSales) return 'Custom';
+    if (interval == 'year' && priceYearMonthlyDisplay.isNotEmpty) return priceYearMonthlyDisplay;
+    return priceMonthDisplay.isNotEmpty ? priceMonthDisplay : priceAmount;
+  }
+
   factory BillingPlan.fromJson(Map<String, dynamic> j) => BillingPlan(
     id: j['id'] as String,
     label: j['label'] as String,
     price: j['price'] as String,
+    icon: j['icon'] as String? ?? '',
+    popular: j['popular'] == true,
+    contactSales: j['contact_sales'] == true,
+    pricePrefix: j['price_prefix'] as String? ?? '',
+    priceAmount: j['price_amount'] as String? ?? (j['price'] as String),
+    minLocations: j['min_locations'] as int? ?? 1,
+    maxLocations: j['max_locations'] as int?,
+    aiConversationsMax: j['ai_conversations_max'] as int?,
+    teamSeatsMax: j['team_seats_max'] as int?,
+    features: [for (final f in (j['features'] as List? ?? const [])) '$f'],
+    includesLabel: j['includes_label'] as String?,
+    tagline: j['tagline'] as String? ?? '',
+    priceMonthDisplay: j['price_month_display'] as String? ?? '',
+    priceYearDisplay: j['price_year_display'] as String? ?? '',
+    priceYearMonthlyDisplay: j['price_year_monthly_display'] as String? ?? '',
+    extraLocationDisplay: j['extra_location_display'] as String?,
   );
 }
 
@@ -677,6 +786,10 @@ class BillingStatus {
   final int trialMaxLocations;
   final int trialMaxBots;
   final List<BillingPlan> plans;
+  /// 'month' or 'year' for a subscription; null without one.
+  final String? billingInterval;
+  /// A Stripe customer exists, so the card and invoices page can open.
+  final bool hasPaymentDetails;
 
   BillingStatus({
     required this.plan,
@@ -693,7 +806,11 @@ class BillingStatus {
     required this.trialMaxLocations,
     required this.trialMaxBots,
     required this.plans,
+    this.billingInterval,
+    this.hasPaymentDetails = false,
   });
+
+  bool get pastDue => status == 'past_due';
 
   factory BillingStatus.fromJson(Map<String, dynamic> j) => BillingStatus(
     plan: j['plan'] as String?,
@@ -716,6 +833,8 @@ class BillingStatus {
     plans: (j['plans'] as List)
         .map((p) => BillingPlan.fromJson(p as Map<String, dynamic>))
         .toList(),
+    billingInterval: j['billing_interval'] as String?,
+    hasPaymentDetails: j['has_payment_details'] == true,
   );
 }
 
@@ -756,6 +875,8 @@ class BillingQuote {
   final int? aiConversationsMax;
   final int? teamSeatsMax;
   final bool contactSalesRequired;
+  final String interval;
+  final String? monthlyEquivalentDisplay, yearlySavingDisplay;
   BillingQuote({
     required this.tierId,
     required this.tierLabel,
@@ -765,6 +886,9 @@ class BillingQuote {
     this.aiConversationsMax,
     this.teamSeatsMax,
     this.contactSalesRequired = false,
+    this.interval = 'month',
+    this.monthlyEquivalentDisplay,
+    this.yearlySavingDisplay,
   });
   factory BillingQuote.fromJson(Map<String, dynamic> j) => BillingQuote(
     tierId: j['tier_id'] as String? ?? '',
@@ -774,7 +898,17 @@ class BillingQuote {
     priceDisplay: j['price_display'] as String? ?? '',
     aiConversationsMax: j['ai_conversations_max'] as int?,
     teamSeatsMax: j['team_seats_max'] as int?,
+    interval: j['interval'] as String? ?? 'month',
+    monthlyEquivalentDisplay: j['monthly_equivalent_display'] as String?,
+    yearlySavingDisplay: j['yearly_saving_display'] as String?,
   );
+}
+
+/// The plan a refused choice points to ("Starter covers 1 location ...
+/// choose Growth"), alongside the server's message.
+class BillingChoiceException extends ApiException {
+  final String? suggestedPlan;
+  BillingChoiceException(super.message, {this.suggestedPlan});
 }
 
 class KnowledgeChunk {
@@ -2365,6 +2499,58 @@ class DashboardApi {
     return BusinessSetup.fromJson(_json(res));
   }
 
+  // ── Shared doors for the web-parity screens (lib/services/parity_api.dart) ──
+  /// A JSON request to any staff endpoint, with the same sign-in, error and
+  /// 401 handling as every other call here.
+  Future<Map<String, dynamic>> request(String method, String path, String fallback,
+          {Object? body, Set<int> ok = const {200, 201, 204}}) =>
+      _send(method, path, fallback, body: body, ok: ok);
+
+  /// A JSON list endpoint (some staff endpoints return a bare list).
+  Future<List<dynamic>> requestList(String path, String fallback) async {
+    final res = await http.get(_u(path), headers: await _headers());
+    if (res.statusCode != 200) _throwFor(res, fallback);
+    final data = jsonDecode(res.body);
+    return data is List ? data : (data is Map && data['results'] is List ? data['results'] as List : const []);
+  }
+
+  /// Multipart upload of one file (images, attachments) plus plain fields.
+  Future<Map<String, dynamic>> upload(String path, String field, List<int> bytes, String fileName, String fallback,
+      {Map<String, String> fields = const {}, Set<int> ok = const {200, 201}}) async {
+    final token = await Session.instance.currentToken();
+    final req = http.MultipartRequest('POST', _u(path));
+    if (token != null) req.headers['Authorization'] = 'Token $token';
+    req.fields.addAll(fields);
+    req.files.add(http.MultipartFile.fromBytes(field, bytes, filename: fileName));
+    final res = await http.Response.fromStream(await req.send());
+    if (!ok.contains(res.statusCode)) _throwFor(res, fallback);
+    return res.body.isEmpty ? const {} : _json(res);
+  }
+
+  /// Multipart POST with several files under one field (inbox attachments).
+  Future<Map<String, dynamic>> uploadMany(String path, String field, List<(String, List<int>)> files, String fallback,
+      {Map<String, String> fields = const {}, Set<int> ok = const {200, 201}}) async {
+    final token = await Session.instance.currentToken();
+    final req = http.MultipartRequest('POST', _u(path));
+    if (token != null) req.headers['Authorization'] = 'Token $token';
+    req.fields.addAll(fields);
+    for (final f in files) {
+      req.files.add(http.MultipartFile.fromBytes(field, f.$2, filename: f.$1));
+    }
+    final res = await http.Response.fromStream(await req.send());
+    if (!ok.contains(res.statusCode)) _throwFor(res, fallback);
+    return res.body.isEmpty ? const {} : _json(res);
+  }
+
+  String bizPath(int businessId) => _biz(businessId);
+
+  /// Raw bytes of a signed-in resource (draft images that need the token).
+  Future<List<int>> bytes(String path, String fallback) async {
+    final res = await http.get(_u(path), headers: await _headers());
+    if (res.statusCode != 200) _throwFor(res, fallback);
+    return res.bodyBytes;
+  }
+
   // ── Business platform (Milestone 6) ─────────────────────────────────────
   // Navigation, plan and access are decided by the server; the app renders them.
 
@@ -2694,6 +2880,32 @@ class DashboardApi {
     return (jsonDecode(res.body) as Map<String, dynamic>)['snippet'] as String;
   }
 
+  Future<InstallInfo> installInfo(int businessId, {String? platform}) async {
+    final q = (platform ?? '').isEmpty ? '' : '?platform=${Uri.encodeQueryComponent(platform!)}';
+    final res = await http.get(_u('/api/receptionist/businesses/$businessId/install-snippet/$q'), headers: await _headers());
+    if (res.statusCode != 200) _throwFor(res, 'Could not load the chat code.');
+    // Steps contain arrows (→); decode as UTF-8 whatever the headers say.
+    return InstallInfo.fromJson(jsonDecode(utf8.decode(res.bodyBytes)) as Map<String, dynamic>);
+  }
+
+  Future<List<InstallInvite>> installInvites(int businessId) async {
+    final r = await _send('GET', '/api/receptionist/businesses/$businessId/install-invites/', 'Could not load invites.');
+    return [for (final i in (r['invites'] as List? ?? const [])) InstallInvite.fromJson((i as Map).cast<String, dynamic>())];
+  }
+
+  Future<InstallInvite> sendInstallInvite(int businessId,
+      {required String email, String name = '', String platform = ''}) async {
+    final r = await _send('POST', '/api/receptionist/businesses/$businessId/install-invites/',
+        'Could not send that. Check the email address.',
+        body: {'email': email, 'name': name, 'platform': platform}, ok: const {201});
+    return InstallInvite.fromJson(r);
+  }
+
+  Future<void> cancelInstallInvite(int businessId, int inviteId) async {
+    await _send('DELETE', '/api/receptionist/businesses/$businessId/install-invites/$inviteId/',
+        'Could not cancel that link.', ok: const {204});
+  }
+
   Future<WebsiteConnection> websiteConnection(int businessId) async {
     final res = await http.get(
       _u('/api/receptionist/businesses/$businessId/website-connection/'),
@@ -2892,9 +3104,14 @@ class DashboardApi {
     return BillingStatus.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
-  Future<BillingQuote> billingQuote(int locationCount) async {
+  Future<BillingQuote> billingQuote(int locationCount, {String? plan, String interval = 'month'}) async {
+    final query = {
+      'location_count': '$locationCount',
+      'interval': interval,
+      'plan': ?plan,
+    };
     final res = await http.get(
-      _u('/api/auth/billing/quote/?location_count=$locationCount'),
+      _u('/api/auth/billing/quote/').replace(queryParameters: query),
       headers: await _headers(),
     );
     if (res.statusCode == 400) {
@@ -2909,19 +3126,21 @@ class DashboardApi {
           contactSalesRequired: true,
         );
       }
+      throw BillingChoiceException('${data['error'] ?? data['detail'] ?? 'Could not quote a price.'}',
+          suggestedPlan: data['upgrade_plan'] as String?);
     }
     if (res.statusCode != 200) _throwFor(res, 'Could not quote a price.');
     return BillingQuote.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
   }
 
-  /// Returns the Stripe Checkout URL to open in the system browser - same
-  /// redirect flow auth1.html's subscribe() does with window.location. The
-  /// backend always re-quotes the price itself from (plan, location_count);
+  /// Returns the Stripe Checkout URL to open in the system browser. The
+  /// backend re-quotes the price itself from (plan, locations, interval);
   /// it never trusts a client-sent amount.
   Future<String> createCheckout(
     String planId, {
     required int locationCount,
     required bool termsAccepted,
+    String interval = 'month',
   }) async {
     final res = await http.post(
       _u('/api/auth/create-checkout/'),
@@ -2929,10 +3148,38 @@ class DashboardApi {
       body: jsonEncode({
         'plan': planId,
         'location_count': locationCount,
+        'interval': interval,
         'terms_accepted': termsAccepted,
       }),
     );
     if (res.statusCode != 200) _throwFor(res, 'Could not start checkout.');
+    return (jsonDecode(res.body) as Map<String, dynamic>)['url'] as String;
+  }
+
+  /// Upgrade, downgrade or switch monthly/yearly on the current
+  /// subscription. Unconfirmed: returns the server's quote for the change
+  /// (nothing charged). Confirmed: applies it and returns the new quote.
+  Future<BillingQuote> changePlan(String planId, {required String interval, bool confirmed = false}) async {
+    final res = await http.post(
+      _u('/api/auth/subscription/change/'),
+      headers: await _headers(),
+      body: jsonEncode({'plan': planId, 'interval': interval, 'confirmed': confirmed}),
+    );
+    final data = res.body.isEmpty ? <String, dynamic>{} : jsonDecode(res.body) as Map<String, dynamic>;
+    if ((res.statusCode == 409 && data['confirm_required'] == true) || res.statusCode == 200) {
+      return BillingQuote.fromJson(data);
+    }
+    if (res.statusCode == 400) {
+      throw BillingChoiceException('${data['error'] ?? data['detail'] ?? 'Could not change your plan.'}',
+          suggestedPlan: data['upgrade_plan'] as String?);
+    }
+    _throwFor(res, 'Could not change your plan.');
+  }
+
+  /// Stripe's page for the card, invoices and receipts (owner only).
+  Future<String> billingPortalUrl() async {
+    final res = await http.post(_u('/api/auth/billing/portal/'), headers: await _headers());
+    if (res.statusCode != 200) _throwFor(res, 'Could not open your payment details.');
     return (jsonDecode(res.body) as Map<String, dynamic>)['url'] as String;
   }
 

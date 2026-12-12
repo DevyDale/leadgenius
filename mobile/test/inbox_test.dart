@@ -167,6 +167,36 @@ void main() {
     expect(ChannelStatus.fromJson({'integration': 'messages_verified'}).stateLabel, 'Working: messages received and sent');
   });
 
+  test('follow-up channels are shown exactly as the server resolved them', () {
+    final overview = ChannelOverview.fromJson({
+      'website': {'integration': 'live'},
+      'channels': [],
+      'can_manage': false,
+      'communication': {
+        'voice_calls_supported': false,
+        'voice_calls_note': 'LeadGenius cannot place phone calls.',
+        'channels': [
+          {'channel': 'EMAIL', 'label': 'email', 'state': 'verified', 'level': 'ok', 'operational': true,
+           'state_label': 'Working: messages received and sent'},
+          {'channel': 'SMS', 'label': 'text message (SMS)', 'state': 'connected', 'level': 'info',
+           'state_label': 'Connected, not yet verified with a real message'},
+          {'channel': 'PHONE_CALL', 'label': 'phone call', 'state': 'unsupported', 'level': 'neutral',
+           'state_label': 'Not supported by LeadGenius'},
+        ],
+      },
+    });
+    expect(overview.communication.map((c) => c.stateLabel), [
+      'Working: messages received and sent',
+      'Connected, not yet verified with a real message',
+      'Not supported by LeadGenius',
+    ]);
+    expect(overview.communication.map((c) => c.level), ['ok', 'info', 'neutral']);
+    expect(overview.voiceCallsSupported, isFalse);
+    expect(overview.voiceCallsNote, 'LeadGenius cannot place phone calls.');
+    // An older server without the block: nothing is invented on the device.
+    expect(ChannelOverview.fromJson({'website': {}, 'channels': []}).communication, isEmpty);
+  });
+
   testWidgets('inbox lists conversations from every channel and filters on the server', (tester) async {
     sized(tester, 400);
     final fake = FakeInbox();
@@ -176,9 +206,9 @@ void main() {
       expect(find.text('Grace Namu'), findsOneWidget);
       expect(find.text('Peter'), findsOneWidget);
       expect(find.text('Waiting'), findsOneWidget);
-      expect(find.text('Waiting (1)'), findsOneWidget);
+      expect(find.text('Waiting 1'), findsOneWidget);
       expect(find.text('High'), findsOneWidget);
-      await tester.tap(find.text('Waiting (1)'));
+      await tester.tap(find.text('Waiting 1'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Unread'));
       await tester.pumpAndSettle();

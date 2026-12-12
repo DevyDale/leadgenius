@@ -5,6 +5,7 @@ No errors · No caching · HTTPS ready · Templates load instantly
 """
 
 from pathlib import Path
+import json
 import os
 import dj_database_url
 from dotenv import load_dotenv
@@ -401,6 +402,8 @@ CELERY_BEAT_SCHEDULE = {
     "crm-follow-up-alerts": {"task": "receptionist.tasks.crm_follow_up_alerts", "schedule": 300.0},
     "crm-daily-summaries": {"task": "receptionist.tasks.crm_daily_summaries", "schedule": 3600.0},
     "channel-delivery-sweep": {"task": "receptionist.tasks.channel_sweep", "schedule": 300.0},
+    # Notices the chat on a new business's website without anyone checking.
+    "watch-new-installs": {"task": "receptionist.tasks.watch_new_installs", "schedule": 3600.0},
     # Proves Beat and a worker are both alive; /ready/ reports its age.
     "background-heartbeat": {"task": "receptionist.tasks.heartbeat", "schedule": 60.0},
 }
@@ -571,7 +574,14 @@ _AI_GEMINI_MODEL = os.environ.get("AI_GEMINI_MODEL", "gemini-2.5-flash")
 # unavailable until their key (and for OpenAI, a model id) is set.
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY")
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY")
-AI_OPENAI_MODEL = os.environ.get("AI_OPENAI_MODEL", "")
+# OpenAI provider (docs/AI_PROVIDERS.md, "OpenAI"). gpt-6-luna is the API
+# id of "GPT-6 Luna" (developers.openai.com, checked 2026-12-07): cheap, fast
+# and, on Chat Completions with reasoning effort "none", tool-capable. Empty
+# AI_OPENAI_MODEL switches OpenAI off. Reasoning effort is sent only to
+# OpenAI's reasoning models; anything other than "none" makes GPT-6 Luna
+# ineligible for tool calls (ai_registry).
+AI_OPENAI_MODEL = os.environ.get("AI_OPENAI_MODEL", "gpt-6-luna").strip()
+AI_OPENAI_REASONING_EFFORT = os.environ.get("AI_OPENAI_REASONING_EFFORT", "none").strip() or "none"
 AI_ANTHROPIC_MODEL = os.environ.get("AI_ANTHROPIC_MODEL", "claude-haiku-5-5")
 # Providers every business uses unless it blocks them (the four already in
 # use before Milestone 3, so existing behaviour is unchanged). Providers
@@ -628,6 +638,34 @@ AI_WORKLOADS = {
         ('sambanova', _AI_SAMBANOVA_CHAT_MODEL),
     ],
 }
+
+# OpenAI's place in the chains: after Groq and Gemini, before Cerebras and
+# SambaNova (whose dev keys failed live). OpenAI still needs each business's
+# explicit approval (ai_policy), so for businesses that have not approved it
+# this step is skipped as "not_approved" and nothing changes.
+if AI_OPENAI_MODEL:
+    for _workload in ('receptionist_chat', 'background_extraction', 'background_generation'):
+        _chain = AI_WORKLOADS[_workload]
+        _after = max((i for i, (p, _m) in enumerate(_chain) if p == 'gemini'), default=len(_chain) - 1)
+        _chain.insert(_after + 1, ('openai', AI_OPENAI_MODEL))
+
+# AI_WORKLOADS_JSON reorders or replaces chains without a code change:
+# {"receptionist_chat": [["groq", null], ["openai", "gpt-6-luna"], ["gemini", "gemini-2.5-flash"]]}.
+# null means "the model the caller chose" (only meaningful for Groq). An
+# invalid value is ignored and logged at startup; the defaults above stay.
+_AI_WORKLOADS_JSON = os.environ.get("AI_WORKLOADS_JSON", "").strip()
+if _AI_WORKLOADS_JSON:
+    try:
+        _overrides = json.loads(_AI_WORKLOADS_JSON)
+        _parsed = {}
+        for _name, _steps in _overrides.items():
+            _parsed[_name] = [(str(_p), (str(_m) if _m else None)) for _p, _m in _steps]
+            if not _parsed[_name]:
+                raise ValueError(f"empty chain {_name}")
+        AI_WORKLOADS.update(_parsed)
+    except (ValueError, TypeError, AttributeError) as _exc:
+        import logging as _logging
+        _logging.getLogger(__name__).error("AI_WORKLOADS_JSON ignored: %s", _exc)
 
 # =============================================================================
 # LEADPULSE / WEB PUSH (Phase 5)

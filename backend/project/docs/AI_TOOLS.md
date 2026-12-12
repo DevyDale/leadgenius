@@ -103,6 +103,14 @@ Phase 6 (`docs/RESTAURANT_OPERATIONS.md` §19) adds the restaurant tools in `too
 - **Gemini runs tool calls.** `gemini-2.5-flash` is registered as tool-calling (verified live) and is in the customer chain after Groq, so action turns survive a Groq rate limit. Gemini 2.5 calls run with thinking off (`reasoning_effort: none`).
 - **Timing.** `tools/engine.request` time is recorded per turn as `tools_ms` (`receptionist/timing.py`, `AgentActivity.stages`).
 
+### Communication capabilities
+
+- Results of contact tools in customer conversations include `contact_options`: the only channels the team can follow up by, and why the others are unavailable.
+- `create_follow_up_task` takes an optional `channel`. The customer-facing AI is refused (`channel_unavailable`) for a channel this customer cannot be reached on, including every `PHONE_CALL`.
+- A queued result carries a `delivery_note` saying it has not reached anyone.
+
+See COMMUNICATION_CAPABILITIES.md.
+
 ## Approval workflow
 
 - Who decides: only the business owner or an admin (`roles.can_manage_ai`). Members, other tenants and the AI itself cannot. A decision always needs an authenticated person.

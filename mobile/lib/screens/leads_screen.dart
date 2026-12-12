@@ -18,10 +18,14 @@ import '../widgets/dashboard_widgets.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
 import 'dart:io';
+import '../widgets/page_help.dart';
+import '../services/guide.dart';
 
 class LeadsScreen extends StatefulWidget {
-  const LeadsScreen({super.key, this.loadItems});
+  const LeadsScreen({super.key, this.loadItems, this.shortcuts});
   final Future<List<CapturedLead>> Function(int businessId)? loadItems;
+  /// Customers, deals, tasks and outreach, shown under the header.
+  final Widget? shortcuts;
 
   @override
   State<LeadsScreen> createState() => _LeadsScreenState();
@@ -144,44 +148,33 @@ class _LeadsScreenState extends State<LeadsScreen> {
             padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
             physics: const AlwaysScrollableScrollPhysics(),
             children: [
-              Row(
-                children: [
-                  const LGIconBadge(icon: Icons.leaderboard_rounded, size: 28),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text('Lead Pipeline', style: LGText.orbitron(size: 17)),
-                        Text(
-                          app.selectedBusiness?.name ?? 'Your opportunities',
-                          style: LGText.inter(size: 11, color: LGColors.textMuted),
-                        ),
-                      ],
-                    ),
-                  ),
+              LGTabHeader(
+                icon: Icons.leaderboard_rounded,
+                title: 'Leads',
+                subtitle: app.selectedBusiness?.name,
+                actions: [
+                  const PageHelpButton('leads'),
                   IconButton(
                     tooltip: 'Export as CSV',
                     onPressed: _exporting ? null : () => _exportCsv(businessId),
                     icon: _exporting
-                        ? const SizedBox(
-                            height: 18,
-                            width: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
+                        ? const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Icons.file_download_outlined),
                   ),
                 ],
               ),
               const SizedBox(height: 16),
-              DashboardPanel(
+              if (widget.shortcuts != null) ...[
+                widget.shortcuts!,
+                const SizedBox(height: 14),
+              ],
+              GuideTarget('pipeline.board', child: DashboardPanel(
                 padding: const EdgeInsets.all(14),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'OPPORTUNITIES',
+                      'PIPELINE',
                       style: LGText.inter(
                         size: 9,
                         weight: FontWeight.w700,
@@ -231,7 +224,7 @@ class _LeadsScreenState extends State<LeadsScreen> {
                     ),
                   ],
                 ),
-              ),
+              )),
               const SizedBox(height: 16),
               Wrap(
                 spacing: 10,

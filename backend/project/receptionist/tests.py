@@ -264,7 +264,7 @@ class KnowledgeBaseTestCase(TestCase):
         tasks.run_crawl(self.business.id)
 
         self.business.refresh_from_db()
-        self.assertEqual(self.business.status, 'READY')
+        self.assertEqual(self.business.status, 'LIVE')  # learning takes the assistant live on its own
         self.assertFalse(self.business.crawl_in_progress)
         self.assertEqual(self.business.crawl_error, '')
         self.assertTrue(KnowledgeChunk.objects.filter(business=self.business).exists())
@@ -465,6 +465,196 @@ class ChatbotRouterTestCase(TestCase):
         conversation = self.business.conversations.get(id=response.data['conversation_id'])
         self.assertEqual(conversation.status, 'ACTIVE')
         self.assertTrue(CapturedLead.objects.filter(conversation=conversation).exists())
+
+    def _say(self, message, visitor_id=None):
+        payload = {'message': message}
+        if visitor_id:
+            payload['visitor_id'] = visitor_id
+        response = self.client.post(f'/api/receptionist/businesses/{self.business.id}/chat/', payload)
+        self.assertEqual(response.status_code, 200, response.data)
+        return response.data
+
+    @patch('receptionist.chatbot._call_groq')
+    @patch('receptionist.services.query_business_knowledge')
+    def test_mid_conversation_reaction_gets_a_natural_reply_not_a_canned_one(self, mock_kb, mock_groq):
+        """Seen live: "What services do you offer?" then "am not sure" got "I don't
+        have that information here...". Mid-conversation the model replies with
+        the conversation and an overview of the business."""
+        mock_kb.return_value = self._confident_kb_result()
+        mock_groq.return_value = 'We offer check-ups and cleaning. What would you like help with?'
+        first = self._say('What services do you offer?')
+        mock_kb.return_value = []
+        mock_groq.return_value = 'No problem! Is it a routine check-up, or is something bothering you?'
+        second = self._say('am not sure', first['visitor_id'])
+        self.assertEqual(second['reply'], 'No problem! Is it a routine check-up, or is something bothering you?')
+        self.assertEqual(mock_groq.call_count, 2)
+        prompt = mock_groq.call_args[0][1][0]['content']
+        self.assertIn('continues the conversation', prompt)
+
+    @patch('receptionist.services.record_knowledge_gap')
+    @patch('receptionist.chatbot._call_groq')
+    @patch('receptionist.services.query_business_knowledge')
+    def test_mid_conversation_unanswerable_question_is_still_passed_on(self, mock_kb, mock_groq, mock_gap):
+        mock_kb.return_value = self._confident_kb_result()
+        mock_groq.return_value = 'We are open Monday to Friday, 9am to 5pm.'
+        first = self._say('When are you open?')
+        mock_kb.return_value = []
+        mock_groq.return_value = 'HANDOFF'   # the model can't answer it from the passages
+        second = self._say('Do you do helicopter tours?', first['visitor_id'])
+        self.assertIn('passed your question to our team', second['reply'])
+        mock_gap.assert_called_once_with(self.business, 'Do you do helicopter tours?')
+
+    def test_pain_and_severity_are_high_urgency(self):
+        from .chatbot import classify_urgency
+        for text in ('am not sure but i have alot of pain', 'its serve from a scale of 1 to 10 its a 11',
+                     'I have a toothache', 'pain is 9/10'):
+            self.assertEqual(classify_urgency(text), 'HIGH', text)
+        self.assertEqual(classify_urgency('hello'), 'LOW')
+
+    @patch('receptionist.chatbot._call_groq')
+    @patch('receptionist.services.query_business_knowledge')
+    def test_ok_mid_conversation_continues_it(self, mock_kb, mock_groq):
+        mock_kb.return_value = self._confident_kb_result()
+        mock_groq.return_value = 'We are open Monday to Friday, 9am to 5pm. Does that work for you?'
+        first = self._say('I have a lot of pain, when are you open?')
+        mock_groq.return_value = 'Great - shall I ask the team to fit you in today? What is your name and phone number?'
+        second = self._say('ok', first['visitor_id'])
+        self.assertEqual(mock_groq.call_count, 2)   # not the instant "what can I help with?" reply
+        self.assertIn('fit you in', second['reply'])
+
+    @patch('receptionist.chatbot._call_groq')
+    @patch('receptionist.services.query_business_knowledge')
+    def test_details_mid_conversation_are_saved_and_the_chat_stays_open(self, mock_kb, mock_groq):
+        mock_kb.return_value = self._confident_kb_result()
+        mock_groq.return_value = 'I am sorry you are in pain. What is your name and phone number?'
+        first = self._say('I have a lot of pain')
+        mock_kb.return_value = []
+        mock_groq.return_value = 'Thank you, Amina. We can see you today until 5pm.'
+        second = self._say('Amina, 0700 000 222', first['visitor_id'])
+        self.assertFalse(second['escalated'])
+        self.assertIn('Amina', second['reply'])
+        prompt = mock_groq.call_args[0][1][0]['content']
+        self.assertIn('just given their contact details', prompt)
+        lead = CapturedLead.objects.get(conversation_id=second['conversation_id'])
+        self.assertEqual(lead.phone, '0700 000 222')   # saved straight away, not only by the background step
+        self.assertEqual(lead.name, 'Amina')
+        mock_groq.return_value = 'Yes, Amina - come in any time before 5pm.'
+        third = self._say('can I come today?', first['visitor_id'])
+        self.assertEqual(third['reply'], 'Yes, Amina - come in any time before 5pm.')   # still answering
+        prompt = mock_groq.call_args[0][1][0]['content']
+        self.assertIn('do not ask for them again', prompt)
+
+    def test_promise_check_does_not_ask_twice_in_a_row(self):
+        from .chatbot import _drop_repeat_ask
+        from .models import ChatMessage
+        conversation = ChatConversation.objects.create(business=self.business, visitor_id='v-ask')
+        reply = 'We have same-day slots. Please share your name and phone number here so our team can help you directly.'
+        self.assertEqual(_drop_repeat_ask(reply, conversation, 'en'), reply)   # nothing asked yet
+        ChatMessage.objects.create(conversation=conversation, role='ASSISTANT', text='What is your name and phone number?')
+        self.assertEqual(_drop_repeat_ask(reply, conversation, 'en'), 'We have same-day slots.')
+
+    @patch('receptionist.chatbot._call_groq')
+    @patch('receptionist.services.query_business_knowledge')
+    def test_when_the_ai_is_down_a_customer_with_details_is_not_asked_for_them_again(self, mock_kb, mock_groq):
+        """Seen live: after giving her name and number, Amina got "...or leave
+        your contact details for our team" when the provider was rate-limited."""
+        self.business.profile = {'phone': '+256 700 000 111'}
+        self.business.save(update_fields=['profile'])
+        mock_kb.return_value = self._confident_kb_result()
+        mock_groq.return_value = 'Thank you, Amina.'
+        first = self._say('Amina, 0700 000 222')
+        mock_groq.return_value = None   # every provider failed
+        second = self._say('can I come today?', first['visitor_id'])
+        self.assertEqual(second['reply'], "Sorry, Amina - I can't answer that right now. The team has your details "
+                                          "and your question, and will get back to you. If it is urgent, call us on "
+                                          "+256 700 000 111.")
+
+    @patch('receptionist.chatbot._call_groq')
+    @patch('receptionist.services.query_business_knowledge', return_value=[])
+    def test_no_answer_does_not_ask_for_details_given_in_the_same_message(self, _kb, _groq):
+        """Seen live: "I want braces for my son, prices? I am Peter, 0701 222 333"
+        got "...just leave your name and email or phone number"."""
+        reply = self._say('What are your prices for braces? I am Peter, 0701 222 333')['reply']
+        self.assertEqual(reply, "I don't have that information here, Peter, so I've passed your question to our "
+                                "team. They have your details and will get back to you.")
+        other = self._say('What are your prices for braces?')['reply']
+        self.assertIn('leave your name', other)   # no details yet: still asks
+
+    @patch('receptionist.chatbot._call_groq', return_value='We offer check-ups, fillings and braces. Which interests you?')
+    @patch('receptionist.services.query_business_knowledge')
+    def test_what_services_do_you_offer_is_answered_on_the_first_message(self, mock_kb, mock_groq):
+        """Seen live (Pulse fit Gym): the first message "What services do you
+        offer?" matched nothing (the site says "Gym · Classes · Personal
+        training", never "services") and got "I don't have that information"."""
+        overview = [{'text': 'Check-ups, fillings and braces. Open Monday to Friday.',
+                     'source_url': 'https://downtowndental.example.com', 'score': 0.82}]
+        mock_kb.side_effect = lambda business, text, **kw: overview if text.startswith('About ') else []
+        for question in ('What services do you offer?', 'i asked you wat services you offer'):
+            data = self._say(question)
+            self.assertEqual(data['reply'], 'We offer check-ups, fillings and braces. Which interests you?', question)
+            prompt = mock_groq.call_args[0][1][0]['content']
+            self.assertIn('asking what the business offers', prompt)
+            self.assertIn('Check-ups, fillings and braces', prompt)
+
+    @patch('receptionist.tasks.send_priority_push_notification.delay')
+    @patch('receptionist.chatbot._call_groq')
+    @patch('receptionist.services.query_business_knowledge')
+    def test_yes_to_a_booking_offer_becomes_a_booking_request(self, mock_kb, mock_groq, mock_push):
+        """Seen live: "Would you like to schedule a session?" - "yes please"
+        got "I don't have that information here". With AI actions off the
+        assistant cannot book, so the team gets a booking lead and the
+        visitor is told so."""
+        from .models import CapturedLead
+        mock_kb.return_value = self._confident_kb_result()
+        mock_groq.return_value = 'Sessions are 60,000 each. Would you like to schedule a session?'
+        first = self._say('Matthew and my number is 0700 123 456')
+        self._say('How much is personal training?', first['visitor_id'])
+        calls = mock_groq.call_count
+        data = self._say('yes please', first['visitor_id'])
+        self.assertEqual(mock_groq.call_count, calls)   # no AI call: nothing for it to decide
+        self.assertTrue(data['reply'].startswith("Great, Matthew! I've passed your booking request to the team."),
+                        data['reply'])
+        self.assertNotIn("don't have that information", data['reply'])
+        lead = CapturedLead.objects.get(conversation__visitor_id=first['visitor_id'])
+        self.assertEqual(lead.action_intent, 'REQUEST_APPOINTMENT')
+        self.assertEqual(lead.urgency, 'HIGH')
+
+    @patch('receptionist.chatbot._call_groq', return_value='HANDOFF')
+    @patch('receptionist.services.query_business_knowledge')
+    def test_a_booking_the_ai_cannot_answer_asks_for_details_instead_of_not_found(self, mock_kb, _groq):
+        mock_kb.return_value = self._confident_kb_result()
+        reply = self._say('Can I book a cleaning for Friday?')['reply']
+        self.assertEqual(reply, "Great! I'll pass your booking request to the team so they can set it up with you. "
+                                "What's your name and the best phone number to reach you?")
+
+    def test_only_a_yes_to_a_booking_offer_counts(self):
+        from .chatbot import _accepts_booking_offer, _OVERVIEW_QUESTION
+        offer = [{'role': 'assistant', 'content': 'It is 60,000. Would you like to schedule a session?'}]
+        self.assertTrue(_accepts_booking_offer('yes please', offer))
+        self.assertTrue(_accepts_booking_offer('sure', offer))
+        self.assertFalse(_accepts_booking_offer('no thanks', offer))
+        self.assertFalse(_accepts_booking_offer('yes please', [{'role': 'assistant', 'content': 'We open at 6am. Anything else?'}]))
+        self.assertFalse(_accepts_booking_offer('yes how much is it for three months and is there parking nearby', offer))
+        for question in ('What services do you offer?', 'what do you offer', 'Which classes do you have?'):
+            self.assertTrue(_OVERVIEW_QUESTION.search(question), question)
+        for question in ('do you offer parking?', 'what time do you open', 'how much is personal training'):
+            self.assertFalse(_OVERVIEW_QUESTION.search(question), question)
+
+    def test_names_are_only_taken_when_clearly_given(self):
+        from .chatbot import _find_name
+        for text, name in [('Amina, 0700 000 222', 'Amina'), ('my name is amina okello', 'Amina Okello'),
+                           ('I am Grace', 'Grace'), ('John Doe john@x.com', 'John Doe'),
+                           ("I'm in so much pain", ''), ('i am not sure', ''), ('this is bad', ''),
+                           ('its serve from a scale of 1 to 10', ''), ('call me on 0700000222', ''),
+                           ('I am having a lot of pain, 0700 000 222', '')]:
+            self.assertEqual(_find_name(text), name, text)
+
+    @patch('receptionist.chatbot._call_groq', return_value='We are open Monday to Friday.')
+    @patch('receptionist.services.query_business_knowledge', return_value=[])
+    def test_hours_instruction_reads_each_day(self, _kb, mock_groq):
+        from .chatbot import _grounded_messages
+        prompt = _grounded_messages('Ava', 'FRIENDLY', 'Open Saturday?', 'Saturday: 9am - 2pm')[0]['content']
+        self.assertIn('never merge days whose hours differ', prompt)
 
     @patch('receptionist.tasks.send_priority_push_notification.delay')
     @patch('receptionist.chatbot._call_groq')

@@ -21,6 +21,7 @@ class ExecutionContext:
     ai_request_id: str = ''
     agent: str = ''                 # Milestone 5: the specialised agent acting, if any
     allowed_tools: frozenset = None # the agent's granted tools (None = no agent restriction)
+    customer_text: str = ''         # the customer message being answered (may not be saved yet)
     _lead_cache: dict = field(default_factory=dict, repr=False)
 
     @property

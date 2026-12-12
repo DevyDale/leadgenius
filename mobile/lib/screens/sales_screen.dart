@@ -8,6 +8,8 @@ import 'package:flutter/material.dart';
 import '../services/dashboard_api.dart';
 import '../theme.dart';
 import 'crm_common.dart';
+import 'sales_setup_screen.dart';
+import '../widgets/page_help.dart';
 
 // ── Deals by stage ─────────────────────────────────────────────────────────
 
@@ -109,6 +111,18 @@ class _SalesScreenState extends State<SalesScreen> {
       appBar: AppBar(
         title: Text(widget.title),
         actions: [
+          const PageHelpButton('sales'),
+          if (overview?.canManage == true)
+            IconButton(
+              tooltip: 'Set up',
+              icon: const Icon(Icons.tune_rounded),
+              onPressed: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => SalesSetupScreen(businessId: widget.businessId)),
+                );
+                if (mounted) _load();
+              },
+            ),
           if (overview?.reportsEnabled == true)
             IconButton(
               tooltip: 'Sales report',
@@ -574,8 +588,43 @@ class _DealDetailScreenState extends State<DealDetailScreen> {
           child: const Text('Reopen'),
         ),
       ],
+      if (deal.canManage) ...[
+        const SizedBox(height: 8),
+        TextButton.icon(
+          style: TextButton.styleFrom(foregroundColor: LGColors.danger),
+          icon: const Icon(Icons.delete_outline_rounded, size: 18),
+          label: const Text('Delete deal'),
+          onPressed: _busy ? null : () => _delete(deal),
+        ),
+      ],
     ],
   );
+
+  Future<void> _delete(Deal deal) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete this deal?'),
+        content: const Text('The deal and its history are removed. The customer, lead and conversation stay.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Delete')),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await _api.request('DELETE', '${_api.bizPath(widget.businessId)}/deals/${deal.id}/', 'Could not delete the deal.',
+          ok: const {204});
+      if (mounted) Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _busy = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(crmError(e, 'Could not delete the deal.'))));
+      }
+    }
+  }
 
   Widget _stageSection(Deal deal) {
     final stages = _pipeline?.openStages ?? const <PipelineStage>[];

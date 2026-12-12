@@ -218,7 +218,7 @@ def summary(business, scope, f):
         flags.update(row_flags or [])
         context_used += 1 if (ctx or {}).get('customer_id') else 0
     executions = ToolExecution.objects.filter(business=business, created_at__gte=f['start'], created_at__lt=f['end']) \
-        .exclude(agent='')
+        .exclude(agent__in=('', 'dale'))  # Dale, the product guide, is not part of the AI team
     in_scope = _conversation_scope(scope, f)
     if _place_filtered(f) or not scope.unrestricted:
         executions = executions.filter(in_scope & Q(conversation__isnull=False))

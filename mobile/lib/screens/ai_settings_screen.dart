@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../services/api_client.dart';
 import '../services/dashboard_api.dart';
 import '../theme.dart';
+import '../widgets/page_help.dart';
 
 Color aiProviderStatusColor(String status) => switch (status) {
   'available' => LGColors.green,
@@ -186,7 +187,7 @@ class _AiSettingsScreenState extends State<AiSettingsScreen> {
   Widget build(BuildContext context) {
     final settings = _settings;
     return Scaffold(
-      appBar: AppBar(title: const Text('AI providers')),
+      appBar: AppBar(title: const Text('AI services'), actions: const [PageHelpButton('ai_services')]),
       body: RefreshIndicator(
         onRefresh: _load,
         child: ListView(

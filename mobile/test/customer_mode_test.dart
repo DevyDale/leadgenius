@@ -251,7 +251,7 @@ void main() {
     await settle(tester);
     expect(find.byType(CustomerEntryScreen), findsOneWidget);
     await tester.enterText(find.byKey(const Key('cx-address')), 'not a page!');
-    await tester.tap(find.text('Open page'));
+    await tester.tap(find.text('OPEN PAGE'));
     await settle(tester);
     expect(find.textContaining('Enter the page address'), findsOneWidget);
   });

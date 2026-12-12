@@ -5,17 +5,25 @@ import 'package:flutter/material.dart';
 import 'package:lottie/lottie.dart';
 import 'package:provider/provider.dart';
 
+import 'screens/tab_shortcuts.dart';
+import 'widgets/shortcut_strip.dart';
+import 'screens/inbox_screen.dart';
+import 'screens/install_screen.dart';
 import 'screens/workspace_screen.dart';
 import 'screens/feed_screen.dart';
 import 'screens/leads_screen.dart';
+import 'screens/notifications_screen.dart';
 import 'screens/settings_screen.dart';
-import 'screens/takeover_screen.dart';
+import 'services/dale_guide.dart';
 import 'services/dashboard_api.dart';
+import 'services/live_alerts.dart';
+import 'services/navigation.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
 import 'widgets/create_business_sheet.dart';
 import 'widgets/dale_fab.dart';
 import 'widgets/floating_navigation.dart';
+import 'services/guide.dart';
 
 class _Tab {
   final String label;
@@ -29,14 +37,10 @@ const tabIndexInbox = 1;
 const tabIndexLeads = 2;
 
 final _tabs = <_Tab>[
-  _Tab('Overview', CupertinoIcons.house, () => const FeedScreen()),
-  _Tab('Inbox', CupertinoIcons.chat_bubble_2, () => const TakeoverScreen()),
-  _Tab('Leads', CupertinoIcons.chart_bar, () => const LeadsScreen()),
-  _Tab(
-    'Workspace',
-    CupertinoIcons.square_grid_2x2,
-    () => const WorkspaceScreen(),
-  ),
+  _Tab('Home', CupertinoIcons.house, () => const _HomeTab()),
+  _Tab('Inbox', CupertinoIcons.chat_bubble_2, () => const _InboxTab()),
+  _Tab('Leads', CupertinoIcons.chart_bar, () => const _LeadsTab()),
+  _Tab('Business', CupertinoIcons.briefcase, () => const WorkspaceScreen()),
   _Tab('Account', CupertinoIcons.person, () => const SettingsScreen()),
 ];
 
@@ -62,6 +66,53 @@ class TabNavigator extends InheritedWidget {
       navigateTo != oldWidget.navigateTo;
 }
 
+/// The Inbox tab is the web's Inbox: every channel, take over, assign.
+class _InboxTab extends StatelessWidget {
+  const _InboxTab();
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final business = app.selectedBusiness;
+    if (business == null) return const SizedBox.shrink();
+    final ws = app.selectedWorkspace;
+    return InboxScreen(
+      key: ValueKey('inbox-${business.id}-${ws?.userId}'),
+      businessId: business.id,
+      businessName: business.name,
+      userId: ws?.userId ?? 0,
+      canManage: app.canManageSelected,
+      embedded: true,
+      shortcuts: LGShortcutStrip(items: inboxShortcuts(context, business.id, ws)),
+    );
+  }
+}
+
+/// Home: totals for every business, then today for the selected one.
+class _HomeTab extends StatelessWidget {
+  const _HomeTab();
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final business = app.selectedBusiness;
+    return FeedScreen(business: business, workspace: app.selectedWorkspace);
+  }
+}
+
+/// Leads: the pipeline, with customers, deals, tasks and outreach on top.
+class _LeadsTab extends StatelessWidget {
+  const _LeadsTab();
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final business = app.selectedBusiness;
+    return LeadsScreen(
+      shortcuts: business == null
+          ? null
+          : LGShortcutStrip(items: salesShortcuts(context, business.id, app.selectedWorkspace)),
+    );
+  }
+}
+
 class HomeShell extends StatefulWidget {
   const HomeShell({super.key});
 
@@ -75,12 +126,30 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
-    _appState = AppState();
+    _appState = AppState()
+      // Dale sees the business on screen, like the web guide.
+      ..addListener(() {
+        daleBusinessId = _appState.selectedBusinessId;
+        GuideContext.instance.switchBusiness(daleBusinessId);
+      });
     _appState.loadBusinesses();
+    // Pop-up alerts while the app is open (see services/live_alerts.dart).
+    LiveAlerts.instance
+      ..minUrgency = (() => {for (final b in _appState.businesses) b.id: b.pushMinUrgency})
+      ..openTab = ((tab) {
+        AppNavigator.key.currentState?.push(MaterialPageRoute(
+          builder: (_) => ChangeNotifierProvider<AppState>.value(
+            value: _appState,
+            child: NotificationsScreen(initialTab: tab),
+          ),
+        ));
+      })
+      ..start();
   }
 
   @override
   void dispose() {
+    LiveAlerts.instance.stop();
     _appState.dispose();
     super.dispose();
   }
@@ -103,8 +172,21 @@ class _MaterialShell extends StatefulWidget {
 
 class _MaterialShellState extends State<_MaterialShell> {
   int _index = 0;
+  late final _guideOpeners = guideToolOpeners(() => context);
 
   void _navigateTo(int index) => setState(() => _index = index);
+
+  @override
+  void initState() {
+    super.initState();
+    _guideOpeners.forEach(GuideRouter.instance.register);
+  }
+
+  @override
+  void dispose() {
+    _guideOpeners.forEach(GuideRouter.instance.unregister);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -112,6 +194,7 @@ class _MaterialShellState extends State<_MaterialShell> {
       return Scaffold(
         body: DraggableDale(
           currentScreen: _tabs[_index].label.toLowerCase(),
+          onOpenTab: _navigateTo,
           child: SafeArea(
             child: Row(
               children: [
@@ -143,6 +226,7 @@ class _MaterialShellState extends State<_MaterialShell> {
     return Scaffold(
       body: DraggableDale(
         currentScreen: _tabs[_index].label.toLowerCase(),
+        onOpenTab: _navigateTo,
         child: TabNavigator(
           navigateTo: _navigateTo,
           child: _ShellScaffold(index: _index, embedded: true),
@@ -498,6 +582,7 @@ void _confirmDeleteBusiness(
 
 void showCreateBusinessSheet(BuildContext context) {
   final appState = context.read<AppState>();
+  final previousIds = {for (final b in appState.businesses) b.id};
   showModalBottomSheet(
     context: context,
     isScrollControlled: true,
@@ -509,7 +594,19 @@ void showCreateBusinessSheet(BuildContext context) {
     ),
     clipBehavior: Clip.antiAlias,
     builder: (_) => CreateBusinessSheet(onCreate: appState.createBusiness),
-  );
+  ).then((_) {
+    // Like the web: a new business with a website goes straight to
+    // Website chat, which connects and starts learning by itself.
+    final before = previousIds;
+    final added = appState.businesses.where((b) => !before.contains(b.id)).toList();
+    if (added.isEmpty || added.first.websiteUrl.isEmpty || !context.mounted) return;
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ChangeNotifierProvider.value(
+        value: appState,
+        child: InstallScreen(businessId: added.first.id),
+      ),
+    ));
+  });
 }
 
 class _NoBusinessState extends StatelessWidget {

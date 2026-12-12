@@ -39,6 +39,7 @@ class AdministrativePermissionTests(PlatformTestCase):
 
     def setUp(self):
         super().setUp()
+        self.subscribe('growth')   # room in the team for the invite tests
         self.second_bot = ChatbotPersona.objects.create(business=self.business, name='Second')
 
     def assert_refused(self, response):
@@ -399,6 +400,9 @@ class OutboundSwitchTests(PlatformTestCase):
 
     def setUp(self):
         super().setUp()
+        # Outbound prospecting is a Scale feature.
+        self.subscribe('scale')
+        Subscription.objects.create(tenant=self.other_tenant, plan='scale', status='active')
         self.campaign = Campaign.objects.create(tenant=self.tenant, name='Spring', primary_channel='EMAIL')
         self.lead = Lead.objects.create(tenant=self.tenant, first_name='Pat', email='pat@example.com')
         sequence = self.campaign.sequences.get(variant='A')
@@ -481,7 +485,9 @@ class OutboundSwitchTests(PlatformTestCase):
 
     def test_account_without_businesses_follows_the_plan(self):
         lone = Tenant.objects.create(name='Outbound only', owner=self.stranger, is_active=True)
-        self.assertIsNone(entitlements.outbound_error(lone))
+        self.assertIn('not included', entitlements.outbound_error(lone))
+        Subscription.objects.create(tenant=lone, plan='scale', status='active')
+        self.assertIsNone(entitlements.outbound_error(Tenant.objects.get(pk=lone.pk)))
 
     def test_one_account_switching_off_does_not_affect_another(self):
         self.switch_off()

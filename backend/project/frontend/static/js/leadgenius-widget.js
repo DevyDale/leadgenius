@@ -7,6 +7,9 @@
  *   <script src="https://your-leadgenius-host/static/js/leadgenius-widget.js"
  *           data-business-id="123" data-api-base="https://your-leadgenius-host" async></script>
  *
+ * data-mode="page" fills the page and opens straight away: the business's
+ * own chat link (/chat/<id>-<name>/) uses it.
+ *
  * No dependencies. Styles are isolated in a Shadow DOM so the widget never
  * leaks CSS into (or is broken by CSS from) the host page.
  */
@@ -23,10 +26,12 @@
     return;
   }
 
+  var pageMode = scriptTag.getAttribute('data-mode') === 'page';
+  var pageBrand = scriptTag.getAttribute('data-brand-color');
   // The public installation id is not the private WordPress connection key.
   var connectionId = scriptTag.getAttribute('data-connection-id');
   var installationUrl = connectionId ? apiBase + '/api/receptionist/installations/' + encodeURIComponent(connectionId) + '/widget/' : null;
-  var brandColor = '#06b6d4';
+  var brandColor = /^#[0-9a-f]{6}$/i.test(pageBrand || '') ? pageBrand : '#06b6d4';
   if (installationUrl) {
     try {
       // POST, not GET: this is also the "phone home" proof-of-installation
@@ -125,12 +130,17 @@
     '  color: #e2e8f0; padding: 9px 12px; font-size: 13px; font-weight: 600; cursor: pointer; text-align: left;',
     '  transition: all 0.15s ease;',
     '}',
+    '.lg-root.lg-page .lg-fab, .lg-root.lg-page .lg-close { display: none; }',
+    '.lg-root.lg-page .lg-panel { left: 50%; right: auto; top: 88px; bottom: 28px; transform: translateX(-50%); width: min(720px, calc(100vw - 32px)); max-width: none; height: auto; max-height: none; transition: none; }',
+    '.lg-root.lg-page .lg-panel.lg-open { transform: translateX(-50%); }',
+    '.lg-root.lg-page .lg-messages { padding: 20px; } .lg-root.lg-page .lg-bubble { font-size: 15px; }',
+    '@media(max-width:480px){.lg-root.lg-page .lg-panel{top:72px;bottom:0;width:100vw;border-radius:16px 16px 0 0}}',
     '.lg-bot-option:hover { background: rgba(139,92,246,0.22); border-color: rgba(139,92,246,0.5); }',
   ].join('\n');
   root.appendChild(style);
 
   var wrapper = document.createElement('div');
-  wrapper.className = 'lg-root';
+  wrapper.className = pageMode ? 'lg-root lg-page' : 'lg-root';
   root.appendChild(wrapper);
 
   var CHAT_ICON_SVG =
@@ -287,7 +297,21 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ message: text, visitor_id: visitorId, bot_id: selectedBot && selectedBot.id }),
     })
-      .then(function (r) { if (!r.ok) throw new Error('Message was not accepted'); return r.json(); })
+      .then(function (r) {
+        if (r.ok) return r.json();
+        // Say why a message was refused instead of a generic failure. The
+        // server's reasons are written for visitors ("not live yet", "paused",
+        // "not enabled for this website"); a plan limit is the business's
+        // billing, so the visitor gets a neutral line instead.
+        return r.json().catch(function () { return {}; }).then(function (body) {
+          var reason = (body && (body.error || body.detail)) || '';
+          var err = new Error('refused');
+          if (r.status === 429) err.visitorText = 'You are sending messages quickly. Please wait a moment and try again.';
+          else if (/plan|limit/i.test(reason)) err.visitorText = "Our chat can't take new conversations right now. Please contact us another way.";
+          else if (r.status === 403 || r.status === 400) err.visitorText = reason || "Our chat isn't available right now.";
+          throw err;
+        });
+      })
       .then(function (data) {
         typing.remove();
         sendBtn.disabled = false;
@@ -303,12 +327,12 @@
         if (data.escalated) { addEscalatedNote(); subEl.textContent = 'Waiting for our team'; }
         pollConversation();
       })
-      .catch(function () {
+      .catch(function (err) {
         typing.remove();
         sendBtn.disabled = false;
         sending = false;
         inputEl.value = text;
-        addBubble('assistant', "Sorry, something went wrong sending that. Please try again.");
+        addBubble('assistant', (err && err.visitorText) || "Sorry, something went wrong sending that. Please try again.");
       });
   }
 
@@ -372,7 +396,25 @@
   // (catching disconnect/pause on already-open pages) still runs on a timer.
   if (installationUrl) window.setInterval(reportInstallation, 30000);
 
+  // A pasted-code install has no connection to report to: tell LeadGenius
+  // the chat is on this site (at most once a day per visitor), so the owner
+  // hears about it without checking. The server only counts the business's
+  // own website.
+  function reportSeen() {
+    if (connectionId || pageMode) return;
+    var key = 'leadgenius_seen_' + businessId, now = Date.now();
+    try {
+      var last = Number(window.localStorage.getItem(key) || 0);
+      if (now - last < 86400000) return;
+      window.localStorage.setItem(key, String(now));
+    } catch (e) { /* storage disabled: report anyway */ }
+    fetch(apiUrl('/widget-seen/'), {method: 'POST', credentials: 'omit', cache: 'no-store', keepalive: true})
+      .catch(function () {});
+  }
+  reportSeen();
+
   fab.addEventListener('click', togglePanel);
   closeBtn.addEventListener('click', togglePanel);
-  panel.addEventListener('keydown', function (event) { if (event.key === 'Escape' && panel.classList.contains('lg-open')) togglePanel(); });
+  panel.addEventListener('keydown', function (event) { if (event.key === 'Escape' && !pageMode && panel.classList.contains('lg-open')) togglePanel(); });
+  if (pageMode) togglePanel();
 })();

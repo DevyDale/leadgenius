@@ -4,19 +4,18 @@ import 'package:leadgenius_mobile/widgets/app_loader.dart';
 // threshold, and billing/plan status - same endpoints, real data.
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../services/api_client.dart';
 import '../services/dashboard_api.dart';
+import '../services/guide.dart';
 import '../services/session.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../home_shell.dart' show BusinessPickerButton;
-import 'ai_actions_screen.dart';
-import 'agents_screen.dart';
-import 'business_setup_screen.dart';
-import 'ai_settings_screen.dart';
+import 'billing_screen.dart';
+import 'platform_screens.dart' show TeamAccessScreen;
 import 'splash_screen.dart';
+import '../widgets/page_help.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -35,7 +34,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    GuideRouter.instance.register('billing', _openBilling);
     _load();
+  }
+
+  @override
+  void dispose() {
+    GuideRouter.instance.unregister('billing', _openBilling);
+    super.dispose();
+  }
+
+  void _openBilling([String _ = '']) {
+    if (!mounted) return;
+    final app = context.read<AppState>();
+    Navigator.of(context)
+        .push(MaterialPageRoute(
+          builder: (_) => ChangeNotifierProvider.value(value: app, child: const BillingScreen()),
+        ))
+        .then((_) => _load());
   }
 
   Future<void> _load() async {
@@ -70,14 +86,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
       children: [
         Row(
           children: [
-            CircleAvatar(
-              radius: 28,
-              backgroundColor: LGColors.surfaceAlt,
+            Container(
+              width: 56,
+              height: 56,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LGColors.accentGradient,
+                boxShadow: [BoxShadow(color: LGColors.cyan.withValues(alpha: .25), blurRadius: 16)],
+              ),
               child: Text(
                 _username?.isNotEmpty == true
                     ? _username!.characters.first.toUpperCase()
                     : 'A',
-                style: LGText.inter(size: 23, weight: FontWeight.w700),
+                style: LGText.inter(size: 24, weight: FontWeight.w800, color: Colors.white),
               ),
             ),
             const SizedBox(width: 14),
@@ -97,6 +119,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ],
               ),
             ),
+            const PageHelpButton('account'),
           ],
         ),
         const SizedBox(height: 30),
@@ -155,13 +178,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
               )
             else
               const Padding(padding: EdgeInsets.all(20), child: AppLoader()),
+            if (business != null && app.selectedWorkspace?.shows('team_access') == true) ...[
+              const SizedBox(height: 12),
+              _SettingsCard(
+                icon: Icons.lock_person_outlined,
+                title: 'Team access',
+                subtitle: 'Limit someone to their own locations or departments in ${business.name}',
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                  builder: (_) => TeamAccessScreen(
+                      businessId: business.id, locations: app.selectedWorkspace!.locations),
+                )),
+              ),
+            ],
           ],
         ),
-        _SettingsGroup(
-          icon: Icons.credit_card_rounded,
-          title: 'Billing',
-          subtitle: 'Your plan and subscription',
-          children: [_BillingCard(future: _billingFuture)],
+        FutureBuilder<BillingStatus>(
+          future: _billingFuture,
+          builder: (context, snap) => _SettingsLink(
+            icon: Icons.credit_card_rounded,
+            title: 'Billing',
+            subtitle: snap.hasData ? billingSummary(snap.data!) : 'Your plan and subscription',
+            onTap: _openBilling,
+          ),
         ),
         const SizedBox(height: 24),
         const _SectionHeader('Preferences'),
@@ -179,73 +217,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Text(
                   'Add a business from Home to configure visitor alerts.',
                 ),
-              ),
-          ],
-        ),
-        _SettingsGroup(
-          icon: Icons.groups_2_rounded,
-          title: 'AI team & business setup',
-          subtitle: business?.name ?? 'Choose a business to set up its AI team',
-          children: [
-            if (business != null) ...[
-              _SettingsCard(
-                icon: Icons.support_agent_rounded,
-                title: 'AI agents',
-                subtitle: 'Who answers for ${business.name}, what each may do, and how they are doing',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => AgentsScreen(businessId: business.id, businessName: business.name),
-                  ),
-                ),
-              ),
-              _SettingsCard(
-                icon: Icons.storefront_rounded,
-                title: 'Business setup',
-                subtitle: 'Type of business, profile, opening hours and location',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => BusinessSetupScreen(businessId: business.id, businessName: business.name),
-                  ),
-                ),
-              ),
-            ] else
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('Add a business from Home to set up its AI team.'),
-              ),
-          ],
-        ),
-        _SettingsGroup(
-          icon: Icons.memory_rounded,
-          title: 'AI providers',
-          subtitle: business?.name ?? 'Choose a business to manage its AI',
-          children: [
-            if (business != null)
-              _SettingsCard(
-                icon: Icons.tune_rounded,
-                title: 'AI services & usage',
-                subtitle: 'Which services answer for ${business.name}, and what they cost',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => AiSettingsScreen(businessId: business.id, businessName: business.name),
-                  ),
-                ),
-              ),
-            if (business != null)
-              _SettingsCard(
-                icon: Icons.auto_fix_high_rounded,
-                title: 'AI actions & approvals',
-                subtitle: 'What the receptionist may do for ${business.name}, and what waits for you',
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => AiActionsScreen(businessId: business.id, businessName: business.name),
-                  ),
-                ),
-              )
-            else
-              const Padding(
-                padding: EdgeInsets.all(16),
-                child: Text('Add a business from Home to manage its AI providers.'),
               ),
           ],
         ),
@@ -321,6 +292,27 @@ class _SettingsGroup extends StatelessWidget {
         style: LGText.inter(size: 11, color: LGColors.textMuted),
       ),
       children: children,
+    ),
+  );
+}
+
+/// A row in the Account list that opens its own page.
+class _SettingsLink extends StatelessWidget {
+  const _SettingsLink({required this.icon, required this.title, required this.subtitle, required this.onTap});
+  final IconData icon;
+  final String title, subtitle;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 2),
+    decoration: const BoxDecoration(border: Border(bottom: BorderSide(color: LGColors.border))),
+    child: ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
+      leading: Icon(icon, color: LGColors.textMuted, size: 23),
+      title: Text(title, style: LGText.inter(size: 15, weight: FontWeight.w600)),
+      subtitle: Text(subtitle, style: LGText.inter(size: 11, color: LGColors.textMuted)),
+      trailing: const Icon(Icons.chevron_right_rounded, color: LGColors.textMuted),
+      onTap: onTap,
     ),
   );
 }
@@ -889,425 +881,6 @@ void _showInviteDialog(
       ],
     ),
   );
-}
-
-class _BillingCard extends StatelessWidget {
-  final Future<BillingStatus>? future;
-  const _BillingCard({required this.future});
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: LGColors.surfaceAlt,
-      elevation: 4,
-      borderRadius: BorderRadius.circular(14),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: FutureBuilder<BillingStatus>(
-          future: future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Padding(
-                padding: EdgeInsets.symmetric(vertical: 8),
-                child: SizedBox(
-                  height: 18,
-                  width: 18,
-                  child: AppLoader(compact: true, color: LGColors.cyan),
-                ),
-              );
-            }
-            final billing = snapshot.data;
-            if (billing == null) {
-              return Text(
-                'Could not load billing status.',
-                style: LGText.inter(size: 13, color: LGColors.textMuted),
-              );
-            }
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(
-                      Icons.workspace_premium_rounded,
-                      color: LGColors.cyan,
-                      size: 18,
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      billing.planDisplay,
-                      style: LGText.inter(size: 14, weight: FontWeight.w700),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  billing.isTrial
-                      ? '${billing.trialDaysLeft} day${billing.trialDaysLeft == 1 ? '' : 's'} left on your free trial.'
-                      : billing.isActiveSubscription
-                      ? 'Your subscription is active.'
-                      : 'Pick a plan to launch your AI receptionist.',
-                  style: LGText.inter(size: 12, color: LGColors.textMuted),
-                ),
-                const SizedBox(height: 12),
-                for (final plan in billing.plans)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            '${plan.label} — ${plan.price}',
-                            style: LGText.inter(size: 13),
-                          ),
-                        ),
-                        if (billing.plan == plan.id &&
-                            billing.isActiveSubscription)
-                          Text(
-                            'CURRENT',
-                            style: LGText.inter(
-                              size: 11,
-                              weight: FontWeight.w700,
-                              color: LGColors.green,
-                            ),
-                          )
-                        else
-                          SizedBox(
-                            height: 30,
-                            child: GradientButton(
-                              label: 'SUBSCRIBE',
-                              height: 30,
-                              onPressed: () => showModalBottomSheet(
-                                context: context,
-                                isScrollControlled: true,
-                                useSafeArea: true,
-                                backgroundColor: LGColors.surface,
-                                shape: const RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.vertical(
-                                    top: Radius.circular(20),
-                                  ),
-                                ),
-                                builder: (_) => _CheckoutSheet(
-                                  plan: plan,
-                                  initialLocationCount: billing.locationCount,
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                if (billing.isActiveSubscription) ...[
-                  const SizedBox(height: 4),
-                  if (billing.cancelAtPeriodEnd)
-                    _BillingActionRow(
-                      label: billing.currentPeriodEnd != null
-                          ? 'Cancels on ${_formatDate(billing.currentPeriodEnd!)}'
-                          : 'Scheduled to cancel',
-                      actionLabel: 'Resume subscription',
-                      color: LGColors.green,
-                      onPressed: () async {
-                        try {
-                          await DashboardApi.instance.resumeSubscription();
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                content: Text('Your subscription will continue.'),
-                              ),
-                            );
-                          }
-                        } on ApiException catch (e) {
-                          if (context.mounted) {
-                            ScaffoldMessenger.of(
-                              context,
-                            ).showSnackBar(SnackBar(content: Text(e.message)));
-                          }
-                        }
-                      },
-                    )
-                  else
-                    _BillingActionRow(
-                      label: billing.currentPeriodEnd != null
-                          ? 'Renews ${_formatDate(billing.currentPeriodEnd!)}'
-                          : 'Active subscription',
-                      actionLabel: 'Cancel subscription',
-                      color: LGColors.danger,
-                      onPressed: () => _confirmCancel(context),
-                    ),
-                ],
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  void _confirmCancel(BuildContext context) {
-    showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: LGColors.surface,
-        title: const Text('Cancel subscription?'),
-        content: const Text(
-          "You'll keep access until the end of your current billing period, "
-          "then your plan won't renew.",
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('Keep subscription'),
-          ),
-          TextButton(
-            onPressed: () async {
-              Navigator.pop(dialogContext);
-              try {
-                await DashboardApi.instance.cancelSubscription();
-                if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(
-                      content: Text(
-                        "Your subscription will end at the period's close.",
-                      ),
-                    ),
-                  );
-                }
-              } on ApiException catch (e) {
-                if (context.mounted) {
-                  ScaffoldMessenger.of(
-                    context,
-                  ).showSnackBar(SnackBar(content: Text(e.message)));
-                }
-              }
-            },
-            child: Text(
-              'Cancel subscription',
-              style: TextStyle(color: LGColors.danger),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-String _formatDate(DateTime d) {
-  const months = [
-    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-  ];
-  return '${months[d.month - 1]} ${d.day}, ${d.year}';
-}
-
-class _BillingActionRow extends StatelessWidget {
-  final String label;
-  final String actionLabel;
-  final Color color;
-  final VoidCallback onPressed;
-  const _BillingActionRow({
-    required this.label,
-    required this.actionLabel,
-    required this.color,
-    required this.onPressed,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              label,
-              style: LGText.inter(size: 12, color: LGColors.textMuted),
-            ),
-          ),
-          TextButton(
-            onPressed: onPressed,
-            child: Text(
-              actionLabel,
-              style: LGText.inter(size: 12, weight: FontWeight.w700, color: color),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Mirrors receptionist.html's checkout modal: a location-count stepper
-/// with a live re-quoted price (the backend, never the client, decides
-/// what gets charged), a feature summary for that tier, and a ToS
-/// checkbox that must be ticked before Subscribe is enabled.
-class _CheckoutSheet extends StatefulWidget {
-  final BillingPlan plan;
-  final int initialLocationCount;
-  const _CheckoutSheet({required this.plan, required this.initialLocationCount});
-
-  @override
-  State<_CheckoutSheet> createState() => _CheckoutSheetState();
-}
-
-class _CheckoutSheetState extends State<_CheckoutSheet> {
-  late int _locationCount = widget.initialLocationCount.clamp(1, 999);
-  Future<BillingQuote>? _quoteFuture;
-  bool _agreed = false;
-  bool _starting = false;
-  String? _error;
-
-  @override
-  void initState() {
-    super.initState();
-    _loadQuote();
-  }
-
-  void _loadQuote() {
-    _quoteFuture = DashboardApi.instance.billingQuote(_locationCount);
-  }
-
-  void _changeCount(int delta) {
-    setState(() {
-      _locationCount = (_locationCount + delta).clamp(1, 999);
-      _loadQuote();
-    });
-  }
-
-  Future<void> _subscribe() async {
-    if (!_agreed) return;
-    setState(() {
-      _starting = true;
-      _error = null;
-    });
-    try {
-      final url = await DashboardApi.instance.createCheckout(
-        widget.plan.id,
-        locationCount: _locationCount,
-        termsAccepted: true,
-      );
-      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-      if (mounted) Navigator.of(context).pop();
-    } on ApiException catch (e) {
-      setState(() => _error = e.message);
-    } catch (_) {
-      setState(() => _error = 'Could not start checkout.');
-    } finally {
-      if (mounted) setState(() => _starting = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 24,
-        right: 24,
-        top: 24,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(widget.plan.label, style: LGText.orbitron(size: 18)),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Text(
-                'Locations',
-                style: LGText.inter(size: 13, weight: FontWeight.w600),
-              ),
-              const Spacer(),
-              IconButton(
-                onPressed: () => _changeCount(-1),
-                icon: const Icon(Icons.remove_circle_outline_rounded),
-              ),
-              Text('$_locationCount', style: LGText.orbitron(size: 16)),
-              IconButton(
-                onPressed: () => _changeCount(1),
-                icon: const Icon(Icons.add_circle_outline_rounded),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          FutureBuilder<BillingQuote>(
-            future: _quoteFuture,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState != ConnectionState.done) {
-                return const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Center(
-                    child: AppLoader(compact: true, color: LGColors.cyan),
-                  ),
-                );
-              }
-              final quote = snapshot.data;
-              if (quote == null || quote.contactSalesRequired) {
-                return Text(
-                  'That many locations needs a custom plan - contact sales.',
-                  style: LGText.inter(size: 13, color: LGColors.textMuted),
-                );
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    '${quote.priceDisplay}/month',
-                    style: LGText.orbitron(size: 24, color: LGColors.cyan),
-                  ),
-                  Text(
-                    'Billed monthly, renews automatically until cancelled.',
-                    style: LGText.inter(size: 11.5, color: LGColors.textMuted),
-                  ),
-                  if (quote.aiConversationsMax != null) ...[
-                    const SizedBox(height: 10),
-                    Text(
-                      'Up to ${quote.aiConversationsMax} AI conversations/month · '
-                      '${quote.teamSeatsMax ?? '—'} team seats',
-                      style: LGText.inter(size: 12, color: LGColors.textMuted),
-                    ),
-                  ],
-                ],
-              );
-            },
-          ),
-          const SizedBox(height: 18),
-          InkWell(
-            onTap: () => setState(() => _agreed = !_agreed),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Checkbox(
-                  value: _agreed,
-                  onChanged: (v) => setState(() => _agreed = v ?? false),
-                ),
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.only(top: 12),
-                    child: Text(
-                      'I agree to the Terms of Service and acknowledge the '
-                      'Privacy Policy.',
-                      style: LGText.inter(size: 12.5),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (_error != null) ...[
-            const SizedBox(height: 8),
-            Text(_error!, style: LGText.inter(size: 12, color: LGColors.danger)),
-          ],
-          const SizedBox(height: 10),
-          GradientButton(
-            label: 'SUBSCRIBE',
-            loading: _starting,
-            onPressed: _agreed ? _subscribe : null,
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 class _ChangePasswordSheet extends StatefulWidget {

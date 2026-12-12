@@ -68,6 +68,7 @@ The costs are rough planning estimates and were not checked against current pric
 | — | HIGH | DNS control of the production domain | TLS, HSTS, OAuth origins, Apple domain verification, email sending domain |
 | — | MEDIUM | Play Console and App Store Connect accounts | Mobile releases |
 | — | MEDIUM | Stripe account activation (business verification) | Live mode |
+| — | MEDIUM | Stripe Customer Portal settings saved once in the Dashboard (test and live) | The "Payment details" button |
 
 ## 5. Business decisions
 
@@ -76,7 +77,7 @@ The costs are rough planning estimates and were not checked against current pric
 | Hosting and storage | A single VM with a shared disk (no code change, cannot scale out) **or** Fly.io / multi-machine with object storage (§1, STO-01) |
 | HSTS scope | Is every subdomain HTTPS-only (`SECURE_HSTS_INCLUDE_SUBDOMAINS`)? Submit to the preload list (`SECURE_HSTS_PRELOAD`, hard to undo)? Both default to off |
 | File uploads in the pilot | Run malware scanning, or switch customer uploads off (SEC-06) |
-| Billing | Currency (the code default is AUD), tax handling (Stripe Tax is off), prices (fixed in `accounts/pricing.py`) |
+| Billing | Prices are set: Starter A$49, Growth A$149, Scale A$349 a month, A$20 per extra location, yearly = 10 months (`accounts/pricing.py`). Still open: GST. Register for GST (required at A$75k turnover) and decide whether prices are shown ex or inc GST (`pricing.TAX_INCLUSIVE`, or Stripe Tax). The next market's currency and prices come after that |
 | Pilot scope | Which businesses, which channels (website chat is the only live-tested one), and what they are told is not built: online payment, delivery, workflow automation, industries other than General and Restaurant |
 | Support | A named person for support email and an incident procedure |
 | Data retention | How long conversations, attachments and logs are kept |

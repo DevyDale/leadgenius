@@ -86,7 +86,7 @@ void main() {
 
     test('send() appends a user message and a reply, in order', () async {
       // AI unavailable: the scripted answer is used.
-      final controller = DaleController(ask: (_, _, _) async => null);
+      final controller = DaleController(ask: (_, _, _, _) async => null, store: _MemoryStore());
       controller.visitScreen('knowledge');
       final before = controller.messages.length;
       await controller.send('how long does learning take?');
@@ -99,7 +99,8 @@ void main() {
 
     test('send() ignores a blank message', () async {
       final controller = DaleController(
-        ask: (_, _, _) async => fail('no AI call'),
+        ask: (_, _, _, _) async => fail('no AI call'),
+        store: _MemoryStore(),
       );
       controller.visitScreen('overview');
       final before = controller.messages.length;
@@ -113,11 +114,17 @@ void main() {
         String? askedScreen;
         List<DaleMessage>? askedHistory;
         final controller = DaleController(
-          ask: (message, screen, history) async {
+          ask: (message, screen, history, thread) async {
             askedScreen = screen;
             askedHistory = history;
-            return 'Open Install and paste your website address.';
+            return const DaleReply(
+              text: 'Open Install and paste your website address.',
+              links: [DaleLink('install', 'Website chat')],
+              lookups: ['get_business_summary'],
+              threadId: 7,
+            );
           },
+          store: _MemoryStore(),
         );
         controller.visitScreen('workspace');
         final sending = controller.send('how do I add the chat to my site?');
@@ -130,23 +137,99 @@ void main() {
         );
         expect(askedScreen, 'workspace');
         expect(askedHistory!.length, 1); // the welcome, not the new question
+        expect(controller.messages.last.links.single.page, 'install');
+        expect(daleLookupText(controller.messages.last.lookups), 'your business summary');
+        expect(controller.threadId, 7);
       },
     );
 
-    test(
-      'quick replies answer instantly from the script without the AI',
-      () async {
-        final controller = DaleController(
-          ask: (_, _, _) async => fail('no AI call'),
-        );
-        controller.visitScreen('knowledge');
-        final quick = controller.quickReplies.first;
-        await controller.send(quick);
-        expect(
-          controller.messages.last.text,
-          DaleGuide.replyFor(quick, 'knowledge'),
-        );
-      },
-    );
+    test('the chat continues on the server and survives a deleted thread', () async {
+      final threads = <int?>[];
+      var gone = true;
+      final store = _MemoryStore();
+      final controller = DaleController(
+        ask: (message, screen, history, thread) async {
+          threads.add(thread);
+          if (thread == 3 && gone) {
+            gone = false;
+            throw DaleThreadGone();
+          }
+          return DaleReply(text: 'ok', threadId: thread ?? 4);
+        },
+        store: store,
+      );
+      controller.threadId = 3;
+      await controller.send('hello again');
+      expect(threads, [3, null]); // deleted elsewhere: a new chat starts
+      expect(controller.threadId, 4);
+      expect(store.remembered, 4);
+      await controller.send('and more');
+      expect(threads.last, 4);
+    });
+
+    test('opening Dale picks up the last chat, and new chat starts fresh', () async {
+      final store = _MemoryStore()
+        ..remembered = 9
+        ..saved = {
+          9: const [
+            DaleMessage(fromUser: true, text: 'Which leads need me?'),
+            DaleMessage(fromUser: false, text: ''),
+          ],
+        };
+      final controller = DaleController(ask: (_, _, _, _) async => null, store: store);
+      controller.visitScreen('overview');
+      await controller.restoreLastChat();
+      expect(controller.threadId, 9);
+      expect(controller.messages.map((m) => m.text), ['Which leads need me?', '']);
+      controller.newChat();
+      expect(controller.threadId, isNull);
+      expect(store.remembered, isNull);
+      expect(controller.messages.single.fromUser, isFalse);
+    });
+
+    test('history lists, opens and deletes chats', () async {
+      final store = _MemoryStore()
+        ..saved = {
+          1: const [DaleMessage(fromUser: true, text: 'first')],
+          2: const [DaleMessage(fromUser: true, text: 'second')],
+        };
+      final controller = DaleController(ask: (_, _, _, _) async => null, store: store);
+      await controller.loadThreads();
+      expect(controller.threads!.map((t) => t.id), [1, 2]);
+      expect(await controller.openThread(2), isTrue);
+      expect(controller.messages.single.text, 'second');
+      await controller.deleteThread(2);
+      expect(controller.threads!.map((t) => t.id), [1]);
+      expect(controller.threadId, isNull); // the open chat was deleted
+      await controller.deleteAll();
+      expect(controller.threads, isEmpty);
+      expect(store.saved, isEmpty);
+    });
   });
+}
+
+
+class _MemoryStore extends DaleHistoryStore {
+  int? remembered;
+  Map<int, List<DaleMessage>> saved = {};
+
+  @override
+  Future<int?> lastThread() async => remembered;
+
+  @override
+  Future<void> rememberThread(int? id) async => remembered = id;
+
+  @override
+  Future<List<DaleThreadSummary>?> threads() async => [
+    for (final e in saved.entries) DaleThreadSummary(id: e.key, title: e.value.first.text),
+  ];
+
+  @override
+  Future<List<DaleMessage>?> messages(int id) async => saved[id];
+
+  @override
+  Future<bool> delete([int? id]) async {
+    id == null ? saved.clear() : saved.remove(id);
+    return true;
+  }
 }

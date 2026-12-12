@@ -15,12 +15,51 @@ from . import installations
 from .models import Business, WebsiteConnection
 
 
+def _learn_new_website(business, user):
+    """Connecting a website also starts learning it, the first time only (a
+    business that already knows things keeps its knowledge until the owner
+    refreshes it). When learning finishes the assistant goes live on its own
+    (knowledge.indexing.refresh_business_status). Returns True when queued."""
+    from . import tasks
+    from .knowledge import indexing as knowledge_indexing
+    from .models import KnowledgeIngestionJob
+
+    business.refresh_from_db()
+    if not business.website_url or business.crawl_in_progress or business.knowledge_chunks.exists():
+        return False
+    business.crawl_started_at = timezone.now()
+    business.crawl_finished_at = None
+    business.crawl_error = ''
+    business.save(update_fields=['crawl_started_at', 'crawl_finished_at', 'crawl_error'])
+    job = KnowledgeIngestionJob.objects.create(business=business, kind='CRAWL', requested_by=user)
+    Business.objects.filter(pk=business.pk).update(knowledge_status='PENDING')
+    business_id = business.pk
+
+    def queue():
+        # After commit, so the worker always finds the job it is given.
+        if not tasks.enqueue(tasks.run_crawl, business_id):
+            KnowledgeIngestionJob.objects.filter(pk=job.pk).update(
+                status='FAILED', error='Could not be queued.', finished_at=timezone.now())
+            Business.objects.filter(pk=business_id).update(crawl_started_at=None)
+            knowledge_indexing.refresh_business_status(business_id)
+
+    transaction.on_commit(queue)
+    return True
+
+
 class ConnectionThrottle(SimpleRateThrottle):
     scope = 'website_connections'
     rate = '120/min'
 
     def get_cache_key(self, request, view):
         return self.cache_format % {'scope': self.scope, 'ident': self.get_ident(request)}
+
+
+class _InviteSerializer(serializers.Serializer):
+    email = serializers.EmailField(max_length=254)
+    name = serializers.CharField(max_length=120, required=False, allow_blank=True)
+    note = serializers.CharField(max_length=500, required=False, allow_blank=True)
+    platform = serializers.CharField(max_length=20, required=False, allow_blank=True)
 
 
 class InstallationActions:
@@ -53,11 +92,102 @@ class InstallationActions:
                 business, site_url, color, request.build_absolute_uri('/api/receptionist/oauth/webflow/callback/'))
         except requests.RequestException:
             return Response({'error': 'We could not inspect this website. Check that it is public and the address is correct.'}, status=400)
+        learning = _learn_new_website(business, request.user)
         return Response({
+            'learning': learning,
             'connection_id': str(connection.public_id) if connection else None,
             'status': connection.status if connection else 'NOT_CONNECTED',
             'next_action': next_action,
         })
+
+    @action(detail=True, methods=['post'], url_path='check-website-chat', throttle_classes=[ConnectionThrottle])
+    def check_website_chat(self, request, pk=None):
+        """'Is the chat on my website?' for any kind of site: opens the
+        business's website (public addresses only, see safe_fetch) and looks
+        for this business's chat code. A site that adds the code through a
+        tag manager won't show it in its HTML, so 'not found' is phrased as
+        'not seen yet', never as a failure of the site. The widget also
+        reports itself and an hourly watcher checks too (install_watch), so
+        the owner never has to press this."""
+        from . import install_watch
+        business = self.get_object()
+        connection = WebsiteConnection.objects.filter(business=business).first()
+        if connection and connection.state == 'CONNECTED':
+            install_watch.mark_seen(business, connection.site_url)
+            return Response({'found': True, 'site_url': connection.site_url, 'via': 'connection'})
+        # Always a fresh look (code can be removed again). When the homepage
+        # doesn't show it but the widget itself reported in (a tag manager,
+        # or only some pages), last_seen_at says so.
+        result = install_watch.check(business)
+        business.refresh_from_db(fields=['chat_last_seen_at'])
+        return Response({**result, 'site_url': business.website_url, 'last_seen_at': business.chat_last_seen_at})
+
+    @action(detail=True, methods=['post'], url_path='widget-seen', permission_classes=[permissions.AllowAny],
+            authentication_classes=[], throttle_classes=[ConnectionThrottle])
+    def widget_seen(self, request, pk=None):
+        """The widget saying "I just loaded on <Origin>" for a pasted-code
+        install. Only the business's own website counts (Origin must be its
+        website_url's site); the answer is the same either way, so this
+        reveals nothing."""
+        from . import install_watch
+        business = Business.objects.filter(pk=pk).only('pk', 'name', 'tenant_id', 'website_url', 'chat_seen_at',
+                                                       'chat_last_seen_at').first()
+        origin = request.headers.get('Origin', '')
+        if business is not None and origin and install_watch.same_site(business, origin):
+            page = request.headers.get('Referer', '')
+            install_watch.mark_seen(business, page if install_watch.same_site(business, page) else origin)
+        response = Response(status=204)
+        response['Cache-Control'] = 'no-store'
+        return response
+
+    def _invite_row(self, request, invite):
+        from . import install_public
+        state = ('done' if invite.completed_at else 'opened' if invite.opened_at
+                 else 'sent' if invite.sent_at else 'not_sent')
+        return {'id': invite.pk, 'email': invite.email, 'name': invite.name, 'state': state,
+                'created_at': invite.created_at, 'opened_at': invite.opened_at,
+                'completed_at': invite.completed_at, 'expired': invite.expired,
+                'url': f'{install_public.base_url(request)}/install/{invite.token}/'}
+
+    @action(detail=True, methods=['get', 'post'], url_path='install-invites')
+    def install_invites(self, request, pk=None):
+        """Hand the website install to the person who runs the website: they
+        get an email with a private page of steps for their platform (see
+        install_public). The owner can also copy the link and send it on
+        WhatsApp. Owner or admin only."""
+        from datetime import timedelta
+        from . import tasks
+        from .installations import guides
+        from .models import InstallInvite
+        business = self.get_object()
+        if request.method == 'GET':
+            rows = InstallInvite.objects.filter(business=business)[:5]
+            return Response({'invites': [self._invite_row(request, r) for r in rows]})
+        self._require_owner(request, business)
+        if not business.website_url:
+            raise ValidationError({'website_url': 'Add your website address first.'})
+        data = _InviteSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        today = InstallInvite.objects.filter(business=business, created_at__gte=timezone.now() - timedelta(days=1))
+        if today.count() >= InstallInvite.PER_DAY:
+            return Response({'error': 'That is a lot of invites for one day. Try again tomorrow.'}, status=429)
+        platform = data.validated_data.get('platform') or ''
+        invite = InstallInvite.objects.create(
+            business=business, created_by=request.user, email=data.validated_data['email'],
+            name=data.validated_data.get('name', ''), note=data.validated_data.get('note', ''),
+            platform=platform if platform in guides.STEPS else 'unknown')
+        row = self._invite_row(request, invite)
+        transaction.on_commit(lambda: tasks.enqueue(tasks.send_install_invite, invite.pk, row['url']))
+        return Response(row, status=201)
+
+    @action(detail=True, methods=['delete'], url_path=r'install-invites/(?P<invite_id>\d+)')
+    def install_invite_cancel(self, request, pk=None, invite_id=None):
+        """Stop an invite's link working (sent to the wrong person, say)."""
+        from .models import InstallInvite
+        business = self.get_object()
+        self._require_owner(request, business)
+        get_object_or_404(InstallInvite, pk=invite_id, business=business).delete()
+        return Response(status=204)
 
     @action(detail=True, methods=['post'], url_path='wordpress-connect-start')
     @transaction.atomic

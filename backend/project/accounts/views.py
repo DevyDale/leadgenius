@@ -261,63 +261,77 @@ User = get_user_model()
 stripe.api_key = settings.STRIPE_SECRET_KEY
 
 
+def _billing_choice(data, tenant, default_plan=None):
+    """(plan_id, location_count, interval, error_response) for a quote,
+    checkout or plan change. The plan is the customer's choice; the location
+    count defaults to what the account already has and must fit the plan."""
+    from receptionist.platform import entitlements
+
+    plan_id = data.get("plan") or default_plan
+    interval = data.get("interval") or "month"
+    if pricing.plan_by_id(plan_id) is None:
+        return None, None, None, Response({"error": "Choose Starter, Growth or Scale."}, status=status.HTTP_400_BAD_REQUEST)
+    if interval not in pricing.INTERVALS:
+        return None, None, None, Response({"error": "Billing must be monthly or yearly."}, status=status.HTTP_400_BAD_REQUEST)
+    have = max(1, entitlements.billable_locations(tenant)) if tenant else 1
+    try:
+        count = int(data.get("location_count") or have)
+    except (TypeError, ValueError):
+        return None, None, None, Response({"error": "location_count must be a number."}, status=status.HTTP_400_BAD_REQUEST)
+    count = max(1, count, have)
+    plan = pricing.plan_by_id(plan_id)
+    if count > plan["max_locations"]:
+        bigger = pricing.smallest_plan_for_locations(count)
+        if bigger is None:
+            return None, None, None, Response({
+                "contact_sales_required": True,
+                "detail": "Managing more than 20 locations? Contact sales to set up your plan.",
+            }, status=status.HTTP_400_BAD_REQUEST)
+        places = f'{plan["max_locations"]} location{"" if plan["max_locations"] == 1 else "s"}'
+        return None, None, None, Response({
+            "error": f'{plan["label"]} covers {places} and this account has {count}. '
+                     f'Choose {bigger["label"]}, or make some locations inactive first.',
+            "upgrade_plan": bigger["id"],
+        }, status=status.HTTP_400_BAD_REQUEST)
+    return plan_id, count, interval, None
+
+
 class BillingQuoteView(APIView):
-    """
-    Live price preview for the "how many locations do you manage?" step of
-    checkout - a thin read-only wrapper around pricing.price_cents_for so
-    the formula itself stays server-side even though the preview
-    necessarily reveals the resulting price for whatever count is typed.
-    """
+    """Live price for a plan, location count and monthly/yearly choice."""
     permission_classes = [permissions.IsAuthenticated]
 
     def get(self, request):
-        try:
-            location_count = max(1, int(request.query_params.get("location_count", 1)))
-        except (TypeError, ValueError):
-            return Response({"error": "location_count must be a number."}, status=status.HTTP_400_BAD_REQUEST)
-
-        # The location count is authoritative here, not whichever plan card
-        # the frontend last had selected - typing a count that belongs to a
-        # different tier (e.g. growing past 7 while the Growth card is open)
-        # should quote that tier, not error out.
-        tier = pricing.tier_for_location_count(location_count)
-        if tier is None:
-            return Response({"contact_sales_required": True,
-                "detail": "Managing more than 20 locations? Contact sales to set up your plan."}, status=400)
-
-        price_cents = pricing.price_cents_for(tier["id"], location_count)
-        return Response({
-            "tier_id": tier["id"], "tier_label": tier["label"],
-            "location_count": location_count,
-            "price_cents": price_cents, "price_display": pricing.price_display(price_cents),
-            "ai_conversations_max": tier["ai_conversations_max"],
-            "team_seats_max": tier["team_seats_max"],
-        })
+        tenant = request.user.tenants.first()
+        params = request.query_params
+        # Older app builds send only location_count: quote the smallest plan that fits it.
+        default = None
+        if not params.get("plan"):
+            try:
+                fits = pricing.smallest_plan_for_locations(max(1, int(params.get("location_count", 1))))
+            except (TypeError, ValueError):
+                fits = None
+            default = fits["id"] if fits else "scale"
+        plan_id, count, interval, error = _billing_choice(params, tenant, default)
+        if error:
+            return error
+        return Response(pricing.quote(plan_id, count, interval))
 
 
 class CreateCheckoutSession(APIView):
     """
-    Creates a Stripe Checkout Session for a tenant's first subscription.
-    Price is computed from accounts.pricing for the given plan+location
-    count and passed to Stripe as an inline price_data line item (Stripe's
-    documented pattern for a computed recurring price) rather than a
-    pre-created fixed Price ID - that's what lets the pricing formula live
-    entirely in our own code instead of needing Stripe-dashboard tiered-
-    pricing configuration to be hand-tuned to match it.
+    Starts Stripe Checkout for an account's first subscription. The price is
+    an inline recurring price computed from accounts.pricing for the chosen
+    plan, location count and interval (accounts.billing.line_item).
     """
 
     def post(self, request):
-        plan = request.data.get("plan")
         tenant = request.user.tenants.first()
         if not tenant:
-            return Response({"error": "User is not linked to any Tenant."}, status=status.HTTP_403_FORBIDDEN)
+            return Response({"error": "Only the account owner can choose a plan."}, status=status.HTTP_403_FORBIDDEN)
 
-        location_count = request.data.get("location_count")
-        location_count = int(location_count) if location_count else max(1, tenant.businesses.count())
-
-        tier = pricing.tier_for_location_count(location_count)
-        if tier is None or tier["id"] != plan:
-            return Response({"error": "Invalid plan or location count."}, status=status.HTTP_400_BAD_REQUEST)
+        plan, location_count, interval, error = _billing_choice(request.data, tenant)
+        if error:
+            return error
 
         if not request.data.get("terms_accepted"):
             return Response({"error": "You must agree to the Terms of Service to subscribe."}, status=status.HTTP_400_BAD_REQUEST)
@@ -325,33 +339,23 @@ class CreateCheckoutSession(APIView):
         # One Stripe subscription per account. A second checkout would start a
         # second subscription that is billed while the webhook overwrites the
         # local record with it, orphaning the first (production readiness
-        # audit, BILL-01). Location changes re-price the existing subscription
-        # (accounts.billing.update_subscription_price).
+        # audit, BILL-01). Changes go through SubscriptionChangeView.
         existing = getattr(tenant, "subscription", None)
         if existing and existing.stripe_subscription_id and existing.status in ("active", "past_due"):
-            return Response({"error": "This account already has a subscription. Change locations from Billing, or "
+            return Response({"error": "This account already has a subscription. Change plan from Billing, or "
                                       "cancel the current subscription before starting a new one."},
                             status=status.HTTP_409_CONFLICT)
-
-        price_cents = pricing.price_cents_for(plan, location_count)
 
         try:
             session = stripe.checkout.Session.create(
                 payment_method_types=["card"],
                 mode="subscription",
-                line_items=[{
-                    "price_data": {
-                        "currency": settings.STRIPE_CURRENCY,
-                        "unit_amount": price_cents,
-                        "recurring": {"interval": "month"},
-                        "product_data": {"name": f"LeadGenius {tier['label']} ({location_count} locations)"},
-                    },
-                    "quantity": 1,
-                }],
+                line_items=[{"price_data": billing.line_item(plan, location_count, interval), "quantity": 1}],
                 success_url=request.build_absolute_uri("/receptionist.html?billing=success"),
                 cancel_url=request.build_absolute_uri("/receptionist.html?billing=cancelled"),
                 customer_email=request.user.email,
-                metadata={"tenant_id": str(tenant.id), "plan": plan, "location_count": str(location_count)},
+                metadata=billing.metadata(tenant.id, plan, location_count, interval),
+                subscription_data={"metadata": billing.metadata(tenant.id, plan, location_count, interval)},
             )
             # Same audit-trail pattern as registration's terms checkbox
             # (TermsAcceptance) - a second, more specific acceptance event
@@ -366,6 +370,71 @@ class CreateCheckoutSession(APIView):
             logger.exception("Stripe checkout session could not be created for tenant %s", tenant.id)
             return Response({"error": "Could not start checkout. Please try again, or contact support if this continues."},
                             status=status.HTTP_400_BAD_REQUEST)
+
+
+class SubscriptionChangeView(APIView):
+    """
+    Upgrade, downgrade, or switch monthly <-> yearly on the existing
+    subscription (owner only). Refused when the account would no longer fit
+    the plan: more locations or team seats than it allows. Stripe prorates.
+    """
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        from receptionist.platform import entitlements
+
+        tenant = request.user.tenants.first()
+        sub = getattr(tenant, "subscription", None) if tenant else None
+        if not sub or not sub.stripe_subscription_id or sub.status not in ("active", "past_due"):
+            return Response({"error": "There is no subscription to change. Choose a plan first."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        data = {"plan": request.data.get("plan") or sub.plan,
+                "interval": request.data.get("interval") or sub.billing_interval,
+                "location_count": request.data.get("location_count") or sub.location_count}
+        plan, location_count, interval, error = _billing_choice(data, tenant)
+        if error:
+            return error
+        location_count = min(location_count, pricing.max_locations_for(plan))
+        seats, cap = entitlements.seats_used(tenant), pricing.team_seats_max_for(plan)
+        if cap is not None and seats > cap:
+            return Response({"error": f"{pricing.plan_by_id(plan)['label']} includes {cap} team seats and this account "
+                                      f"uses {seats}. Remove teammates or pending invites first."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if (plan, location_count, interval) == (sub.plan, sub.location_count, sub.billing_interval):
+            return Response({"error": "That is already your plan."}, status=status.HTTP_400_BAD_REQUEST)
+        if not request.data.get("confirmed"):
+            # Show the new price before anything is charged.
+            return Response({"confirm_required": True, **pricing.quote(plan, location_count, interval)},
+                            status=status.HTTP_409_CONFLICT)
+        try:
+            billing.change_subscription(sub, plan, location_count, interval)
+        except Exception:
+            logger.exception("Stripe plan change failed for subscription %s", sub.pk)
+            return Response({"error": "Billing could not be updated just now. Please try again, or contact support."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        label = pricing.plan_by_id(plan)["label"]
+        return Response({"detail": f"You're now on {label}, billed {'yearly' if interval == 'year' else 'monthly'}. "
+                                   "Stripe adjusts your next invoice for the change.",
+                         **pricing.quote(plan, location_count, interval)})
+
+
+class BillingPortalView(APIView):
+    """Owner only: a link to Stripe's page for the card, invoices and receipts."""
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        tenant = request.user.tenants.first()
+        sub = getattr(tenant, "subscription", None) if tenant else None
+        if not sub or not sub.stripe_customer_id:
+            return Response({"error": "There are no payment details yet. Choose a plan first."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        try:
+            url = billing.portal_url(sub, request.build_absolute_uri("/receptionist.html?page=billing"))
+        except Exception:
+            logger.exception("Stripe billing portal could not be opened for subscription %s", sub.pk)
+            return Response({"error": "Could not open your payment details. Please try again, or contact support."},
+                            status=status.HTTP_400_BAD_REQUEST)
+        return Response({"url": url})
 
 
 class CancelSubscriptionView(APIView):
@@ -487,6 +556,7 @@ class StripeWebhook(APIView):
             tenant_id = int(obj["metadata"]["tenant_id"])
             plan = obj["metadata"].get("plan", "starter")
             location_count = int(obj["metadata"].get("location_count", 1))
+            interval = obj["metadata"].get("interval") if obj["metadata"].get("interval") in pricing.INTERVALS else "month"
             subscription = stripe.Subscription.retrieve(obj["subscription"])
             period_end = _subscription_period_end(subscription)
 
@@ -497,6 +567,7 @@ class StripeWebhook(APIView):
                     defaults={
                         "plan": plan,
                         "location_count": location_count,
+                        "billing_interval": interval,
                         "status": "active",
                         "cancel_at_period_end": bool(subscription.get("cancel_at_period_end")),
                         "stripe_customer_id": obj.get("customer") or "",
@@ -517,7 +588,20 @@ class StripeWebhook(APIView):
                 sub.current_period_end = datetime.fromtimestamp(period_end, tz=dt_timezone.utc) if period_end else sub.current_period_end
                 sub.cancel_at_period_end = bool(obj.get("cancel_at_period_end"))
                 sub.last_stripe_event_at = event_created_at
-                sub.save(update_fields=["status", "current_period_end", "cancel_at_period_end", "last_stripe_event_at"])
+                fields = ["status", "current_period_end", "cancel_at_period_end", "last_stripe_event_at"]
+                # A plan change made here (or in the Stripe dashboard with the
+                # same metadata) is mirrored from what Stripe reports.
+                meta = obj.get("metadata") or {}
+                if pricing.plan_by_id(meta.get("plan")):
+                    sub.plan = meta["plan"]
+                    fields.append("plan")
+                if meta.get("interval") in pricing.INTERVALS:
+                    sub.billing_interval = meta["interval"]
+                    fields.append("billing_interval")
+                if str(meta.get("location_count", "")).isdigit():
+                    sub.location_count = max(1, int(meta["location_count"]))
+                    fields.append("location_count")
+                sub.save(update_fields=fields)
 
         elif event_type == "customer.subscription.deleted":
             sub = Subscription.objects.filter(stripe_subscription_id=obj["id"]).first()
@@ -565,6 +649,11 @@ class BillingStatusView(APIView):
             "is_active_subscription": bool(sub and sub.is_active),
             "cancel_at_period_end": bool(sub and sub.cancel_at_period_end),
             "location_count": sub.location_count if sub else None,
+            "billing_interval": sub.billing_interval if sub else None,
+            "has_payment_details": bool(sub and sub.stripe_customer_id),
+            "currency": pricing.currency(),
+            "yearly_months_charged": pricing.YEARLY_MONTHS_CHARGED,
+            "trial_max_seats": pricing.TRIAL_MAX_SEATS,
             "current_period_end": sub.current_period_end if sub else None,
             "is_trial": tenant.is_on_trial,
             "trial_expired": bool(tenant.trial_ends_at and not tenant.is_on_trial and not sub),

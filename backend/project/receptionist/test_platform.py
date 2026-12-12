@@ -44,7 +44,8 @@ class PlatformTestCase(ToolTestCase):
         return f'/api/receptionist/businesses/{(business or self.business).pk}/{path}'
 
     def subscribe(self, plan='starter', location_count=1):
-        Subscription.objects.create(tenant=self.tenant, plan=plan, status='active', location_count=location_count)
+        Subscription.objects.update_or_create(tenant=self.tenant, defaults={
+            'plan': plan, 'status': 'active', 'location_count': location_count})
         self.tenant.refresh_from_db()
         self.business = Business.objects.get(pk=self.business.pk)
 
@@ -107,21 +108,54 @@ class EntitlementTests(PlatformTestCase):
         self.assertEqual(entitlements.plan_state(self.business.tenant), 'trial')
         self.subscribe('growth')
         self.assertEqual(entitlements.plan_state(self.business.tenant), 'growth')
+        # A failed card keeps the plan while Stripe retries...
         Subscription.objects.filter(tenant=self.tenant).update(status='past_due')
+        self.assertEqual(entitlements.plan_state(self.fresh().tenant), 'growth')
+        # ...a cancelled subscription does not.
+        Subscription.objects.filter(tenant=self.tenant).update(status='cancelled')
         self.assertEqual(entitlements.plan_state(self.fresh().tenant), 'inactive')
 
-    def test_matrix_reproduces_access_before_milestone_6(self):
-        """Owner decision B: every plan keeps every feature that existed before."""
-        before_m6 = {'knowledge_centre', 'inbox', 'lead_management', 'ai_receptionist', 'reports', 'team_management',
-                     'ai_actions', 'ai_sales_agent', 'ai_support_agent', 'ai_follow_up_agent',
-                     'ai_business_assistant', 'appointment_requests', 'outbound_prospecting'}
+    def test_plans_are_tiered_by_features(self):
+        """Owner decision, December 2026: each plan adds features over the one before."""
         matrix = entitlements.plan_capabilities()
-        for plan in ('trial', 'starter', 'growth', 'scale', 'enterprise', 'expired', 'inactive'):
-            self.assertLessEqual(before_m6, matrix[plan], plan)
-        self.assertNotIn('department_management', matrix['growth'])
-        self.assertIn('department_management', matrix['scale'])
-        self.assertNotIn('multiple_locations', matrix['trial'])
-        self.assertIn('multiple_locations', matrix['starter'])
+        essentials = {'knowledge_centre', 'inbox', 'lead_management', 'ai_receptionist', 'reports', 'team_management',
+                      'ai_actions', 'appointment_requests', 'customer_management', 'customer_experience'}
+        growth_only = {'ai_sales_agent', 'ai_support_agent', 'ai_follow_up_agent', 'ai_business_assistant',
+                       'communication_integrations', 'deal_management', 'follow_ups', 'sales_reports',
+                       'multiple_locations'}
+        scale_only = {'department_management', 'member_access_control', 'multiple_pipelines', 'outbound_prospecting'}
+        self.assertLessEqual(essentials, matrix['starter'])
+        self.assertFalse(matrix['starter'] & (growth_only | scale_only))
+        self.assertLessEqual(matrix['starter'] | growth_only, matrix['growth'])
+        self.assertFalse(matrix['growth'] & scale_only)
+        self.assertLessEqual(matrix['growth'] | scale_only, matrix['scale'])
+        self.assertEqual(matrix['scale'], matrix['enterprise'])
+        self.assertLess(matrix['starter'], matrix['growth'])
+        self.assertLess(matrix['growth'], matrix['scale'])
+        # The trial shows the full AI team at one location; an ended trial keeps Starter.
+        self.assertEqual(matrix['trial'], matrix['growth'] - {'multiple_locations'})
+        self.assertEqual(matrix['expired'], matrix['starter'])
+        self.assertEqual(matrix['inactive'], matrix['starter'])
+
+    def test_pricing_cards_list_only_what_the_plan_grants(self):
+        from accounts import pricing
+        matrix = entitlements.plan_capabilities()
+        names = {c.name: c.id for c in capabilities.all_capabilities()}
+        seen = set()
+        for card in pricing.catalog_payload()[:3]:
+            granted = {names[f] for f in card['features'] if f in names}
+            self.assertLessEqual(granted, matrix[card['id']], card['id'])
+            self.assertFalse(granted & seen, f"{card['id']} repeats a feature of a cheaper plan")
+            seen |= granted
+
+    def test_downgraded_account_keeps_records_but_not_growth_features(self):
+        self.subscribe('starter')
+        decision = entitlements.evaluate(self.business, 'deal_management')
+        self.assertEqual(decision.reason, 'not_in_plan')
+        self.assertEqual(decision.upgrade['plans'], ['growth', 'scale', 'enterprise'])
+        response = self.api(self.owner).get(self.url('deals/'))
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.json()['code'], 'capability_unavailable')
 
     def test_industry_capabilities_need_the_industry(self):
         decision = entitlements.evaluate(self.business, 'restaurant_reservations')
@@ -219,10 +253,25 @@ class LimitTests(PlatformTestCase):
         self.assertIn(f'covers {pricing.TRIAL_MAX_LOCATIONS} business', response.json()['detail'])
 
     def test_paid_business_add_needs_price_confirmation(self):
-        self.subscribe('starter', location_count=1)
+        self.subscribe('growth', location_count=1)
         response = self.api(self.owner).post('/api/receptionist/businesses/',
                                              {'name': 'Another', 'tenant_id': self.tenant.pk}, format='json')
         self.assertEqual(response.status_code, 409)
+
+    def test_starter_covers_one_location_and_names_the_upgrade(self):
+        self.subscribe('starter', location_count=1)
+        response = self.api(self.owner).post('/api/receptionist/businesses/',
+                                             {'name': 'Another', 'tenant_id': self.tenant.pk}, format='json')
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(str(response.json()['plan']), 'growth')
+        self.assertIn('Upgrade to Growth', str(response.json()['detail']))
+
+    def test_trial_and_unpaid_accounts_have_a_seat_cap(self):
+        self.trial()
+        for i in range(pricing.TRIAL_MAX_SEATS):
+            u = User.objects.create_user(username=f'trialseat{i}', password='x')
+            TenantMembership.objects.create(tenant=self.tenant, user=u, role='MEMBER')
+        self.assertIn('Choose a plan', entitlements.seat_limit_error(self.fresh().tenant))
 
     def test_seat_cap_message_unchanged(self):
         self.subscribe('starter')
@@ -269,7 +318,7 @@ class LocationTests(PlatformTestCase):
         self.assertEqual(response.json()['capability'], 'multiple_locations')
 
     def test_second_location_on_paid_plan_needs_price_confirmation(self):
-        self.subscribe('starter', location_count=1)
+        self.subscribe('growth', location_count=1)
         BusinessLocation.objects.create(business=self.business, name='Main', is_primary=True)
         response = self.api(self.owner).post(self.url('locations/'), {'name': 'Branch 2', 'city': 'Entebbe'},
                                              format='json')
@@ -320,7 +369,7 @@ class LocationTests(PlatformTestCase):
         self.assertTrue(BusinessLocation.objects.filter(pk=loc.pk).exists())
 
     def test_deactivated_branch_is_removed_from_knowledge(self):
-        self.subscribe('starter', location_count=2)
+        self.subscribe('growth', location_count=2)
         BusinessLocation.objects.create(business=self.business, name='Main', is_primary=True)
         with patch('accounts.billing.update_subscription_price'):
             response = self.api(self.owner).post(self.url('locations/'), {
@@ -600,6 +649,7 @@ class NavigationTests(PlatformTestCase):
 class DashboardTests(PlatformTestCase):
 
     def test_widgets_from_real_records(self):
+        self.subscribe('growth')
         lead = CapturedLead.objects.create(business=self.business, conversation=self.conversation, name='Ann')
         # Phase 2: a lead's follow-up date is a FollowUp record (docs/CRM.md).
         from .crm import followups
@@ -691,6 +741,7 @@ class OnboardingTests(PlatformTestCase):
         self.assertEqual(body['total'], 5)
 
     def test_answers_switch_features_on_through_existing_switches(self):
+        self.subscribe('growth')
         self.business.ai_actions_enabled = False
         self.business.save()
         response = self.api(self.owner).put(self.url('onboarding/'), {
@@ -763,6 +814,7 @@ class OnboardingDefaultsTests(PlatformTestCase):
 
     def test_saving_the_untouched_form_changes_nothing(self):
         """Before any answer the form shows what is on today, so saving it as-is is a no-op."""
+        self.subscribe('scale')
         client = self.api(self.owner)
         before = client.get(self.url('workspace/')).json()
         actives = {c['id']: c['active'] for c in before['capabilities']}

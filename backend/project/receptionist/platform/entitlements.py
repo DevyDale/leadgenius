@@ -7,12 +7,23 @@ require() (see platform/enforcement.py).
 The plan comes from the existing records only: accounts.Subscription (Stripe
 mirrors it) and Tenant.trial_ends_at. There is no second billing record.
 
-PLAN_CAPABILITIES reproduces the access every account had before Milestone 6
-(owner decision, docs/M6_ARCHITECTURE_AUDIT.md): nothing an existing
-customer uses is taken away. Only the capabilities new in Milestone 6 that
-are aimed at larger organisations (departments, member access control) are
-limited to Scale and Enterprise, and a trial covers one location. Changing
-what a plan includes is a pricing decision: edit this table, nowhere else.
+Plans are tiered by features (owner decision, December 2026, replacing the
+Milestone 6 rule that every paid plan had the same features):
+
+  Starter  the AI receptionist and the essentials around it
+  Growth   + the AI sales, support and follow-up agents, the business
+           assistant, channels beyond the website, the sales pipeline,
+           follow-ups, sales reports and more than one location
+  Scale    + departments, access by location/department, several
+           pipelines and outbound prospecting
+  Trial    Growth's features at one location, so a new owner sees the
+           full AI team before choosing
+  Ended trial / cancelled   Starter's features at one location
+
+A capability not named in GROWTH_ADDS or SCALE_ADDS is in every plan.
+Nothing is deleted on a downgrade: the records stay and come back on
+upgrading. Changing what a plan includes is a pricing decision: edit this
+table, nowhere else (the pricing cards are generated from it).
 
 The limits (locations, bots, AI conversations, team seats) moved here from
 receptionist/views.py and accounts/views.py unchanged - same numbers from
@@ -38,7 +49,13 @@ PLAN_LABELS = {
 }
 PLAN_ORDER = ('starter', 'growth', 'scale', 'enterprise')
 
-_ORGANISATION = {'department_management', 'member_access_control'}
+GROWTH_ADDS = frozenset({
+    'ai_sales_agent', 'ai_support_agent', 'ai_follow_up_agent', 'ai_business_assistant',
+    'communication_integrations', 'deal_management', 'follow_ups', 'sales_reports', 'multiple_locations',
+})
+SCALE_ADDS = frozenset({
+    'department_management', 'member_access_control', 'multiple_pipelines', 'outbound_prospecting',
+})
 
 
 def _offered():
@@ -47,25 +64,45 @@ def _offered():
 
 def plan_capabilities():
     offered = _offered()
-    base = offered - _ORGANISATION
+    starter = offered - GROWTH_ADDS - SCALE_ADDS
+    growth = offered - SCALE_ADDS
     return {
-        'trial': base - {'multiple_locations'},
-        'starter': base,
-        'growth': base,
+        'trial': growth - {'multiple_locations'},
+        'starter': starter,
+        'growth': growth,
         'scale': offered,
         'enterprise': offered,
-        # Before Milestone 6 an ended trial or an unpaid subscription kept every
-        # dashboard feature; only adding businesses was blocked (limits below).
-        'expired': base - {'multiple_locations'},
-        'inactive': base - {'multiple_locations'},
+        'expired': starter - {'multiple_locations'},
+        'inactive': starter - {'multiple_locations'},
     }
 
 
+def plan_feature_lines():
+    """{plan: [feature names that plan adds over the one before]} for the
+    pricing cards. Industry-only features (restaurant tools) get one line."""
+    matrix = plan_capabilities()
+    lines, before = {}, set()
+    for plan in ('starter', 'growth', 'scale'):
+        new = [c for c in capabilities.all_capabilities() if c.id in matrix[plan] - before and (not c.industries or 'general' in c.industries)]
+        # The AI first, then everything else in registry order.
+        new.sort(key=lambda c: 0 if c.category == 'ai' else 1)
+        names = [c.name for c in new]
+        if plan == 'starter':
+            names.append('Restaurant tools: menu, tables, reservations and orders')
+        lines[plan] = names
+        before = matrix[plan]
+    return lines
+
+
 def plan_state(tenant):
-    """trial | starter | growth | scale | enterprise | expired | inactive."""
+    """trial | starter | growth | scale | enterprise | expired | inactive.
+
+    past_due keeps the plan: Stripe is still retrying the card, so a paying
+    customer is not cut off mid-cycle (the conversation allowance below
+    already treated past_due this way)."""
     sub = getattr(tenant, 'subscription', None)
     if sub is not None:
-        if sub.status != 'active':
+        if sub.status not in ('active', 'past_due'):
             return 'inactive'
         return sub.plan if sub.plan in PLAN_LABELS else 'starter'
     return 'trial' if tenant.is_on_trial else 'expired'
@@ -76,7 +113,8 @@ def _upgrade_for(capability_id):
     if not plans:
         return None
     labels = [PLAN_LABELS[p] for p in plans]
-    return {'plans': plans, 'message': f'Included in the {" and ".join(labels)} plan{"s" if len(plans) > 1 else ""}.',
+    names = labels[0] if len(labels) == 1 else ', '.join(labels[:-1]) + ' and ' + labels[-1]
+    return {'plans': plans, 'message': f'Included in the {names} plan{"s" if len(plans) > 1 else ""}.',
             'contact_sales': plans[0] in ('scale', 'enterprise'), 'billing_page': 'billing'}
 
 
@@ -299,14 +337,25 @@ def enforce_location_allowance(tenant, new_count, confirmed):
     logger = logging.getLogger('receptionist.views')
     sub = getattr(tenant, 'subscription', None)
     if sub and sub.status == 'active':
-        tier = pricing.tier_for_location_count(new_count)
-        if tier is None:
+        tier = pricing.plan_by_id(sub.plan)
+        if tier is None:   # Enterprise: set up by hand, no self-serve location changes
+            raise ValidationError({'contact_sales_required': True,
+                                   'detail': 'Contact LeadGenius to add locations to your plan.'})
+        if new_count > tier['max_locations']:
+            bigger = pricing.smallest_plan_for_locations(new_count)
+            if bigger is None:
+                raise ValidationError({
+                    'contact_sales_required': True,
+                    'detail': f'Managing more than {tier["max_locations"]} locations? Contact sales to set up your plan.',
+                })
             raise ValidationError({
-                'contact_sales_required': True,
-                'detail': 'Managing more than 20 locations? Contact sales to set up your plan.',
+                'upgrade_required': True, 'plan': bigger['id'],
+                'detail': (f'Your {tier["label"]} plan covers {tier["max_locations"]} location'
+                           f'{"" if tier["max_locations"] == 1 else "s"}. Upgrade to {bigger["label"]} for up to '
+                           f'{bigger["max_locations"]}.'),
             })
         if new_count > sub.location_count and not confirmed:
-            raise pricing.LocationPriceChangeRequired(tier, new_count)
+            raise pricing.LocationPriceChangeRequired(tier, new_count, sub.billing_interval)
         # Milestone 6.1: Stripe is only ever asked to RAISE the billed count.
         # Below the billed count (e.g. after locations were made inactive) the
         # slot is already paid for, so nothing is charged and - crucially - no
@@ -392,14 +441,24 @@ def seats_used(tenant):
     return len(member_user_ids) + TenantInvite.objects.filter(tenant=tenant, status='PENDING').count()
 
 
-def seat_limit_error(tenant):
+def seat_cap(tenant):
+    """Team seats allowed (owner included), or None for no fixed cap."""
     sub = getattr(tenant, 'subscription', None)
-    if sub and sub.status == 'active':
-        seat_cap = pricing.team_seats_max_for(sub.plan)
-        if seat_cap is not None and seats_used(tenant) >= seat_cap:
-            return (f"Your {sub.get_plan_display()} plan includes up to {seat_cap} team seats, which you've reached. "
-                    "Upgrade your plan to invite more teammates.")
-    return None
+    if sub and sub.status in ('active', 'past_due'):
+        return pricing.team_seats_max_for(sub.plan)
+    return pricing.TRIAL_MAX_SEATS
+
+
+def seat_limit_error(tenant):
+    cap = seat_cap(tenant)
+    if cap is None or seats_used(tenant) < cap:
+        return None
+    sub = getattr(tenant, 'subscription', None)
+    if sub and sub.status in ('active', 'past_due'):
+        return (f"Your {sub.get_plan_display()} plan includes up to {cap} team seats, which you've reached. "
+                "Upgrade your plan to invite more teammates.")
+    return (f"Without a paid plan an account can have up to {cap} team seats, which you've reached. "
+            "Choose a plan to invite more teammates.")
 
 
 def limits_summary(business):
@@ -423,10 +482,11 @@ def limits_summary(business):
             'max': cap, 'period': '30 days'}
     return {
         'locations': {'used': billable_locations(tenant),
-                      'max': pricing.TRIAL_MAX_LOCATIONS if plan == 'trial' else (sub.location_count if active else None),
+                      'max': pricing.max_locations_for(sub.plan) if active else pricing.TRIAL_MAX_LOCATIONS,
+                      'paid_for': sub.location_count if active else None,
                       'billed': active},
         'bots_per_business': {'used': business.personas.count(),
                               'max': pricing.TRIAL_MAX_BOTS if plan == 'trial' else None},
         'ai_conversations': conversations,
-        'team_seats': {'used': seats_used(tenant), 'max': pricing.team_seats_max_for(sub.plan) if active else None},
+        'team_seats': {'used': seats_used(tenant), 'max': seat_cap(tenant)},
     }

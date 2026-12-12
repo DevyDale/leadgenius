@@ -186,24 +186,31 @@ void main() {
             host(const CustomerDetailScreen(businessId: 5, customerId: 7)),
           );
           await tester.pumpAndSettle();
+          expect(find.byKey(const Key('customer-hero')), findsOneWidget);
+          expect(find.text('AL'), findsOneWidget); // initials
+          expect(find.text('Email'), findsOneWidget); // quick action for the email on file
           expect(find.text('Inferred'), findsOneWidget);
-          expect(find.text('Not verified'), findsOneWidget);
           expect(find.textContaining('Allergic to nuts'), findsOneWidget);
-          expect(find.textContaining('Marketing: not given'), findsOneWidget);
+          expect(find.text('Marketing'), findsOneWidget);
+          expect(find.text('Not given'), findsOneWidget);
+          // Add forms stay closed until their + is tapped.
+          expect(find.text('What you know'), findsNothing);
           // A member (can_manage false) gets no merge/export/erase pointer.
           expect(
             find.textContaining('erasing it are on the website'),
             findsNothing,
           );
 
-          await tester.enterText(
-            find.widgetWithText(TextField, 'How did you verify it?'),
-            'Called the customer',
-          );
           await tester.tap(find.text('Verify'));
           await tester.pumpAndSettle();
+          await tester.enterText(
+            find.widgetWithText(TextField, 'How you checked it (e.g. called them)'),
+            'Called the customer',
+          );
+          await tester.tap(find.text('Mark verified'));
+          await tester.pumpAndSettle();
 
-          await tester.tap(find.text('Confirm'));
+          await tester.tap(find.byTooltip('Confirm'));
           await tester.pumpAndSettle();
           expect(find.text('Confirmed'), findsWidgets);
         },
@@ -242,6 +249,37 @@ void main() {
       expect(jsonDecode(sent[1].body), {'status': 'VERIFIED'});
     },
   );
+
+  testWidgets('the + on a panel opens its form; adding a phone posts it', (tester) async {
+    sized(tester, 400);
+    final sent = <http.Request>[];
+    await http.runWithClient(
+      () async {
+        await tester.pumpWidget(host(const CustomerDetailScreen(businessId: 5, customerId: 7)));
+        await tester.pumpAndSettle();
+        expect(find.text('Phone number'), findsNothing);
+        await tester.tap(find.byTooltip('Add email or phone'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Phone'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.widgetWithText(TextField, 'Phone number'), '0701 222 333');
+        await tester.tap(find.widgetWithText(FilledButton, 'Add').first);
+        await tester.pumpAndSettle();
+        expect(find.text('Phone number'), findsNothing); // closes after adding
+        expect(find.text('Contact added (not verified).'), findsOneWidget);
+      },
+      () => MockClient((req) async {
+        if (req.method != 'GET') {
+          sent.add(req);
+          return jsonResponse({'ok': true}, 201);
+        }
+        if (req.url.path.endsWith('/timeline/')) return jsonResponse({'items': []}, 200);
+        return jsonResponse(detail(), 200);
+      }),
+    );
+    expect(sent.single.url.path, '/api/receptionist/businesses/5/customers/7/contacts/');
+    expect(jsonDecode(sent.single.body), {'kind': 'PHONE', 'value': '0701 222 333'});
+  });
 
   testWidgets('a server refusal is shown, not hidden', (tester) async {
     sized(tester, 400);

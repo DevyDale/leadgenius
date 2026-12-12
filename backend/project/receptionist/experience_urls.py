@@ -1,9 +1,12 @@
 """/api/public/ - the customer page API (docs/CUSTOMER_EXPERIENCE.md §14)."""
 from django.urls import path
 
-from . import experience_views as v, restaurant_views as rv
+from . import experience_views as v, install_public as ip, restaurant_views as rv
 
 urlpatterns = [
+    # The install page emailed to a business's web person (install_public.py).
+    path('install/<str:token>/', ip.invite_detail),
+    path('install/<str:token>/check/', ip.invite_check),
     path('images/<int:image_id>/', v.public_image),
     path('b/<slug:slug>/', v.page),
     path('b/<slug:slug>/catalogue/', v.catalogue),

@@ -17,10 +17,10 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
-from accounts.models import Tenant, TenantMembership
+from accounts.models import Subscription, Tenant, TenantMembership
 from . import ai_client, chatbot
 from .models import (
-    AISettingsChange, Business, CapturedLead, ChatbotPersona, ChatConversation, LeadNote, PushSubscription,
+    AISettingsChange, Business, CapturedLead, ChatbotPersona, ChatConversation, ChatMessage, LeadNote, PushSubscription,
     ToolExecution, ToolSetting,
 )
 from .test_ai_intelligence import KEYS, ok
@@ -58,6 +58,14 @@ def payloads(session):
                    AI_DEFAULT_APPROVED_PROVIDERS=['groq', 'cerebras', 'sambanova', 'gemini'],
                    RECEPTIONIST_FAST_MODEL='openai/gpt-oss-20b', RECEPTIONIST_COMPLEX_MODEL='openai/gpt-oss-120b',
                    AI_MODEL_PRICING_JSON='', AI_EXTRA_MODELS_JSON='', **KEYS)
+def give_plan(tenant, plan='scale', **fields):
+    """A paid plan for a test tenant. Features are tiered by plan, so a test
+    of a Growth or Scale feature must say which plan the tenant is on."""
+    Subscription.objects.update_or_create(
+        tenant=tenant, defaults={'plan': plan, 'status': 'active', 'location_count': 1, **fields})
+    tenant.refresh_from_db()
+
+
 class ToolTestCase(TestCase):
     def setUp(self):
         cache.clear()
@@ -160,6 +168,7 @@ class RegistryTests(ToolTestCase):
 class EngineTests(ToolTestCase):
 
     def test_low_risk_tool_runs_and_is_recorded(self):
+        ChatMessage.objects.create(conversation=self.conversation, role='VISITOR', text='I am Ann, ann@example.com')
         outcome = engine.request(self.ai(), 'create_lead', {'name': 'Ann', 'email': 'ann@example.com'})
         e = outcome.execution
         self.assertEqual(e.status, 'COMPLETED')
@@ -168,6 +177,14 @@ class EngineTests(ToolTestCase):
         self.assertEqual((e.lead_id, e.tenant_id, e.business_id, e.actor, e.risk), (lead.pk, self.tenant.pk, self.business.pk, 'RECEPTIONIST', 'LOW'))
         self.assertIsNotNone(e.finished_at)
         self.assertEqual(outcome.for_model()['ok'], True)
+
+    def test_the_ai_cannot_save_contact_details_the_customer_never_gave(self):
+        ChatMessage.objects.create(conversation=self.conversation, role='VISITOR', text='I am Ann, call me on 0772 555 111')
+        outcome = engine.request(self.ai(), 'create_lead', {'name': 'Ann', 'email': 'hello@bakery.example',
+                                                            'phone': '+256 772 555111'})
+        lead = CapturedLead.objects.get(conversation=self.conversation)
+        self.assertEqual((lead.name, lead.email, lead.phone), ('Ann', '', '+256 772 555111'))
+        self.assertIn('Not saved: email', outcome.execution.result['summary'])
 
     def test_actions_are_off_by_default_and_then_nothing_runs(self):
         fresh = Business.objects.create(tenant=self.tenant, name='New shop')
@@ -508,7 +525,8 @@ class ChatbotIntegrationTests(ToolTestCase):
                                                  ok('HANDOFF')]
         result = chatbot.answer_question(self.business, self.persona, 'I am Ann, ann@example.com, can I book a visit?',
                                          conversation=self.conversation)
-        self.assertEqual((result['handoff'], result['reason']), (True, 'contact_info_received'))
+        self.assertEqual((result['handoff'], result['reason']), (False, 'contact_info_received'))
+        self.assertTrue(result['team_notified'])
         self.assertNotIn('leave your name', result['reply'])
 
     def test_falls_back_to_the_existing_reply_when_actions_fail(self, session, _kb):

@@ -9,7 +9,7 @@ import 'package:leadgenius_mobile/screens/agents_screen.dart';
 import 'package:leadgenius_mobile/services/dashboard_api.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'agents_test.dart' show host, perfJson, tall, teamJson;
+import 'agents_test.dart' show host, openTab, perfJson, tall, teamJson;
 
 // Captured from the real API (GET agents/observability/ and agents/activity/
 // on a development business), so the models are checked against what the
@@ -76,14 +76,23 @@ void main() {
     await http.runWithClient(() async {
       await tester.pumpWidget(host(const AgentsScreen(businessId: 5, businessName: 'Bistro')));
       await tester.pumpAndSettle();
+      await openTab(tester, 'Activity');
       expect(find.text('Agent activity'), findsOneWidget);
+      await tester.tap(find.text('Why an agent answered'));
+      await tester.pumpAndSettle();
       expect(find.text('to your team: money dispute'), findsOneWidget);
+      await tester.ensureVisible(find.text('AI usage and cost'));
+      await tester.tap(find.text('AI usage and cost'));
+      await tester.pumpAndSettle();
       expect(find.text('USD 0.0004'), findsOneWidget);
       expect(find.text('1 call(s) with no known price or usage'), findsOneWidget);
       expect(find.textContaining('not an invoice'), findsOneWidget);
       expect(find.textContaining('AI Sales Agent: wants to buy (80% sure)'), findsOneWidget);
       expect(find.text('record qualification · rules'), findsOneWidget);
       expect(find.text('returning customer'), findsOneWidget);
+      await openTab(tester, 'Team');
+      await tester.tap(find.text('Returning customers'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Off: treat every conversation as new'));
       await tester.pumpAndSettle();
     }, () => api(requests));
@@ -99,6 +108,7 @@ void main() {
     await http.runWithClient(() async {
       await tester.pumpWidget(host(const AgentsScreen(businessId: 5, businessName: 'Bistro')));
       await tester.pumpAndSettle();
+      await openTab(tester, 'Activity');
       await tester.tap(find.text('All agents'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('AI Sales Agent').last);
@@ -113,6 +123,7 @@ void main() {
     await http.runWithClient(() async {
       await tester.pumpWidget(host(const AgentsScreen(businessId: 5, businessName: 'Bistro')));
       await tester.pumpAndSettle();
+      await openTab(tester, 'Ask');
       await tester.enterText(find.widgetWithText(TextField, 'e.g. Which leads need attention today?'), 'Yesterday?');
       await tester.tap(find.byTooltip('Ask'));
       await tester.pumpAndSettle();
@@ -126,6 +137,8 @@ void main() {
     final requests = <http.Request>[];
     await http.runWithClient(() async {
       await tester.pumpWidget(host(const AgentsScreen(businessId: 5, businessName: 'Bistro')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Returning customers'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Off: treat every conversation as new'));
       await tester.pumpAndSettle();
@@ -146,6 +159,7 @@ void main() {
     await http.runWithClient(() async {
       await tester.pumpWidget(host(const AgentsScreen(businessId: 5, businessName: 'Bistro')));
       await tester.pumpAndSettle();
+      await openTab(tester, 'Activity');
       expect(tester.takeException(), isNull);
       expect(find.text('Turn by turn'), findsOneWidget);
     }, () => api([]));

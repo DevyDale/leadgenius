@@ -76,13 +76,30 @@ class FloatingNavigation extends StatelessWidget {
                                     child: SizedBox(
                                       height: 72,
                                       child: Padding(
-                                        padding: const EdgeInsets.only(top: 8),
-                                        child: Icon(
-                                          destinations[i].icon,
-                                          size: 26,
-                                          color: i == selectedIndex
-                                              ? LGColors.textPrimary
-                                              : LGColors.textMuted,
+                                        padding: const EdgeInsets.only(top: 10),
+                                        child: Column(
+                                          mainAxisAlignment: MainAxisAlignment.center,
+                                          children: [
+                                            Icon(
+                                              destinations[i].icon,
+                                              size: 23,
+                                              color: i == selectedIndex
+                                                  ? LGColors.textPrimary
+                                                  : LGColors.textMuted,
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              destinations[i].label,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.clip,
+                                              textScaler: TextScaler.noScaling,
+                                              style: LGText.inter(
+                                                size: 10,
+                                                weight: i == selectedIndex ? FontWeight.w700 : FontWeight.w500,
+                                                color: i == selectedIndex ? LGColors.cyan : LGColors.textMuted,
+                                              ),
+                                            ),
+                                          ],
                                         ),
                                       ),
                                     ),

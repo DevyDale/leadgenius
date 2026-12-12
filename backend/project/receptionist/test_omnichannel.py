@@ -31,7 +31,7 @@ from .models import (AgentHandover, AISettingsChange, BusinessLocation, Channel,
                      ChatMessage, CommunicationSettings, ContactVerification, ConversationEvent, ConversationNote,
                      ConversationRead, Customer, CustomerContact, MemberAccess, MessageAttachment, WebhookEvent)
 from .test_customers import CustomerTestCase
-from .test_tools import CONFIDENT_KB, payloads
+from .test_tools import CONFIDENT_KB, give_plan, payloads
 from .test_ai_intelligence import ok
 
 KEY = Fernet.generate_key().decode()
@@ -66,6 +66,8 @@ class ChannelTestCase(CustomerTestCase):
 
     def setUp(self):
         super().setUp()
+        give_plan(self.tenant)        # channels are a Growth feature
+        give_plan(self.other_tenant)
         security._fernet.cache_clear()
         self.addCleanup(security._fernet.cache_clear)
 

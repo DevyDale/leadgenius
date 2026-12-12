@@ -10,7 +10,7 @@ from django.db import IntegrityError, connection, transaction
 from django.test import TransactionTestCase, skipUnlessDBFeature
 from django.utils import timezone
 
-from accounts.models import TenantMembership
+from accounts.models import Subscription, TenantMembership
 
 from .crm import CrmError, alerts, deals, followups, pipelines, reports
 from .customers import identity, privacy
@@ -29,6 +29,7 @@ class CrmTestCase(CustomerTestCase):
 
     def setUp(self):
         super().setUp()
+        self.subscribe('scale')   # deals and follow-ups (Growth), several pipelines and departments (Scale)
         pipelines.ensure_defaults(self.business)
         self.pipeline = pipelines.default_pipeline(self.business)
         self.stages = {s.name: s for s in self.pipeline.stages.all()}
@@ -567,6 +568,7 @@ class CrmSecurityTests(CrmTestCase):
         for path in (f'deals/{deal.pk}/', f'follow-ups/{fu.pk}/', 'deals/', 'reports/sales/', 'crm/overview/'):
             self.assertIn(stranger.get(self.url(path)).status_code, (403, 404), path)
         # Their own business URL with our ids: not found.
+        Subscription.objects.create(tenant=self.other_tenant, plan='scale', status='active')
         pipelines.ensure_defaults(self.other_business)
         self.assertEqual(stranger.get(self.url(f'deals/{deal.pk}/', self.other_business)).status_code, 404)
         self.assertEqual(stranger.post(self.url(f'deals/{deal.pk}/move/', self.other_business), {'stage': 1},

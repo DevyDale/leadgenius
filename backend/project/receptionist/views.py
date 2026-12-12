@@ -74,16 +74,14 @@ def _enforce_connected_origin(request, business):
 
 
 def _own_customer_page(request, business, supplied_origin):
-    """Phase 5: the business's own LeadGenius-hosted customer page (same
-    origin as this server), published with chat switched on."""
+    """A page LeadGenius itself hosts for the business (same origin as this
+    server): its chat page (/chat/<id>-<name>/, install_public.py) or its
+    published customer page (Phase 5). Both are the business's own."""
     try:
         own = installations.origin(request.build_absolute_uri('/'))
-        if installations.origin(supplied_origin) != own:
-            return False
+        return installations.origin(supplied_origin) == own
     except ValidationError:
         return False
-    from .models import CustomerExperienceSettings
-    return CustomerExperienceSettings.objects.filter(business=business, published=True, chat_enabled=True).exists()
 
 
 from .installation_views import InstallationActions
@@ -198,7 +196,11 @@ class BusinessViewSet(RestaurantActions, ExperienceActions, CommunicationActions
         if not is_admin:
             raise PermissionDenied("Only the account owner or an admin can add a business.")
         self._enforce_location_allowance(tenant)
-        serializer.save(tenant=tenant)
+        business = serializer.save(tenant=tenant)
+        # Adding a business with its website starts learning it straight
+        # away; when that finishes the assistant goes live on its own.
+        from .installation_views import _learn_new_website
+        _learn_new_website(business, self.request.user)
 
     def _enforce_location_allowance(self, tenant):
         """
@@ -632,13 +634,18 @@ class BusinessViewSet(RestaurantActions, ExperienceActions, CommunicationActions
         a WordPress site via its theme footer / a header-footer plugin,
         since that's just HTML too.
         """
+        from . import install_public
+        from .installations import guides
         business = self.get_object()
         api_base = request.build_absolute_uri('/').rstrip('/')
-        snippet = (
-            f'<script src="{api_base}/static/js/leadgenius-widget.js" '
-            f'data-business-id="{business.id}" data-api-base="{api_base}" async></script>'
-        )
-        return Response({"snippet": snippet, "api_base": api_base})
+        platform = request.query_params.get('platform', '')
+        return Response({
+            "snippet": guides.snippet(api_base, business.id), "api_base": api_base,
+            # Works the moment the assistant is live, with no website at all.
+            "chat_url": install_public.base_url(request) + install_public.chat_path(business),
+            "guide": guides.guide(platform),
+            "chat_seen_at": business.chat_seen_at, "chat_seen_url": business.chat_seen_url,
+        })
 
     @action(detail=True, methods=['post'], url_path='wp-inject/test')
     def wp_inject_test(self, request, pk=None):

@@ -251,12 +251,40 @@ class ChannelStatus {
   };
 }
 
+/// One row of the server's communication capabilities (docs/COMMUNICATION_CAPABILITIES.md).
+/// Shown as the server sends it: the app never works out channel availability itself.
+class CommunicationChannel {
+  final String channel;
+  final String label;
+  final bool supported;
+  final bool operational;
+  final String reason;
+  /// The server's wording for the state ("Connected, not yet verified with a real message").
+  final String stateLabel;
+  /// ok | info | warning | error | neutral - only picks the colour.
+  final String level;
+  CommunicationChannel.fromJson(Map<String, dynamic> j)
+    : channel = _s(j['channel']),
+      label = _s(j['label']),
+      supported = j['supported'] == true,
+      operational = j['operational'] == true,
+      reason = _s(j['reason']),
+      stateLabel = _s(j['state_label']).isNotEmpty ? _s(j['state_label']) : _s(j['state']),
+      level = _s(j['level']);
+}
+
 class ChannelOverview {
   final ChannelStatus website;
   final List<ChannelStatus> channels;
   final bool canManage;
+  final List<CommunicationChannel> communication;
+  final bool voiceCallsSupported;
+  final String voiceCallsNote;
   ChannelOverview.fromJson(Map<String, dynamic> j)
     : website = ChannelStatus.fromJson(_map(j['website'])),
       channels = _list(j['channels']).map(ChannelStatus.fromJson).toList(),
-      canManage = j['can_manage'] == true;
+      canManage = j['can_manage'] == true,
+      communication = _list(_map(j['communication'])['channels']).map(CommunicationChannel.fromJson).toList(),
+      voiceCallsSupported = _map(j['communication'])['voice_calls_supported'] == true,
+      voiceCallsNote = _s(_map(j['communication'])['voice_calls_note']);
 }

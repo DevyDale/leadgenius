@@ -57,17 +57,29 @@ Outbound is the only capability with a generic on/off (`business_can_disable`).
 
 ### The plan table
 
-There is one table, `entitlements.plan_capabilities()`. Changing what a plan includes means editing that table and nowhere else. Prices stay in `accounts/pricing.py` and are not changed.
+There is one table, `entitlements.plan_capabilities()`. Changing what a plan includes means editing that table and nowhere else. Prices and allowances are in `accounts/pricing.py`.
+
+**Plans are tiered by features (owner decision, December 2026).** This replaces the Milestone 6 table, in which every plan reproduced the old "everything" access. Australia (AUD) launches first; prices exclude GST.
+
+| Plan | Price (AUD, ex GST) | Locations | AI chats / month | Seats | Adds |
+|---|---|---|---|---|---|
+| Starter | A$49/mo | 1 | 750 | 2 | AI receptionist, website chat, leads and customers, bookings, knowledge base, restaurant tools |
+| Growth | A$149/mo | up to 7 | 3,000 | 10 | the AI team (sales, support, follow-up, business assistant), channels (email, SMS, WhatsApp…), sales pipeline and deals, follow-ups, sales reports, multiple locations |
+| Scale | A$349/mo | up to 20 | 10,000 | 30 | departments, member access control, multiple pipelines, outbound prospecting and campaigns |
+| Enterprise | contact sales | 21+ | custom | custom | everything |
+
+Every plan includes one location; more cost A$20/mo each, up to the plan's maximum. Yearly billing costs ten months. The feature lines on the pricing cards (web and mobile) are generated from the table (`entitlements.plan_feature_lines()`), so a card cannot promise what the server does not grant. `GROWTH_ADDS` and `SCALE_ADDS` list the capabilities each tier adds.
 
 | Plan state | Source | Capabilities |
 |---|---|---|
-| `trial` | no subscription, `trial_ends_at` in the future | everything offered except organisation features and multiple locations |
-| `starter`, `growth` | active subscription | everything offered except departments and member access control |
-| `scale`, `enterprise` | active subscription | everything offered |
-| `expired` | trial ended, no subscription | same as trial |
-| `inactive` | subscription not active | same as trial |
+| `trial` | no subscription, `trial_ends_at` in the future | Growth, at one location, 1 bot, 300 AI chats, 3 seats |
+| `starter` / `growth` / `scale` / `enterprise` | `active` or `past_due` subscription | that plan (`past_due`: Stripe is still retrying, so a failed card does not cut features mid-cycle) |
+| `expired` | trial ended, no subscription | Starter, one location |
+| `inactive` | subscription cancelled or unpaid | Starter, one location |
 
-This reproduces the access every account had before Milestone 6 (owner decision B). The only new restrictions apply to the new organisation features.
+A downgrade never deletes data. Records made with a higher plan's feature (deals, departments, channels) stay in the database and come back on upgrade; the API refuses their screens with the standard 403 until then.
+
+**Changing plan.** `POST /api/auth/subscription/change/ {plan, interval, location_count}` returns 409 with the new price first; the client repeats it with `confirmed: true`, and Stripe is updated with proration. A downgrade is refused while the account has more locations or team seats than the smaller plan allows. `POST /api/auth/billing/portal/` opens the Stripe Customer Portal for card and invoice changes (the portal must be saved once in the Stripe Dashboard).
 
 ### Refusals
 
@@ -365,9 +377,9 @@ What happens instead:
 **Administrative process to lower billed locations** (support staff, on the owner's request):
 
 1. Confirm the owner's request and the target count: at least `billable_locations(tenant)`, which is the active branches, minimum one per business.
-2. In the Stripe Dashboard, update the subscription's price to the tier and amount for that count (`pricing.tier_for_location_count` / `price_cents_for`). Choose **no proration** so the change applies from the next invoice, unless a credit has been agreed.
-3. In Django admin, set `Subscription.location_count` (and `plan`, if the tier changed) to match Stripe.
-4. Record the change and reason in the support ticket. The Stripe webhook does not overwrite `location_count`.
+2. In the Stripe Dashboard, update the subscription's price to the amount for that count (`pricing.price_cents_for(plan, count, interval)`). Choose **no proration** so the change applies from the next invoice, unless a credit has been agreed.
+3. In Django admin, set `Subscription.location_count` to match Stripe.
+4. Record the change and reason in the support ticket. The Stripe webhook copies `plan`, `interval` and `location_count` from the subscription's metadata, so also update the metadata in Stripe, or the next webhook puts the old count back.
 
 ## Known limitations
 

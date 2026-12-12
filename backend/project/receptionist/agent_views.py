@@ -246,7 +246,8 @@ class AgentActions:
         window = {'created_at__gte': filters['start'], 'created_at__lt': filters['end']}
         in_scope = scope.records_q('conversation__')
         handovers = AgentHandover.objects.filter(in_scope, business=business, **window).order_by('-created_at', '-id')
-        executions = ToolExecution.objects.filter(business=business, **window).exclude(agent='').order_by('-created_at')
+        executions = ToolExecution.objects.filter(business=business, **window).exclude(agent__in=('', 'dale')) \
+            .order_by('-created_at')  # Dale, the product guide, is not part of the AI team
         if not scope.unrestricted:
             executions = executions.filter(in_scope & Q(conversation__isnull=False))
         if agent_id:

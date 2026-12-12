@@ -13,33 +13,58 @@ from django.conf import settings
 from . import pricing
 
 
-def update_subscription_price(sub, tier_id, location_count):
+def line_item(plan_id, location_count, interval):
+    """The single Stripe price line for a plan, location count and interval.
+    Prices are inline price_data computed from accounts/pricing.py, so no
+    price has to be set up by hand in the Stripe dashboard."""
+    plan = pricing.plan_by_id(plan_id)
+    places = f"{location_count} location{'' if location_count == 1 else 's'}"
+    return {
+        'currency': pricing.currency(),
+        'unit_amount': pricing.price_cents_for(plan_id, location_count, interval),
+        'recurring': {'interval': interval},
+        'product_data': {'name': f"LeadGenius {plan['label']} ({places}, {'yearly' if interval == 'year' else 'monthly'})"},
+    }
+
+
+def metadata(tenant_id, plan_id, location_count, interval):
+    return {'tenant_id': str(tenant_id), 'plan': plan_id, 'location_count': str(location_count), 'interval': interval}
+
+
+def change_subscription(sub, plan_id, location_count, interval):
     """
-    Called once the owner has confirmed a location-count price change
-    (see receptionist.views.BusinessViewSet.perform_create). Updates the
-    live Stripe subscription's single price line item in place, prorating
-    the difference for the rest of the current billing period.
+    Re-prices the live Stripe subscription in place: more locations, a
+    different plan, or monthly <-> yearly. Stripe prorates the difference
+    for the rest of the period. The new plan is also written to the Stripe
+    subscription's metadata, so the customer.subscription.updated webhook
+    reports the same thing this function records.
     """
-    price_cents = pricing.price_cents_for(tier_id, location_count)
-    tier = next(t for t in pricing.PRICING_TIERS if t['id'] == tier_id)
     live = stripe.Subscription.retrieve(sub.stripe_subscription_id)
     item_id = live['items']['data'][0]['id']
     stripe.Subscription.modify(
         sub.stripe_subscription_id,
         proration_behavior='create_prorations',
-        items=[{
-            'id': item_id,
-            'price_data': {
-                'currency': settings.STRIPE_CURRENCY,
-                'unit_amount': price_cents,
-                'recurring': {'interval': 'month'},
-                'product_data': {'name': f"LeadGenius {tier['label']} ({location_count} locations)"},
-            },
-        }],
+        items=[{'id': item_id, 'price_data': line_item(plan_id, location_count, interval)}],
+        metadata=metadata(sub.tenant_id, plan_id, location_count, interval),
     )
-    sub.plan = tier_id
+    sub.plan = plan_id
     sub.location_count = location_count
-    sub.save(update_fields=['plan', 'location_count'])
+    sub.billing_interval = interval
+    sub.save(update_fields=['plan', 'location_count', 'billing_interval'])
+
+
+def update_subscription_price(sub, tier_id, location_count):
+    """A location-count change on the same plan and interval (the owner has
+    confirmed the new price; see entitlements.enforce_location_allowance)."""
+    change_subscription(sub, tier_id, location_count, sub.billing_interval or 'month')
+
+
+def portal_url(sub, return_url):
+    """Stripe's hosted page where the owner updates their card, downloads
+    invoices and sees payment history. Needs the Customer Portal saved once
+    in the Stripe dashboard (Settings -> Billing -> Customer portal)."""
+    session = stripe.billing_portal.Session.create(customer=sub.stripe_customer_id, return_url=return_url)
+    return session.url
 
 
 def cancel_subscription(sub):

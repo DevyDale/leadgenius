@@ -11,9 +11,9 @@ import '../../widgets/brand_logo.dart';
 import '../customer/customer_screens.dart';
 import 'terms_screen.dart';
 
-const _background = Color(0xFF090C10);
-const _accent = Color(0xFF63E8F5);
-const _muted = Color(0xFF939BA5);
+const _background = LGColors.background;
+const _accent = LGColors.cyan;
+const _muted = LGColors.textMuted;
 
 enum _Mode { signIn, signUp, forgot, reset, emailLink }
 
@@ -364,14 +364,9 @@ class _AuthScreenState extends State<AuthScreen> {
                       ],
                     ),
                     const SizedBox(height: 36),
-                    Text(
+                    GradientText(
                       title,
-                      style: LGText.inter(
-                        size: 43,
-                        height: 1.08,
-                        weight: FontWeight.w800,
-                        color: Colors.white,
-                      ).copyWith(letterSpacing: -1.8),
+                      style: LGText.orbitron(size: 34, height: 1.15),
                     ),
                     const SizedBox(height: 14),
                     Text(

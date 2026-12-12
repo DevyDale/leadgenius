@@ -13,6 +13,21 @@ class AppState extends ChangeNotifier {
   bool loading = false;
   String? error;
 
+  /// The server's workspace answer per business (role, the person's id,
+  /// navigation). Unknown "can manage" counts as yes: the server still
+  /// refuses a member's change, this only hides buttons they can't use.
+  final Map<int, Workspace> _workspaces = {};
+  Workspace? get selectedWorkspace => _workspaces[selectedBusinessId];
+  bool get canManageSelected => selectedWorkspace?.canManage ?? true;
+
+  Future<void> _loadRole(int? businessId) async {
+    if (businessId == null || _workspaces.containsKey(businessId)) return;
+    try {
+      _workspaces[businessId] = await DashboardApi.instance.workspace(businessId);
+      notifyListeners();
+    } catch (_) {/* unknown: the server still decides */}
+  }
+
   Business? get selectedBusiness {
     if (selectedBusinessId == null) return null;
     try {
@@ -34,6 +49,7 @@ class AppState extends ChangeNotifier {
         selectedBusinessId = businesses.first.id;
       }
       if (businesses.isEmpty) selectedBusinessId = null;
+      _loadRole(selectedBusinessId);
     } on ApiException catch (e) {
       error = e.message;
     } catch (_) {
@@ -48,6 +64,7 @@ class AppState extends ChangeNotifier {
     if (selectedBusinessId == id) return;
     selectedBusinessId = id;
     notifyListeners();
+    _loadRole(id);
   }
 
   Future<void> createBusiness(
