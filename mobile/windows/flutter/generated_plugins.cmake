@@ -5,6 +5,7 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   app_links
   desktop_webview_window
+  flutter_timezone
   share_plus
   url_launcher_windows
   window_to_front

@@ -9,6 +9,14 @@ class AppNavigator {
   AppNavigator._();
   static final key = GlobalKey<NavigatorState>();
 
+  /// On tablets and wider screens the side rail stays on screen and a tab's
+  /// screens open in this navigator beside it. Null on phones.
+  static final contentKey = GlobalKey<NavigatorState>();
+
+  /// Where a screen for the current tab should open: beside the rail when
+  /// there is one, otherwise over the whole app.
+  static NavigatorState? get content => contentKey.currentState ?? key.currentState;
+
   /// Set once by main.dart at startup. Kept as an indirection (rather than
   /// dashboard_api.dart importing AuthScreen directly) to avoid an import
   /// cycle: auth_screen.dart -> home_shell.dart -> dashboard_api.dart.

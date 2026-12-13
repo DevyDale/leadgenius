@@ -70,7 +70,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _signOut() async {
     await Session.instance.signOut();
     if (!mounted) return;
-    Navigator.of(context).pushAndRemoveUntil(
+    Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
       MaterialPageRoute(builder: (_) => const SplashScreen()),
       (route) => false,
     );
@@ -1293,7 +1293,7 @@ class _DeleteAccountSheetState extends State<_DeleteAccountSheet> {
       await DashboardApi.instance.confirmAccountDeletion();
       await Session.instance.clearToken();
       if (mounted) {
-        Navigator.of(context).pushAndRemoveUntil(
+        Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
           MaterialPageRoute(builder: (_) => const SplashScreen()),
           (route) => false,
         );

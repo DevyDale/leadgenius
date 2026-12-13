@@ -623,3 +623,12 @@ class DaleAgentAndHistoryTests(TestCase):
         sent = json.dumps([c.kwargs['json'] for c in session.return_value.post.call_args_list])
         self.assertNotIn('Secret Clinic', sent)
         self.assertIn('Sheena Dentals', sent)
+
+
+class PlainTypographyTests(TestCase):
+    """Customers copy codes and numbers out of replies: no look-alike characters."""
+
+    def test_lookalike_hyphens_and_spaces_become_ordinary_ones(self):
+        from . import chatbot
+        text = 'Use code PAWS‑5520, call 0400 111 222, −5% today​ – thanks'
+        self.assertEqual(chatbot.plain_typography(text), 'Use code PAWS-5520, call 0400 111 222, -5% today – thanks')

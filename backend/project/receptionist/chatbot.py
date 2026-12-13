@@ -795,7 +795,22 @@ def answer_question(business, persona, message, history=None, include_unapproved
     finally:
         stages = timing.end(stages_token)
     result['stages'] = stages
+    if isinstance(result.get('reply'), str):
+        result['reply'] = plain_typography(result['reply'])
     return result
+
+
+# Look-alike characters models sometimes emit. Customers copy codes, phone
+# numbers and prices out of replies, so these must be the ordinary ones.
+_LOOKALIKES = str.maketrans({
+    '\u2010': '-', '\u2011': '-', '\u2012': '-', '\u2212': '-',   # hyphens, figure dash, minus
+    '\u00a0': ' ', '\u202f': ' ', '\u2007': ' ', '\u2009': ' ',   # no-break, narrow and thin spaces
+    '\u200b': '', '\u2060': '', '\ufeff': '',                      # zero-width characters
+})
+
+
+def plain_typography(text):
+    return text.translate(_LOOKALIKES)
 
 
 def _answer_turn(business, persona, message, history, include_unapproved, conversation, orchestrator, started,

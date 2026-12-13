@@ -19,5 +19,11 @@ void main() {
       expect(tester.takeException(), isNull);
     }
     expect(selected, 4);
+    // A screen reader hears each tab's name once, as a button.
+    final handle = tester.ensureSemantics();
+    final node = tester.getSemantics(find.bySemanticsLabel('Inbox'));
+    expect(node.label, 'Inbox');
+    expect(node.flagsCollection.isButton, isTrue);
+    handle.dispose();
   });
 }

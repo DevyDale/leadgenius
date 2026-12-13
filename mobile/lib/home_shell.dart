@@ -82,7 +82,9 @@ class _InboxTab extends StatelessWidget {
       userId: ws?.userId ?? 0,
       canManage: app.canManageSelected,
       embedded: true,
-      shortcuts: LGShortcutStrip(items: inboxShortcuts(context, business.id, ws)),
+      shortcuts: LGShortcutStrip(
+        items: inboxShortcuts(context, business.id, ws),
+      ),
     );
   }
 }
@@ -108,7 +110,13 @@ class _LeadsTab extends StatelessWidget {
     return LeadsScreen(
       shortcuts: business == null
           ? null
-          : LGShortcutStrip(items: salesShortcuts(context, business.id, app.selectedWorkspace)),
+          : LGShortcutStrip(
+              items: salesShortcuts(
+                context,
+                business.id,
+                app.selectedWorkspace,
+              ),
+            ),
     );
   }
 }
@@ -135,14 +143,18 @@ class _HomeShellState extends State<HomeShell> {
     _appState.loadBusinesses();
     // Pop-up alerts while the app is open (see services/live_alerts.dart).
     LiveAlerts.instance
-      ..minUrgency = (() => {for (final b in _appState.businesses) b.id: b.pushMinUrgency})
+      ..minUrgency = (() => {
+        for (final b in _appState.businesses) b.id: b.pushMinUrgency,
+      })
       ..openTab = ((tab) {
-        AppNavigator.key.currentState?.push(MaterialPageRoute(
-          builder: (_) => ChangeNotifierProvider<AppState>.value(
-            value: _appState,
-            child: NotificationsScreen(initialTab: tab),
+        AppNavigator.content?.push(
+          MaterialPageRoute(
+            builder: (_) => ChangeNotifierProvider<AppState>.value(
+              value: _appState,
+              child: NotificationsScreen(initialTab: tab),
+            ),
           ),
-        ));
+        );
       })
       ..start();
   }
@@ -174,7 +186,16 @@ class _MaterialShellState extends State<_MaterialShell> {
   int _index = 0;
   late final _guideOpeners = guideToolOpeners(() => context);
 
-  void _navigateTo(int index) => setState(() => _index = index);
+  // The tab on show, for the rail layout's content navigator (its first
+  // page is built once, so it listens rather than being rebuilt).
+  final _tab = ValueNotifier<int>(0);
+
+  void _navigateTo(int index) {
+    // Changing tab closes any screen opened beside the rail.
+    AppNavigator.contentKey.currentState?.popUntil((route) => route.isFirst);
+    _tab.value = index;
+    setState(() => _index = index);
+  }
 
   @override
   void initState() {
@@ -185,12 +206,20 @@ class _MaterialShellState extends State<_MaterialShell> {
   @override
   void dispose() {
     _guideOpeners.forEach(GuideRouter.instance.unregister);
+    _tab.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.sizeOf(context).width >= 800) {
+    // Three layouts, like the web dashboard:
+    // phones (under 700): floating bottom bar;
+    // tablets and unfolded foldables (700-1179): a rail, labels under icons;
+    // large screens (1180+): an extended rail, labels beside icons.
+    // On the rail layouts a tab's screens open beside the rail.
+    final width = MediaQuery.sizeOf(context).width;
+    if (width >= 700) {
+      final extended = width >= 1180;
       return Scaffold(
         body: DraggableDale(
           currentScreen: _tabs[_index].label.toLowerCase(),
@@ -202,7 +231,12 @@ class _MaterialShellState extends State<_MaterialShell> {
                   backgroundColor: LGColors.surface,
                   selectedIndex: _index,
                   onDestinationSelected: _navigateTo,
-                  labelType: NavigationRailLabelType.all,
+                  extended: extended,
+                  minExtendedWidth: 208,
+                  labelType: extended
+                      ? NavigationRailLabelType.none
+                      : NavigationRailLabelType.all,
+                  groupAlignment: -0.85,
                   destinations: [
                     for (final tab in _tabs)
                       NavigationRailDestination(
@@ -211,10 +245,35 @@ class _MaterialShellState extends State<_MaterialShell> {
                       ),
                   ],
                 ),
+                const VerticalDivider(
+                  width: 1,
+                  thickness: 1,
+                  color: LGColors.border,
+                ),
                 Expanded(
-                  child: TabNavigator(
-                    navigateTo: _navigateTo,
-                    child: _ShellScaffold(index: _index, embedded: true),
+                  // Its own semantics container: a nested navigator would
+                  // otherwise hide the rail from screen readers.
+                  child: Semantics(
+                    container: true,
+                    child: NavigatorPopHandler(
+                      onPopWithResult: (_) =>
+                          AppNavigator.contentKey.currentState?.maybePop(),
+                      child: Navigator(
+                        key: AppNavigator.contentKey,
+                        onGenerateRoute: (_) => MaterialPageRoute(
+                          builder: (_) => ValueListenableBuilder<int>(
+                            valueListenable: _tab,
+                            builder: (_, index, _) => TabNavigator(
+                              navigateTo: _navigateTo,
+                              child: _ShellScaffold(
+                                index: index,
+                                embedded: true,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ],
@@ -598,14 +657,20 @@ void showCreateBusinessSheet(BuildContext context) {
     // Like the web: a new business with a website goes straight to
     // Website chat, which connects and starts learning by itself.
     final before = previousIds;
-    final added = appState.businesses.where((b) => !before.contains(b.id)).toList();
-    if (added.isEmpty || added.first.websiteUrl.isEmpty || !context.mounted) return;
-    Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => ChangeNotifierProvider.value(
-        value: appState,
-        child: InstallScreen(businessId: added.first.id),
+    final added = appState.businesses
+        .where((b) => !before.contains(b.id))
+        .toList();
+    if (added.isEmpty || added.first.websiteUrl.isEmpty || !context.mounted) {
+      return;
+    }
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => ChangeNotifierProvider.value(
+          value: appState,
+          child: InstallScreen(businessId: added.first.id),
+        ),
       ),
-    ));
+    );
   });
 }
 

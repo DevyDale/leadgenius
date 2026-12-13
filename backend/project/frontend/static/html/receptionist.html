@@ -902,7 +902,7 @@
 .lg-page-settings .lg-security-sections .lg-h2{margin-bottom:8px}
 @media(max-width:850px){.lg-page-settings .lg-security-sections{grid-template-columns:minmax(0,1fr)}.lg-page-settings .lg-security-sections>div{padding:22px}}
 </style>
-  <link rel="stylesheet" href="/static/css/app-shell.css?v=2026-12-13-gd2">
+  <link rel="stylesheet" href="/static/css/app-shell.css?v=2026-12-13-rail3">
 </head>
 <body class="min-h-screen">
 
@@ -915,10 +915,11 @@
       <button v-if="businesses.length && !isBusinessLibrary" type="button" class="lg-icon-btn" @click="openNotifications" aria-label="Notifications"><i class="fas fa-bell"></i><span v-if="hasNewNotifications" class="lg-dot" aria-hidden="true"></span></button>
     </header>
     <div v-if="navOpen" class="lg-nav-scrim" @click="navOpen = false" aria-hidden="true"></div>
+    <div v-if="navPeek" class="lg-nav-scrim lg-nav-scrim-peek" @click="navPeek = false" aria-hidden="true"></div>
 
     <!-- SIDEBAR: the server decides which items exist (navShows); the web
          only groups them. Groups are presentation, not permissions. -->
-    <aside id="lg-sidebar" class="lg-sidebar" :class="{'is-compact': navCompact, 'is-open': navOpen}" aria-label="Main navigation">
+    <aside id="lg-sidebar" class="lg-sidebar" :class="{'is-compact': navRail, 'is-peek': isTablet && navPeek, 'is-open': navOpen}" aria-label="Main navigation">
       <div class="lg-brand">
         <dotlottie-wc src="/static/vendor/lottie/e9708fb4-6571-4c87-bdc0-6a77971defe5-cXKtlzOZSU.lottie" autoplay loop class="lg-brand-mark"></dotlottie-wc>
         <span class="lg-logo lg-nav-text">LeadGenius</span>
@@ -953,7 +954,7 @@
 
         <div v-if="navShows('leads') || (ws && (navShows('customers') || navShows('sales')))" class="lg-nav-group">
           <button type="button" class="lg-nav-link lg-nav-group-head" :class="{'has-active': navGroupOf(page) === 'customers'}" @click="toggleNavGroup('customers')" :aria-expanded="navOpenGroup === 'customers' ? 'true' : 'false'" title="Customers"><i class="fas fa-user-group"></i><span class="lg-nav-text">Customers</span><i class="fas fa-chevron-right lg-nav-chev" aria-hidden="true"></i></button>
-          <div v-show="navOpenGroup === 'customers' && !navCompact" class="lg-nav-group-items">
+          <div v-show="navOpenGroup === 'customers' && !navRail" class="lg-nav-group-items">
             <button v-if="ws && navShows('customers')" @click="page='customers'" class="lg-nav-link" :class="page==='customers' ? 'active' : ''" :title="navLabel('customers', 'Customers')"><i class="fas fa-users"></i><span class="lg-nav-text">{{ navLabel('customers', 'Customers') }}</span></button>
             <button v-if="navShows('leads')" @click="page='pipeline'" class="lg-nav-link" :class="page==='pipeline' ? 'active' : ''" :title="pipelineLabel"><i class="fas fa-diagram-project"></i><span class="lg-nav-text">{{ pipelineLabel }}</span></button>
             <button v-if="ws && navShows('sales')" @click="page='sales'" class="lg-nav-link" :class="page==='sales' ? 'active' : ''" :title="navLabel('sales', 'Sales')"><i class="fas fa-sack-dollar"></i><span class="lg-nav-text">{{ navLabel('sales', 'Sales') }}</span></button>
@@ -962,7 +963,7 @@
 
         <div v-if="navShows('requests') || navShows('outbound_leads') || (ws && (navShows('customer_requests') || navShows('follow_ups') || navShows('restaurant') || navShows('orders') || navShows('menu')))" class="lg-nav-group">
           <button type="button" class="lg-nav-link lg-nav-group-head" :class="{'has-active': navGroupOf(page) === 'operations'}" @click="toggleNavGroup('operations')" :aria-expanded="navOpenGroup === 'operations' ? 'true' : 'false'" title="Operations"><i class="fas fa-briefcase"></i><span class="lg-nav-text">Operations</span><span v-if="navOpenGroup !== 'operations' && ((fuNavOverdue || 0) + ((cxReq && cxReq.open) || 0))" class="lg-badge lg-badge-danger lg-nav-count">{{ (fuNavOverdue || 0) + ((cxReq && cxReq.open) || 0) }}</span><i class="fas fa-chevron-right lg-nav-chev" aria-hidden="true"></i></button>
-          <div v-show="navOpenGroup === 'operations' && !navCompact" class="lg-nav-group-items">
+          <div v-show="navOpenGroup === 'operations' && !navRail" class="lg-nav-group-items">
             <button v-if="ws && navShows('restaurant')" @click="page='restaurant'; rsEnter('today')" class="lg-nav-link" :class="page==='restaurant' && rsTab !== 'menu' ? 'active' : ''" :title="navLabel('restaurant', 'Restaurant')"><i class="fas fa-utensils"></i><span class="lg-nav-text">{{ navLabel('restaurant', 'Restaurant') }}</span></button>
             <button v-if="ws && navShows('orders')" @click="page='orders'" class="lg-nav-link" :class="page==='orders' ? 'active' : ''" :title="navLabel('orders', 'Orders & kitchen')"><i class="fas fa-receipt"></i><span class="lg-nav-text">{{ navLabel('orders', 'Orders & kitchen') }}</span></button>
             <button v-if="ws && navShows('menu')" @click="page='restaurant'; rsEnter('menu')" class="lg-nav-link" :class="page==='restaurant' && rsTab === 'menu' ? 'active' : ''" :title="navLabel('menu', 'Menu')"><i class="fas fa-book-open"></i><span class="lg-nav-text">{{ navLabel('menu', 'Menu') }}</span></button>
@@ -975,7 +976,7 @@
 
         <div v-if="navShows('reports') || navShows('outbound_leads')" class="lg-nav-group">
           <button type="button" class="lg-nav-link lg-nav-group-head" :class="{'has-active': navGroupOf(page) === 'growth'}" @click="toggleNavGroup('growth')" :aria-expanded="navOpenGroup === 'growth' ? 'true' : 'false'" title="Growth"><i class="fas fa-rocket"></i><span class="lg-nav-text">Growth</span><i class="fas fa-chevron-right lg-nav-chev" aria-hidden="true"></i></button>
-          <div v-show="navOpenGroup === 'growth' && !navCompact" class="lg-nav-group-items">
+          <div v-show="navOpenGroup === 'growth' && !navRail" class="lg-nav-group-items">
             <button v-if="navShows('reports')" @click="page='performance'" class="lg-nav-link" :class="page==='performance' ? 'active' : ''" title="Performance"><i class="fas fa-chart-line"></i><span class="lg-nav-text">Performance</span></button>
             <button v-if="navShows('outbound_leads')" @click="page='leads'" class="lg-nav-link" :class="page==='leads' ? 'active' : ''" title="Prospects"><i class="fas fa-address-book"></i><span class="lg-nav-text">Prospects</span></button>
             <button v-if="navShows('outbound_leads')" @click="page='campaigns'" class="lg-nav-link" :class="page==='campaigns' ? 'active' : ''" title="Campaigns"><i class="fas fa-paper-plane"></i><span class="lg-nav-text">Campaigns</span></button>
@@ -984,7 +985,7 @@
 
         <div v-if="navShows('ai_agents') || navShows('chatbots') || navShows('knowledge') || navShows('install')" class="lg-nav-group">
           <button type="button" class="lg-nav-link lg-nav-group-head" :class="{'has-active': navGroupOf(page) === 'ai'}" @click="toggleNavGroup('ai')" :aria-expanded="navOpenGroup === 'ai' ? 'true' : 'false'" title="AI Assistant"><i class="fas fa-wand-magic-sparkles"></i><span class="lg-nav-text">AI Assistant</span><i class="fas fa-chevron-right lg-nav-chev" aria-hidden="true"></i></button>
-          <div v-show="navOpenGroup === 'ai' && !navCompact" class="lg-nav-group-items">
+          <div v-show="navOpenGroup === 'ai' && !navRail" class="lg-nav-group-items">
             <button v-if="navShows('ai_agents') || navShows('chatbots')" @click="page = navShows('ai_agents') ? 'agents' : 'chatbot'" class="lg-nav-link" :class="['agents', 'chatbot'].includes(page) ? 'active' : ''" title="AI team"><i class="fas fa-user-astronaut"></i><span class="lg-nav-text">AI team</span></button>
             <button v-if="navShows('knowledge')" @click="openKnowledgeNav" class="lg-nav-link" :class="page==='knowledge' ? 'active' : ''" title="Business information"><i class="fas fa-book"></i><span class="lg-nav-text">Business information</span></button>
             <button v-if="navShows('install')" @click="page='install'" class="lg-nav-link" :class="page==='install' ? 'active' : ''" title="Website chat"><i class="fas fa-code"></i><span class="lg-nav-text">Website chat</span></button>
@@ -993,7 +994,7 @@
 
         <div class="lg-nav-group">
           <button type="button" class="lg-nav-link lg-nav-group-head" :class="{'has-active': navGroupOf(page) === 'admin'}" @click="toggleNavGroup('admin')" :aria-expanded="navOpenGroup === 'admin' ? 'true' : 'false'" title="Administration"><i class="fas fa-sliders"></i><span class="lg-nav-text">Administration</span><i class="fas fa-chevron-right lg-nav-chev" aria-hidden="true"></i></button>
-          <div v-show="navOpenGroup === 'admin' && !navCompact" class="lg-nav-group-items">
+          <div v-show="navOpenGroup === 'admin' && !navRail" class="lg-nav-group-items">
             <button v-if="navShows('business_setup')" @click="page='setup'" class="lg-nav-link" :class="page==='setup' ? 'active' : ''" title="Business setup"><i class="fas fa-store"></i><span class="lg-nav-text">Business setup</span></button>
             <button v-if="ws && navShows('channels')" @click="page='channels'" class="lg-nav-link" :class="page==='channels' ? 'active' : ''" title="Communication channels"><i class="fas fa-plug"></i><span class="lg-nav-text">Communication channels</span></button>
             <button v-if="ws && navShows('customer_page')" @click="page='customer_page'" class="lg-nav-link" :class="page==='customer_page' ? 'active' : ''" title="Customer page"><i class="fas fa-globe"></i><span class="lg-nav-text">Customer page</span></button>
@@ -5730,6 +5731,9 @@
           settings: 'fa-gear', billing: 'fa-credit-card'},
         navOpen: false,
         navCompact: localStorage.getItem('lg_nav_compact') === '1',
+        // Tablets and unfolded foldables (700-1179 px): an icon rail that is
+        // always there; a group icon slides the full menu over the page.
+        isTablet: false, navPeek: false,
         navOpenGroup: null,   // accordion: only one menu group is open at a time
         userMenuOpen: false,
         pipelineColumns: ['NEW', 'CONTACTED', 'QUALIFIED', 'BOOKED', 'WON', 'LOST'],
@@ -5997,6 +6001,7 @@
       };
     },
     computed: {
+      navRail() { return this.isTablet ? !this.navPeek : this.navCompact; },
       cuInitials() {
         const parts = (this.cuSelected?.name || '').trim().split(/\s+/).filter(Boolean);
         return ((parts[0]?.[0] || '') + (parts.length > 1 ? parts[parts.length - 1][0] : '')).toUpperCase() || '?';
@@ -6560,7 +6565,7 @@
         },
       },
       page(p) {
-        this.navOpen = false; this.userMenuOpen = false;
+        this.navOpen = false; this.navPeek = false; this.userMenuOpen = false;
         if (this.daleOpen) this.loadGuideContext();
         if (this.guideSpot && !this.guideTour) this.guideSpotOff();
         if (this.navGroupOf(p)) this.navOpenGroup = this.navGroupOf(p);
@@ -7338,6 +7343,23 @@
         if (saved && this.businesses.some(b => b.id === saved)) this.businessId = saved;
         else if (this.businesses.length) this.businessId = this.businesses[0].id;
         if (this.businessId) this.onBusinessChange();
+        this.fillMissingTimezones();
+      },
+      // A business without a time zone uses UTC for its dates (a restaurant's
+      // "today", bookings, follow-ups). Fill it once from this browser; the
+      // server only lets an owner or admin set it, so others' attempts are
+      // refused quietly. It can be changed later in Business setup.
+      browserTimezone() {
+        try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; }
+      },
+      fillMissingTimezones() {
+        const zone = this.browserTimezone();
+        if (!zone) return;
+        for (const b of this.businesses.filter(x => x.timezone === '')) {
+          b.timezone = null; // once per session
+          axios.patch(`/api/receptionist/businesses/${b.id}/`, {timezone: zone})
+            .then(res => { b.timezone = res.data.timezone; }).catch(() => {});
+        }
       },
       // The "Chatbots/Knowledge by business" library grids read bot_count/
       // knowledge_page_count/knowledge_chunk_count straight off the cached
@@ -7452,7 +7474,8 @@
         this.creatingBiz = true;
         this.newBizError = '';
         try {
-          const payload = confirmPriceChange ? { ...this.newBiz, confirm_price_change: true } : this.newBiz;
+          const zone = this.browserTimezone();
+          const payload = { ...this.newBiz, ...(zone ? {timezone: zone} : {}), ...(confirmPriceChange ? {confirm_price_change: true} : {}) };
           const res = await axios.post('/api/receptionist/businesses/', payload);
           this.businesses.push(res.data);
           this.businessId = res.data.id;
@@ -8636,7 +8659,8 @@
                 setup: 'admin', channels: 'admin', customer_page: 'admin', settings: 'admin', billing: 'admin'}[p] || null;
       },
       toggleNavGroup(id) {
-        if (this.navCompact) { this.toggleNavCompact(); this.navOpenGroup = id; return; }
+        if (this.isTablet && !this.navPeek) { this.navPeek = true; this.navOpenGroup = id; return; }
+        if (this.navCompact && !this.isTablet) { this.toggleNavCompact(); this.navOpenGroup = id; return; }
         this.navOpenGroup = this.navOpenGroup === id ? null : id;
       },
       toggleNavCompact() { this.navCompact = !this.navCompact; localStorage.setItem('lg_nav_compact', this.navCompact ? '1' : '0'); },
@@ -10516,7 +10540,10 @@
     },
     async mounted() {
       document.addEventListener('click', () => { this.userMenuOpen = false; });
-      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { this.navOpen = false; this.userMenuOpen = false; } });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { this.navOpen = false; this.navPeek = false; this.userMenuOpen = false; } });
+      const tablet = window.matchMedia('(min-width: 700px) and (max-width: 1179px)');
+      this.isTablet = tablet.matches;
+      tablet.addEventListener('change', (e) => { this.isTablet = e.matches; this.navPeek = false; });
       this.loadEmailVerification();
       await this.loadBusinesses();
       // The guide's context (setup progress, suggestions) - a moment after load, so it never delays the page.

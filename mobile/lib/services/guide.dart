@@ -227,6 +227,7 @@ class GuideRouter {
     // AI approvals live under Business > AI actions in the app.
     final tab = page == 'settings' && section == 'approvals' ? 3 : guideTabFor[page];
     AppNavigator.key.currentState?.popUntil((route) => route.isFirst);
+    AppNavigator.contentKey.currentState?.popUntil((route) => route.isFirst);
     if (tab != null) openTab?.call(tab);
     // The tab's screen registers its openers once built.
     // Pages that live inside a tab open as a screen of their own; wait

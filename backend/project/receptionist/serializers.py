@@ -79,6 +79,11 @@ class BusinessSerializer(serializers.ModelSerializer):
     knowledge_page_count = serializers.SerializerMethodField()
     bot_count = serializers.SerializerMethodField()
     crawl_in_progress = serializers.BooleanField(read_only=True)
+    # The business's IANA time zone (stored in profile['timezone']). Dates
+    # such as a restaurant's "today", bookings and follow-ups use it; without
+    # one they fall back to UTC. The apps send the device's zone when a
+    # business is created, and fill it once for a business that has none.
+    timezone = serializers.CharField(required=False, allow_blank=False, max_length=60)
 
     class Meta:
         model = Business
@@ -87,7 +92,7 @@ class BusinessSerializer(serializers.ModelSerializer):
             'knowledge_chunk_count', 'knowledge_page_count', 'bot_count',
             'crawl_in_progress', 'crawl_started_at', 'crawl_finished_at', 'crawl_error',
             'knowledge_status', 'knowledge_indexed_at', 'knowledge_review_days', 'prefer_verified_knowledge',
-            'industry', 'chat_seen_at', 'chat_seen_url',
+            'industry', 'chat_seen_at', 'chat_seen_url', 'timezone',
         ]
         read_only_fields = [
             'id', 'tenant', 'status', 'created_at', 'updated_at',
@@ -105,6 +110,39 @@ class BusinessSerializer(serializers.ModelSerializer):
             if request is None or not can_manage_ai(request.user, self.instance):
                 raise serializers.ValidationError('Only the business owner or an admin can change the business type.')
         return value
+
+    def validate_timezone(self, value):
+        from .agents import industries
+        if not industries._valid_timezone(value):
+            raise serializers.ValidationError('Choose a time zone from the list.')
+        if self.instance is not None:
+            request = self.context.get('request')
+            from .roles import can_manage_ai
+            if request is None or not can_manage_ai(request.user, self.instance):
+                raise serializers.ValidationError('Only the business owner or an admin can change the time zone.')
+        return value
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        data['timezone'] = (instance.profile or {}).get('timezone') or ''
+        return data
+
+    def _store_timezone(self, instance, zone):
+        if zone:
+            instance.profile = {**(instance.profile or {}), 'timezone': zone}
+            instance.save(update_fields=['profile', 'updated_at'])
+
+    def create(self, validated_data):
+        zone = validated_data.pop('timezone', None)
+        instance = super().create(validated_data)
+        self._store_timezone(instance, zone)
+        return instance
+
+    def update(self, instance, validated_data):
+        zone = validated_data.pop('timezone', None)
+        instance = super().update(instance, validated_data)
+        self._store_timezone(instance, zone)
+        return instance
 
     def validate_knowledge_review_days(self, value):
         if value > 3650:

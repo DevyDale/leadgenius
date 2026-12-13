@@ -34,6 +34,10 @@ class Business {
   final String knowledgeStatus;
   final DateTime? knowledgeIndexedAt;
 
+  /// IANA zone; '' when the business has none, null from a server that
+  /// does not send it.
+  final String? timezone;
+
   Business({
     required this.id,
     required this.name,
@@ -47,6 +51,7 @@ class Business {
     this.crawlError = '',
     this.knowledgeStatus = 'EMPTY',
     this.knowledgeIndexedAt,
+    this.timezone,
   });
 
   factory Business.fromJson(Map<String, dynamic> j) => Business(
@@ -62,6 +67,7 @@ class Business {
     crawlError: j['crawl_error'] as String? ?? '',
     knowledgeStatus: j['knowledge_status'] as String? ?? 'EMPTY',
     knowledgeIndexedAt: DateTime.tryParse(j['knowledge_indexed_at'] as String? ?? ''),
+    timezone: j['timezone'] as String?,
   );
 }
 
@@ -1726,6 +1732,7 @@ class DashboardApi {
     required String name,
     required String websiteUrl,
     bool confirmPriceChange = false,
+    String? timezone,
   }) async {
     final res = await http.post(
       _u('/api/receptionist/businesses/'),
@@ -1733,6 +1740,7 @@ class DashboardApi {
       body: jsonEncode({
         'name': name,
         'website_url': websiteUrl,
+        'timezone': ?timezone,
         if (confirmPriceChange) 'confirm_price_change': true,
       }),
     );
@@ -1744,6 +1752,21 @@ class DashboardApi {
     }
     if (res.statusCode != 201) _throwFor(res, 'Could not create business.');
     return Business.fromJson(jsonDecode(res.body) as Map<String, dynamic>);
+  }
+
+  /// Sets the business's time zone (owners and admins only; the server
+  /// refuses anyone else). Returns false when it was not saved.
+  Future<bool> setBusinessTimezone(int businessId, String zone) async {
+    try {
+      final res = await http.patch(
+        _u('/api/receptionist/businesses/$businessId/'),
+        headers: await _headers(),
+        body: jsonEncode({'timezone': zone}),
+      );
+      return res.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<void> deleteBusiness(int businessId) async {

@@ -19,6 +19,12 @@ class PublicWidgetCorsMiddleware:
     def __call__(self, request):
         response = self.get_response(request)
         if PUBLIC_WIDGET_PATH_RE.match(request.path) or re.fullmatch(r'/api/receptionist/installations/[0-9a-f-]{36}/widget/', request.path):
+            # Some of these paths are also staff endpoints (the bot list, a
+            # conversation). When the request comes from one of the app's own
+            # origins, django-cors-headers has already answered for it
+            # (including the Authorization header staff send): keep that.
+            if response.has_header('Access-Control-Allow-Origin'):
+                return response
             response['Access-Control-Allow-Origin'] = '*'
             response['Access-Control-Allow-Methods'] = 'GET, POST, OPTIONS'
             response['Access-Control-Allow-Headers'] = 'Content-Type, X-Visitor-ID'

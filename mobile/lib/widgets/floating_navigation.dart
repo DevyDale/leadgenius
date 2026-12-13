@@ -69,8 +69,10 @@ class FloatingNavigation extends StatelessWidget {
                                 label: destinations[i].label,
                                 selected: i == selectedIndex,
                                 button: true,
+                                // The label is read once, from Semantics above.
                                 child: Tooltip(
                                   message: destinations[i].label,
+                                  excludeFromSemantics: true,
                                   child: InkWell(
                                     onTap: () => onSelected(i),
                                     child: SizedBox(
@@ -90,6 +92,7 @@ class FloatingNavigation extends StatelessWidget {
                                             const SizedBox(height: 4),
                                             Text(
                                               destinations[i].label,
+                                              semanticsLabel: '',
                                               maxLines: 1,
                                               overflow: TextOverflow.clip,
                                               textScaler: TextScaler.noScaling,

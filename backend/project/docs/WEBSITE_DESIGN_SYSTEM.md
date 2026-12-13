@@ -100,12 +100,18 @@ Ticks ("Done" / "To do") come only from the server's setup checklist (`profile`,
   - grouped links;
   - account menu: Profile & security, Preferences, Team & permissions, Sign out (Billing is in the Administration group);
 - **Groups** work as an accordion: opening one closes the others, and the group holding the current page opens automatically. The collapse button sits on the logo row.
-- **Compact rail**, 64 px: icons only, with each label kept as a tooltip and accessible name. The
+- **Compact rail**, 64 px: icons only, with each label kept as a tooltip and accessible name. Each
+  group shows as its first icon; clicking it opens the sidebar on that group. On computers the
   state is kept in `localStorage.lg_nav_compact`.
-- **Below 900 px**:
-  - a 56 px top bar shows the menu button, page title and bell;
-  - the sidebar becomes a drawer (min(300px, 86vw));
-  - the drawer closes on navigation, on Escape, or when the scrim is clicked.
+- **Three layouts by width:**
+  - **Phones (under 700 px):** a 56 px top bar shows the menu button, page title and bell; the
+    sidebar becomes a drawer (min(300px, 86vw)) that closes on navigation, on Escape, or when the
+    scrim is clicked.
+  - **Tablets and unfolded foldables (700–1179 px):** the compact rail is always shown, with no
+    collapse button. Tapping a group slides the full sidebar over the page (`navPeek`); picking a
+    page, Escape or tapping outside tucks it away. The page does not move.
+  - **Computers (1180 px and up):** the full sidebar, which can be collapsed to the rail.
+- **Folded-phone cover screens (under 340 px):** the inbox view switch shrinks to share the width.
 - **Page header**: scope line, title, one sentence (`pageDescriptions`), and page-wide actions on
   the right.
 - **Counts on links**: inbox waiting, overdue tasks and open support requests. They are hidden in
@@ -180,8 +186,11 @@ Content rules:
 - Use the same grouping (section 1) over the same server item ids. Keep the server sections as
   they are, or add an optional `group` key there if both clients should share it.
 - Use the brand theme from `design-system.css` (`--cyan`, `--purple`, `--pink`, `--bg`, glass surfaces and gradients) for `ThemeData`, with gradient accents on the primary actions, the selected menu item, page icons and empty-state icons.
-- On phones, use the drawer pattern from section 2. On tablets, use a `NavigationRail` that matches
-  the 64 px compact rail.
+- The app uses the same three widths (`home_shell.dart`): a floating bottom bar under 700 px; a
+  `NavigationRail` with labels under the icons from 700 to 1179 px; an extended rail with labels
+  beside the icons from 1180 px. On the rail layouts a tab's screens open in a nested navigator
+  (`AppNavigator.contentKey`) beside the rail, so the rail stays on screen, as the web sidebar does.
+  The navigator sits in its own semantics container; without it, screen readers lose the rail.
 - The getting-started guide and the settings groups are client-only lists over existing
   endpoints.
 - Dale's server guide (`receptionist/dale_guide.py`) now lists the new web names with the old

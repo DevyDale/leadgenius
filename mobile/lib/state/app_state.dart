@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../services/api_client.dart';
 import '../services/dashboard_api.dart';
+import '../services/device_timezone.dart';
 
 class AppState extends ChangeNotifier {
   List<Business> businesses = [];
@@ -50,6 +51,7 @@ class AppState extends ChangeNotifier {
       }
       if (businesses.isEmpty) selectedBusinessId = null;
       _loadRole(selectedBusinessId);
+      _fillMissingTimezones();
     } on ApiException catch (e) {
       error = e.message;
     } catch (_) {
@@ -67,6 +69,21 @@ class AppState extends ChangeNotifier {
     _loadRole(id);
   }
 
+  final Set<int> _timezoneTried = {};
+
+  /// A business without a time zone uses UTC for its dates; fill it once from
+  /// this phone. Only owners and admins may set it, so the server quietly
+  /// refuses anyone else. It can be changed later in Business profile.
+  Future<void> _fillMissingTimezones() async {
+    final missing = [for (final b in businesses) if (b.timezone == '' && _timezoneTried.add(b.id)) b.id];
+    if (missing.isEmpty) return;
+    final zone = await deviceTimezone();
+    if (zone == null) return;
+    for (final id in missing) {
+      await DashboardApi.instance.setBusinessTimezone(id, zone);
+    }
+  }
+
   Future<void> createBusiness(
     String name,
     String websiteUrl, {
@@ -80,6 +97,7 @@ class AppState extends ChangeNotifier {
       name: name,
       websiteUrl: websiteUrl,
       confirmPriceChange: confirmPriceChange,
+      timezone: await deviceTimezone(),
     );
     businesses = [...businesses, business];
     selectedBusinessId = business.id;

@@ -61,6 +61,7 @@ dependencies:
   flutter_spinkit: ^5.2.2
   share_plus: ^13.3.1
   file_picker: ^13.4.1
+  flutter_timezone: ^5.1.1
 
 dev_dependencies:
   flutter_test:

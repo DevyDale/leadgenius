@@ -128,8 +128,8 @@
 .lg-workspace-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
 .lg-tab-go { font-size: 9px; opacity: .6; margin-left: 2px; }
 
-/* ── 4. Tablet and phone: top bar + slide-in drawer ────────────────────── */
-@media (max-width: 900px) {
+/* ── 4. Phone: top bar + slide-in drawer (tablets get the rail, 4b) ───── */
+@media (max-width: 699px) {
   #app { display: block; }
   .lg-topbar {
     display: flex; align-items: center; gap: 8px; position: sticky; top: 0; z-index: 40; height: 56px; padding: 0 8px;
@@ -270,7 +270,7 @@
 .lg-sidebar.is-compact .lg-nav-chev, .lg-sidebar.is-compact .lg-nav-group-head .lg-nav-text { display: none; }
 .lg-sidebar.is-compact .lg-nav-group-head { height: auto; margin: 0; padding: 7px 0; background: none; cursor: pointer; justify-content: center; }
 .lg-sidebar.is-compact .lg-nav > .lg-nav-group:first-of-type { border-top: 1px solid var(--border); }
-@media (max-width: 900px) {
+@media (max-width: 699px) {
   .lg-sidebar.is-compact .lg-biz-card { display: flex; }
   .lg-brand .lg-collapse-btn { display: none; }
   .lg-sidebar.is-compact .lg-nav-chev, .lg-sidebar.is-compact .lg-nav-group-head .lg-nav-text { display: revert; }
@@ -345,7 +345,7 @@
 }
 .lg-home-stats .lg-card:hover { transform: translateY(-2px); }
 .lg-brand .lg-drawer-close { display: none; }
-@media (max-width: 900px) { .lg-brand .lg-drawer-close { display: inline-flex; margin-left: auto; } }
+@media (max-width: 699px) { .lg-brand .lg-drawer-close { display: inline-flex; margin-left: auto; } }
 
 /* AI team: short lead line, detail on demand, the team as tiles. */
 .lg-ag-lead { font-size: 15px; color: var(--text); line-height: 1.5; }
@@ -1469,7 +1469,7 @@ button.lg-kb-stat:hover { border-color: rgba(0,229,255,.45); transform: translat
 .lg-bz-act i { font-size: 11px; color: #00e5ff; }
 .lg-bz-act:hover { color: #fff; border-color: rgba(0,229,255,.4); }
 .lg-sidebar.is-compact .lg-bz { display: none; }
-@media (max-width: 900px) { .lg-sidebar.is-compact .lg-bz { display: flex; } }
+@media (max-width: 699px) { .lg-sidebar.is-compact .lg-bz { display: flex; } }
 
 .lg-sidebar-footer { border-top: 0; padding-top: 6px; }
 .lg-user-btn { padding: 8px; border-radius: 14px; background: rgba(255,255,255,.03); border: 1px solid rgba(255,255,255,.08); }
@@ -2944,3 +2944,32 @@ button.lg-row:hover, label.lg-row:hover { background: rgba(255,255,255,.025); }
 .lg-dale-qr-icon { flex-shrink: 0; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; font-size: 12px; color: #fff; background: linear-gradient(135deg, #06b6d4, #8b5cf6); box-shadow: 0 0 12px rgba(6,182,212,.25); }
 .lg-dale-qr-text { min-width: 0; font-size: 12px; font-weight: 600; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 @media (max-width: 380px) { .lg-dale-qr-grid { grid-template-columns: 1fr; } }
+
+
+/* ── 4b. Icon rail: every group is an icon (the collapsed desktop sidebar
+   and tablets). A group icon opens that group. ──────────────────────── */
+@media (min-width: 700px) {
+  .lg-sidebar.is-compact .lg-nav > .lg-nav-group:first-of-type { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--border); }
+  .lg-sidebar.is-compact .lg-nav-group { margin-top: 2px; }
+  .lg-sidebar.is-compact .lg-nav-group-head {
+    height: auto; min-height: 36px; padding: 7px 0; margin: 0; justify-content: center; border-top: 0; background: none;
+    cursor: pointer; font-size: 13.5px; letter-spacing: 0; text-transform: none; color: var(--text-muted);
+  }
+  .lg-sidebar.is-compact .lg-nav-group-head > i:first-child { display: inline-block; font-size: 15px; transform: none; }
+  .lg-sidebar.is-compact .lg-nav-group-head:hover { color: #22d3ee; background: var(--surface-hover); }
+  .lg-sidebar.is-compact .lg-nav-group-head.has-active { color: #22d3ee; background: var(--brand-gradient-soft); box-shadow: var(--glow); }
+}
+/* Tablets and unfolded foldables: the rail is always there; tapping a group
+   slides the full menu over the page (the page does not move). */
+@media (min-width: 700px) and (max-width: 1179px) {
+  .lg-collapse-btn { display: none; }
+  .lg-sidebar.is-peek { width: var(--sidebar-w); z-index: 60; box-shadow: var(--pop-shadow); }
+  .lg-sidebar.is-peek ~ .lg-main { margin-left: var(--sidebar-compact-w); width: calc(100% - var(--sidebar-compact-w)); }
+  .lg-nav-scrim-peek { display: block; position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, 0.45); }
+  .lg-main { padding-left: 20px; padding-right: 20px; }
+}
+
+/* Folded-phone cover screens (≤340px): the inbox view switch shares the width. */
+@media (max-width: 340px) {
+  .lg-ib-seg button { min-width: 0; padding: 6px 8px; gap: 5px; font-size: 12px; }
+}
