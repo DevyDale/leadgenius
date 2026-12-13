@@ -780,6 +780,33 @@ class BillingTestCase(TestCase):
 		self.assertEqual(sub.status, 'past_due')
 
 	@patch('accounts.views.stripe')
+	def test_webhook_payment_failed_reads_the_new_invoice_shape(self, mock_stripe):
+		# API 2025-03-31 and later: the subscription id is under parent.
+		token, tenant, sub = self._fresh_tenant_and_subscription('pastdueuser2')
+		mock_stripe.Webhook.construct_event.return_value = {
+			'type': 'invoice.payment_failed',
+			'created': int(time.time()),
+			'data': {'object': {'parent': {'type': 'subscription_details',
+										   'subscription_details': {'subscription': 'sub_webhook_test'}}}},
+		}
+		response = self.client.post(
+			'/api/auth/stripe-webhook/', data=b'{}', content_type='application/json', HTTP_STRIPE_SIGNATURE='ok',
+		)
+		self.assertEqual(response.status_code, 200)
+		sub.refresh_from_db()
+		self.assertEqual(sub.status, 'past_due')
+
+	@patch('accounts.views.stripe')
+	def test_subscribing_again_keeps_the_same_stripe_customer(self, mock_stripe):
+		mock_stripe.checkout.Session.create.return_value = type('S', (), {'id': 'cs_2', 'url': 'https://stripe.test/c'})()
+		self._owner_with_subscription('comebackuser', status='cancelled', stripe_customer_id='cus_old')
+		response = self.client.post('/api/auth/create-checkout/', {'plan': 'starter', 'terms_accepted': True}, format='json')
+		self.assertEqual(response.status_code, 200, response.data)
+		_, kwargs = mock_stripe.checkout.Session.create.call_args
+		self.assertEqual(kwargs['customer'], 'cus_old')
+		self.assertNotIn('customer_email', kwargs)
+
+	@patch('accounts.views.stripe')
 	def test_webhook_subscription_deleted_marks_cancelled(self, mock_stripe):
 		token, tenant, sub = self._fresh_tenant_and_subscription('deleteduser')
 		mock_stripe.Webhook.construct_event.return_value = {
@@ -799,6 +826,7 @@ class BillingTestCase(TestCase):
 	def test_plan_change_quotes_first_then_reprices_stripe(self, mock_stripe):
 		_, tenant, sub = self._owner_with_subscription('upgradeuser', stripe_customer_id='cus_1')
 		mock_stripe.Subscription.retrieve.return_value = {'items': {'data': [{'id': 'si_1'}]}}
+		mock_stripe.Product.create.return_value = {'id': 'prod_new'}
 		first = self.client.post('/api/auth/subscription/change/', {'plan': 'growth', 'interval': 'year'}, format='json')
 		self.assertEqual(first.status_code, 409, first.data)
 		self.assertTrue(first.data['confirm_required'])
@@ -811,6 +839,11 @@ class BillingTestCase(TestCase):
 		_, kwargs = mock_stripe.Subscription.modify.call_args
 		self.assertEqual(kwargs['items'][0]['price_data']['unit_amount'], 149000)
 		self.assertEqual(kwargs['items'][0]['price_data']['recurring'], {'interval': 'year'})
+		# Stripe refuses product_data on a subscription item (checked against
+		# Stripe test mode): the price must name an existing product.
+		self.assertEqual(kwargs['items'][0]['price_data']['product'], 'prod_new')
+		self.assertNotIn('product_data', kwargs['items'][0]['price_data'])
+		self.assertEqual(mock_stripe.Product.create.call_args.kwargs['name'], 'LeadGenius Growth (1 location, yearly)')
 		self.assertEqual(kwargs['metadata']['plan'], 'growth')
 		sub.refresh_from_db()
 		self.assertEqual((sub.plan, sub.billing_interval), ('growth', 'year'))

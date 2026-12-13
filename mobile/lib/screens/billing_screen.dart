@@ -79,7 +79,15 @@ class _BillingScreenState extends State<BillingScreen> with WidgetsBindingObserv
   // Back from Stripe's page in the browser: show the new state.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _checkoutOpened) _load();
+    if (state != AppLifecycleState.resumed || !_checkoutOpened) return;
+    _load();
+    // Stripe confirms a payment by webhook, often a few seconds after the
+    // customer comes back: look again shortly so the new plan shows.
+    for (final wait in const [Duration(seconds: 4), Duration(seconds: 10)]) {
+      Future.delayed(wait, () {
+        if (mounted) _load();
+      });
+    }
   }
 
   void _load() {

@@ -346,6 +346,11 @@ class CreateCheckoutSession(APIView):
                                       "cancel the current subscription before starting a new one."},
                             status=status.HTTP_409_CONFLICT)
 
+        # Someone subscribing again (after cancelling, or after a lapsed
+        # payment) keeps their Stripe customer, so their card, invoices and
+        # payment history stay in one place.
+        who = ({"customer": existing.stripe_customer_id} if existing and existing.stripe_customer_id
+               else {"customer_email": request.user.email} if request.user.email else {})
         try:
             session = stripe.checkout.Session.create(
                 payment_method_types=["card"],
@@ -353,7 +358,7 @@ class CreateCheckoutSession(APIView):
                 line_items=[{"price_data": billing.line_item(plan, location_count, interval), "quantity": 1}],
                 success_url=request.build_absolute_uri("/receptionist.html?billing=success"),
                 cancel_url=request.build_absolute_uri("/receptionist.html?billing=cancelled"),
-                customer_email=request.user.email,
+                **who,
                 metadata=billing.metadata(tenant.id, plan, location_count, interval),
                 subscription_data={"metadata": billing.metadata(tenant.id, plan, location_count, interval)},
             )
@@ -611,7 +616,11 @@ class StripeWebhook(APIView):
                 sub.save(update_fields=["status", "last_stripe_event_at"])
 
         elif event_type == "invoice.payment_failed":
-            stripe_sub_id = obj.get("subscription")
+            # API versions from 2025-03-31 moved the subscription id off the
+            # invoice into parent.subscription_details; older ones keep it at
+            # the top level.
+            stripe_sub_id = obj.get("subscription") or (
+                ((obj.get("parent") or {}).get("subscription_details") or {}).get("subscription"))
             if stripe_sub_id:
                 sub = Subscription.objects.filter(stripe_subscription_id=stripe_sub_id).first()
                 if sub and _apply_if_newer(sub):

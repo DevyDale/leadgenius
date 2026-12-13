@@ -10611,6 +10611,16 @@
         this.billingSuccessBanner = params.get('billing') === 'success';
         this.billingCancelledBanner = params.get('billing') === 'cancelled';
         window.history.replaceState({}, '', window.location.pathname);
+        // Stripe confirms the payment by webhook, usually a few seconds after
+        // the customer lands back here: look again until the plan shows.
+        if (this.billingSuccessBanner) {
+          let tries = 0;
+          const recheck = async () => {
+            await this.loadBillingStatus().catch(() => {});
+            if (!this.billing?.is_active_subscription && ++tries < 10) setTimeout(recheck, 3000);
+          };
+          setTimeout(recheck, 2000);
+        }
       }
     },
   }).mount('#app');

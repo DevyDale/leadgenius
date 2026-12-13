@@ -13,18 +13,34 @@ from django.conf import settings
 from . import pricing
 
 
-def line_item(plan_id, location_count, interval):
-    """The single Stripe price line for a plan, location count and interval.
-    Prices are inline price_data computed from accounts/pricing.py, so no
-    price has to be set up by hand in the Stripe dashboard."""
+def product_name(plan_id, location_count, interval):
     plan = pricing.plan_by_id(plan_id)
     places = f"{location_count} location{'' if location_count == 1 else 's'}"
+    return f"LeadGenius {plan['label']} ({places}, {'yearly' if interval == 'year' else 'monthly'})"
+
+
+def line_item(plan_id, location_count, interval):
+    """The single Stripe price line for a plan, location count and interval,
+    for Checkout. Prices are inline price_data computed from
+    accounts/pricing.py, so no price has to be set up by hand in the Stripe
+    dashboard."""
     return {
         'currency': pricing.currency(),
         'unit_amount': pricing.price_cents_for(plan_id, location_count, interval),
         'recurring': {'interval': interval},
-        'product_data': {'name': f"LeadGenius {plan['label']} ({places}, {'yearly' if interval == 'year' else 'monthly'})"},
+        'product_data': {'name': product_name(plan_id, location_count, interval)},
     }
+
+
+def subscription_item_price(plan_id, location_count, interval, product_id):
+    """The same price for an existing subscription's item. Stripe accepts
+    `product_data` only in Checkout; a subscription item's inline price
+    must name an existing product (`product`), or Stripe refuses it with
+    "Received unknown parameter: items[0][price_data][product_data]"."""
+    price = line_item(plan_id, location_count, interval)
+    price.pop('product_data')
+    price['product'] = product_id
+    return price
 
 
 def metadata(tenant_id, plan_id, location_count, interval):
@@ -41,10 +57,16 @@ def change_subscription(sub, plan_id, location_count, interval):
     """
     live = stripe.Subscription.retrieve(sub.stripe_subscription_id)
     item_id = live['items']['data'][0]['id']
+    # A product named for the new plan, so invoices and the customer's
+    # billing page say what they now pay for.
+    product = stripe.Product.create(
+        name=product_name(plan_id, location_count, interval),
+        metadata=metadata(sub.tenant_id, plan_id, location_count, interval),
+    )
     stripe.Subscription.modify(
         sub.stripe_subscription_id,
         proration_behavior='create_prorations',
-        items=[{'id': item_id, 'price_data': line_item(plan_id, location_count, interval)}],
+        items=[{'id': item_id, 'price_data': subscription_item_price(plan_id, location_count, interval, product['id'])}],
         metadata=metadata(sub.tenant_id, plan_id, location_count, interval),
     )
     sub.plan = plan_id
